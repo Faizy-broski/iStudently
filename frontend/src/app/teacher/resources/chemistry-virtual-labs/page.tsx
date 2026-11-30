@@ -44,6 +44,7 @@ export default function TeacherChemistryVirtualLabsPage() {
           src={LAB_URL}
           title={t('pageTitle')}
           className="flex-1 w-full border-none"
+          sandbox="allow-scripts allow-same-origin allow-forms allow-modals"
           allow="fullscreen"
           onError={() => setIframeError(true)}
         />

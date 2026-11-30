@@ -5,7 +5,7 @@ The client delivered ~1,800 self-contained HTML experiments (physics, chemistry,
 - Web only (decided 2026-11-27): plugin `jahbadh_lab` (Settings > Plugins), pages `/{admin|teacher|student|parent}/resources/jahbadh-lab` (catalog) and `/.../[code]` (player, an iframe pointing at lab.istudent.ly). Users sign in to the platform as usual.
 - The app does not show it (`mobile/src/features/portal/web-only-plugins.ts`).
 - No backend, no database and no progress tracking (the labs post `{source:'jahbadh-lab', event, ...}` messages to the page; the player only reads the `lang` one).
-- **Access:** the platform menu is limited to schools with the plugin on, but the files themselves are public: anyone who has a lab.istudent.ly link (or opens https://lab.istudent.ly, the client's own launcher) can use them without signing in.
+- **Access (2026-11-30, testing phase):** the files are NOT public. The backend signs a 5-minute link per file (`GET /api/jahbadh-lab/link?file=<CODE>.html&lang=`), and only accounts whose role is in `JAHBADH_LAB_BETA_ROLES` (default: admin, teacher, student, parent and super admin; set `super_admin` to put it back in testing mode) get one. nginx serves a file only with a valid link (`secure_link`), only when loaded as an iframe, and the launcher `index.html` is blocked. The player has no download, new-tab or popup option and the iframe sandbox has no `allow-downloads`. Honest limit: a page the browser renders can still be saved by a determined user (view-source / dev tools); this stops sharing links, direct downloads, scraping the folder and use by accounts outside the beta.
 
 ## Files
 
@@ -54,26 +54,41 @@ server {
     server_name lab.istudent.ly;
 
     root /var/www/jahbadh-lab;
-    index index.html;
 
-    gzip on;                              # the HTML is ~850 KB each; gzip cuts it to ~1/3
+    gzip on;
     gzip_types text/html application/json;
     gzip_min_length 1024;
 
-    # The portal reads the catalog from another domain: without this CORS header the page shows
-    # "Could not reach the lab server".
+    # Same value as JAHBADH_LAB_LINK_SECRET in the backend .env (openssl rand -hex 32)
+    set $lab_secret "CHANGE_ME_SAME_AS_BACKEND";
+
+    # The launcher and the folder root are never served
+    location = /index.html { return 404; }
+    location = / { return 404; }
+
     location = /catalog.json {
+        secure_link $arg_md5,$arg_expires;
+        secure_link_md5 "$secure_link_expires$uri $lab_secret";
+        if ($secure_link = "") { return 403; }
+        if ($secure_link = "0") { return 410; }
         add_header Access-Control-Allow-Origin "https://istudent.ly" always;
-        add_header Cache-Control "no-cache" always;
+        add_header Cache-Control "no-store" always;
     }
 
-    location / {
-        # only the portal may embed the labs; do NOT send X-Frame-Options (it cannot name another domain)
-        add_header Content-Security-Policy "frame-ancestors 'self' https://istudent.ly" always;
+    location ~ ^/[A-Za-z0-9][A-Za-z0-9_-]*\.html$ {
+        secure_link $arg_md5,$arg_expires;
+        secure_link_md5 "$secure_link_expires$uri $lab_secret";
+        if ($secure_link = "") { return 403; }
+        if ($secure_link = "0") { return 410; }
+        # only an iframe load gets the file (not a typed address or "save as")
+        if ($http_sec_fetch_dest !~ "^(iframe|frame)$") { return 403; }
+        add_header Content-Security-Policy "frame-ancestors https://istudent.ly" always;
         add_header X-Content-Type-Options "nosniff" always;
-        add_header Cache-Control "public, max-age=604800";
-        try_files $uri $uri/ =404;
+        add_header Cache-Control "no-store" always;
+        add_header Content-Disposition "inline" always;
     }
+
+    location / { return 404; }
 }
 ```
 

@@ -33,3 +33,15 @@ export function LabLoadError({ onRetry }: { onRetry: () => void }) {
     </div>
   )
 }
+
+/** The lab is in its testing phase and this account is not on the list yet. */
+export function LabBetaNotice() {
+  const t = useTranslations('jahbadhLab')
+  return (
+    <div className="flex flex-col items-center justify-center gap-3 rounded-xl border border-dashed p-10 text-center dark:border-gray-800">
+      <FlaskConical className="size-12 text-indigo-500" aria-hidden />
+      <p className="font-semibold text-gray-800 dark:text-gray-100">{t('betaTitle')}</p>
+      <p className="max-w-md text-sm text-gray-500 dark:text-gray-400">{t('betaBody')}</p>
+    </div>
+  )
+}

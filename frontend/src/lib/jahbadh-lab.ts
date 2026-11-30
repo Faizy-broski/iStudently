@@ -1,4 +1,6 @@
 import type { LabCatalog, LabExperiment, LabLang } from '@/types'
+import { API_URL } from '@/config/api'
+import { getAuthToken } from '@/lib/api/schools'
 
 /**
  * Jahbadh Lab: ~1,800 self-contained HTML experiments served as static files from the server
@@ -26,8 +28,28 @@ export function isLabLang(value: unknown): value is LabLang {
   return value === 'ar' || value === 'en' || value === 'fr'
 }
 
-export function labExperimentUrl(code: string, lang: LabLang): string {
-  return `${LAB_BASE}/${encodeURIComponent(code)}.html?lang=${lang}`
+/** The lab is in testing: the server refuses accounts that are not on the beta list. */
+export class LabBetaError extends Error {
+  constructor() {
+    super('Jahbadh Lab is in testing and not available for this account yet')
+    this.name = 'LabBetaError'
+  }
+}
+
+/**
+ * Files are only served with a link the backend signs (5 minutes, tied to the file): there is no
+ * public or shareable address, and nothing here offers a download.
+ */
+export async function fetchLabLink(file: string, lang?: LabLang): Promise<string> {
+  const token = await getAuthToken()
+  if (!token) throw new Error('Authentication required')
+  const q = new URLSearchParams({ file })
+  if (lang) q.set('lang', lang)
+  const res = await fetch(`${API_URL}/jahbadh-lab/link?${q.toString()}`, { headers: { Authorization: `Bearer ${token}` } })
+  if (res.status === 403) throw new LabBetaError()
+  const body = await res.json().catch(() => null)
+  if (!res.ok || !body?.data?.url) throw new Error(body?.error || `Lab link request failed (${res.status})`)
+  return body.data.url as string
 }
 
 /** Site language to lab language (the lab has ar / en / fr). */
@@ -73,9 +95,10 @@ function isCatalog(value: unknown): value is LabCatalog {
 }
 
 export async function fetchLabCatalog(): Promise<LabCatalog> {
+  const url = await fetchLabLink('catalog.json')
   let res: Response
   try {
-    res = await fetch(`${LAB_BASE}/catalog.json`, { cache: 'no-cache' })
+    res = await fetch(url, { cache: 'no-store' })
   } catch {
     throw new Error('Could not reach the lab server')
   }

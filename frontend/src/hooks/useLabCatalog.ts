@@ -1,7 +1,7 @@
 'use client'
 
 import useSWR from 'swr'
-import { fetchLabCatalog, LabNotInstalledError } from '@/lib/jahbadh-lab'
+import { fetchLabCatalog, LabBetaError, LabNotInstalledError } from '@/lib/jahbadh-lab'
 
 /** The lab catalog (~450 KB), fetched once per session; the server answers 304 on revalidation. */
 export function useLabCatalog() {
@@ -14,7 +14,8 @@ export function useLabCatalog() {
     catalog: data ?? null,
     isLoading,
     notInstalled: error instanceof LabNotInstalledError,
-    error: error && !(error instanceof LabNotInstalledError) ? (error as Error) : null,
+    beta: error instanceof LabBetaError,
+    error: error && !(error instanceof LabNotInstalledError) && !(error instanceof LabBetaError) ? (error as Error) : null,
     retry: () => mutate(),
   }
 }

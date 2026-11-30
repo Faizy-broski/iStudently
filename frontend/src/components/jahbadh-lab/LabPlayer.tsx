@@ -3,28 +3,28 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
 import Link from 'next/link'
 import { useLocale, useTranslations } from 'next-intl'
-import { ArrowLeft, ExternalLink, FlaskConical, Loader2, Maximize2, Minimize2, Star } from 'lucide-react'
+import { ArrowLeft, FlaskConical, Loader2, Maximize2, Minimize2, Star } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { Skeleton } from '@/components/ui/skeleton'
 import { cn } from '@/lib/utils'
 import { useLabCatalog } from '@/hooks/useLabCatalog'
 import {
-  LAB_LANGS, isLabCode, isLabLang, labExperimentUrl, labFavourites, labLangFromLocale, labName, labRecent, readStoredLabLang, storeLabLang,
+  LAB_LANGS, isLabCode, isLabLang, fetchLabLink, labFavourites, labLangFromLocale, labName, labRecent, readStoredLabLang, storeLabLang,
 } from '@/lib/jahbadh-lab'
 import type { LabLang } from '@/types'
 import type { LabRole } from './LabCatalog'
-import { LabLoadError, LabNotInstalled } from './LabStates'
+import { LabBetaNotice, LabLoadError, LabNotInstalled } from './LabStates'
 
 const LANG_LABEL: Record<LabLang, string> = { ar: 'ع', en: 'EN', fr: 'FR' }
 
-// The labs are first-party static pages that need scripts, their own localStorage and downloads.
-// No `allow-top-navigation`: a lab can never navigate the portal away.
-const SANDBOX = 'allow-scripts allow-same-origin allow-forms allow-popups allow-popups-to-escape-sandbox allow-downloads allow-modals'
+// The labs need scripts and their own localStorage. No `allow-downloads` (nothing can be saved from
+// a lab), no popups (no way to open the file on its own) and no `allow-top-navigation`.
+const SANDBOX = 'allow-scripts allow-same-origin allow-forms allow-modals'
 
 export default function LabPlayer({ role, code }: { role: LabRole; code: string }) {
   const t = useTranslations('jahbadhLab')
   const locale = useLocale()
-  const { catalog, isLoading, notInstalled, error, retry } = useLabCatalog()
+  const { catalog, isLoading, notInstalled, beta, error, retry } = useLabCatalog()
   const backHref = `/${role}/resources/jahbadh-lab`
 
   // frameLang decides the iframe address (changing it reloads the lab); lang follows the lab's own switch
@@ -37,6 +37,22 @@ export default function LabPlayer({ role, code }: { role: LabRole; code: string 
   const boxRef = useRef<HTMLDivElement>(null)
 
   const valid = isLabCode(code)
+
+  // A fresh signed link for every load; it is never shown and expires after 5 minutes.
+  const [src, setSrc] = useState<string | null>(null)
+  const [linkError, setLinkError] = useState(false)
+  const [attempt, setAttempt] = useState(0)
+  useEffect(() => {
+    if (!valid) return
+    let cancelled = false
+    setSrc(null)
+    setLinkError(false)
+    fetchLabLink(`${code}.html`, frameLang).then(
+      (u) => { if (!cancelled) setSrc(u) },
+      () => { if (!cancelled) setLinkError(true) },
+    )
+    return () => { cancelled = true }
+  }, [code, frameLang, valid, attempt])
 
   useEffect(() => {
     const stored = readStoredLabLang()
@@ -89,6 +105,7 @@ export default function LabPlayer({ role, code }: { role: LabRole; code: string 
     )
   }
   if (isLoading) return <Skeleton className="h-[60vh] w-full rounded-xl" />
+  if (beta) return <LabBetaNotice />
   if (notInstalled) return <LabNotInstalled isAdmin={role === 'admin'} />
   if (error || !catalog) return <LabLoadError onRetry={retry} />
 
@@ -103,7 +120,6 @@ export default function LabPlayer({ role, code }: { role: LabRole; code: string 
   }
 
   const title = labName(exp, lang)
-  const src = labExperimentUrl(code, frameLang)
 
   return (
     <div className="flex flex-col gap-3">
@@ -137,11 +153,6 @@ export default function LabPlayer({ role, code }: { role: LabRole; code: string 
           {fullscreen ? <Minimize2 className="size-3.5" /> : <Maximize2 className="size-3.5" />}
           {fullscreen ? t('exitFullscreen') : t('fullscreen')}
         </Button>
-        <Button asChild variant="outline" size="sm" className="gap-1">
-          <a href={labExperimentUrl(code, lang)} target="_blank" rel="noopener noreferrer">
-            <ExternalLink className="size-3.5" /> {t('openInNewTab')}
-          </a>
-        </Button>
       </div>
 
       <div
@@ -149,12 +160,13 @@ export default function LabPlayer({ role, code }: { role: LabRole; code: string 
         className="relative overflow-hidden rounded-xl border bg-white shadow-sm dark:border-gray-800 dark:bg-gray-900"
         style={{ height: fullscreen ? '100vh' : 'calc(100vh - 210px)', minHeight: 520 }}
       >
-        {!loaded && (
+        {linkError && <div className="absolute inset-0 z-10 flex items-center justify-center p-6"><LabLoadError onRetry={() => setAttempt((n) => n + 1)} /></div>}
+        {!loaded && !linkError && (
           <div className="absolute inset-0 z-10 flex items-center justify-center gap-2 text-sm text-gray-500 dark:text-gray-400">
             <Loader2 className="size-5 animate-spin" aria-hidden /> {t('loadingExperiment')}
           </div>
         )}
-        <iframe
+        {src && <iframe
           key={src}
           ref={frameRef}
           src={src}
@@ -164,7 +176,7 @@ export default function LabPlayer({ role, code }: { role: LabRole; code: string 
           sandbox={SANDBOX}
           referrerPolicy="no-referrer"
           onLoad={() => setLoaded(true)}
-        />
+        />}
       </div>
     </div>
   )

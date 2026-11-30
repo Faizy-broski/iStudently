@@ -16237,6 +16237,8 @@
     "notInstalledBody": "Jahbadh Lab is not available here yet. Please ask your school administrator.",
     "notInstalledAdminHint": "Administrators: copy the lab folder to the server (served at /lab/) and generate catalog.json. Steps are in docs/jahbadh/lab-hosting.md.",
     "loadError": "The experiments could not be loaded. Check your connection and try again.",
-    "retry": "Try again"
+    "retry": "Try again",
+    "betaTitle": "Jahbadh Lab is in testing",
+    "betaBody": "This feature is currently in its testing phase and is not available for your account yet. It will be released to everyone soon."
   }
 }

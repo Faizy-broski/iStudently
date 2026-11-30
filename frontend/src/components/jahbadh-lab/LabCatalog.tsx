@@ -15,7 +15,7 @@ import {
   storeLabLang,
 } from '@/lib/jahbadh-lab'
 import type { LabCatalog as Catalog, LabExperiment, LabKind, LabLang } from '@/types'
-import { LabLoadError, LabNotInstalled } from './LabStates'
+import { LabBetaNotice, LabLoadError, LabNotInstalled } from './LabStates'
 
 export type LabRole = 'admin' | 'teacher' | 'student' | 'parent'
 
@@ -80,7 +80,7 @@ function LabCard({ exp, lang, href, groupLabel, levelLabel, favourite, onToggleF
 export default function LabCatalog({ role }: { role: LabRole }) {
   const t = useTranslations('jahbadhLab')
   const locale = useLocale()
-  const { catalog, isLoading, notInstalled, error, retry } = useLabCatalog()
+  const { catalog, isLoading, notInstalled, beta, error, retry } = useLabCatalog()
 
   const [lang, setLang] = useState<LabLang>(() => labLangFromLocale(locale))
   const [query, setQuery] = useState('')
@@ -202,6 +202,7 @@ export default function LabCatalog({ role }: { role: LabRole }) {
       </div>
     )
   }
+  if (beta) return <LabBetaNotice />
   if (notInstalled) return <LabNotInstalled isAdmin={role === 'admin'} />
   if (error || !catalog || !index) return <LabLoadError onRetry={retry} />
 

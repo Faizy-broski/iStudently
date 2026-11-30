@@ -162,6 +162,7 @@ import embeddedResourceCategoriesRoutes from "./routes/embedded-resource-categor
 import feedbackRoutes from "./routes/feedback.routes";
 import physicsLabsRoutes from "./routes/physics-labs.routes";
 import vlabyRoutes from "./routes/vlaby.routes";
+import jahbadhLabRoutes from "./routes/jahbadh-lab.routes";
 import sidebarConfigRoutes from "./routes/sidebar-config.routes";
 import speedReadingRoutes from "./routes/speed-reading.routes";
 import readingLogsRoutes from "./routes/reading-logs.routes";
@@ -400,6 +401,7 @@ registerRoutes("/embedded-resource-categories", embeddedResourceCategoriesRoutes
 registerRoutes("/feedback", feedbackRoutes);
 registerRoutes("/physics-labs", physicsLabsRoutes);
 registerRoutes("/vlaby", vlabyRoutes);
+registerRoutes("/jahbadh-lab", jahbadhLabRoutes);
 registerRoutes("/sidebar-config", sidebarConfigRoutes);
 registerRoutes("/signup-links", signupLinksRoutes);
 registerRoutes("/pending-signups", pendingSignupsRoutes);

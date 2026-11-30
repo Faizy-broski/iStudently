@@ -210,6 +210,7 @@ export default function VLabyExperimentViewer({
             src={experiment.file}
             title={experiment.title}
             className="w-full h-full"
+            sandbox="allow-scripts allow-same-origin allow-forms allow-modals"
             allow="fullscreen"
             loading="lazy"
           />

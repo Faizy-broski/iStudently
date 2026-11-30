@@ -37,6 +37,7 @@ export function JperiodEmbed({ title }: { title: string }) {
             {ready && (
                 <iframe
                     src="/jperiod/index.html"
+                    sandbox="allow-scripts allow-same-origin allow-forms allow-modals"
                     allow="fullscreen"
                     className="w-full flex-1 border-none"
                     title={title}
