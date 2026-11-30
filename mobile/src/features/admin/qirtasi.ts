@@ -5,6 +5,9 @@ import { locale } from '@/i18n';
 /** Inline English/Arabic text, as the web's Qirtasi pages do (tt(en, ar)). */
 export const tt = (en: string, ar: string) => (locale === 'ar' ? ar : en);
 
+/** Arabic name in Arabic; otherwise the English name when there is one, else the Arabic name. */
+export const localName = (ar: string, en?: string | null) => (locale === 'ar' ? ar : en?.trim() || ar);
+
 export const WORKSHEET_TYPES: { value: string; en: string; ar: string }[] = [
   { value: 'drill', en: 'Drill', ar: 'تدريب مهاري' },
   { value: 'enrichment', en: 'Enrichment', ar: 'إثرائي' },

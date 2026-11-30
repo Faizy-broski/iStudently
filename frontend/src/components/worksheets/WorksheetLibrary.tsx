@@ -28,6 +28,7 @@ import {
 } from "@/lib/api/worksheets"
 import { listAllGrades, listCurriculumNodes, type CurriculumNode, type GradeWithStage } from "@/lib/api/qirtasi-curriculum"
 import { GradeSelectItems } from "./GradeSelectItems"
+import { localName, useLocalName } from "./local-name"
 import { listFacets, type Facet } from "@/lib/api/qirtasi-facets"
 import { UploadWorksheetDialog } from "./UploadWorksheetDialog"
 import { useCampus } from "@/context/CampusContext"
@@ -196,6 +197,7 @@ function TypeHeroCards({ typeFilter, onSelect, tt }: {
 function TagChipStrip({ facets, selectedIds, onToggle, tt }: {
   facets: Facet[]; selectedIds: Set<string>; onToggle: (id: string) => void; tt: (en: string, ar: string) => string
 }) {
+  const ln = useLocalName()
   const [expanded, setExpanded] = useState(false)
   const chipFacets = facets.filter((f) => CHIP_FACET_KEYS.includes(f.key))
   if (chipFacets.length === 0) return null
@@ -219,7 +221,7 @@ function TagChipStrip({ facets, selectedIds, onToggle, tt }: {
               "rounded-full border px-2.5 py-0.5 text-[11px] font-medium transition-colors",
               selectedIds.has(v.id) ? "border-[#022172] bg-[#022172] text-white" : "border-input hover:bg-accent"
             )}>
-            {v.label_ar}
+            {ln(v.label_ar, v.label_en)}
           </button>
         ))}
       </div>
@@ -246,6 +248,7 @@ function FilterPanel({
   onGradeChange: (v: string) => void; onSubjectChange: (v: string) => void; onTypeChange: (v: string) => void
   onFacetToggle: (id: string) => void; tt: (en: string, ar: string) => string
 }) {
+  const ln = useLocalName()
   const chipFacets = facets.filter((f) => CHIP_FACET_KEYS.includes(f.key))
   return (
     <div className="flex flex-col gap-3">
@@ -265,7 +268,7 @@ function FilterPanel({
           <SelectTrigger className="h-8 text-sm"><SelectValue /></SelectTrigger>
           <SelectContent>
             <SelectItem value="all">{tt("All subjects", "جميع المواد")}</SelectItem>
-            {subjects.map((s) => <SelectItem key={s.id} value={s.id}>{s.name_ar}</SelectItem>)}
+            {subjects.map((s) => <SelectItem key={s.id} value={s.id}>{ln(s.name_ar, s.name_en)}</SelectItem>)}
           </SelectContent>
         </Select>
       </div>
@@ -281,7 +284,7 @@ function FilterPanel({
       </div>
       {chipFacets.map((f) => (
         <div key={f.id} className="space-y-1">
-          <label className="text-xs font-semibold text-muted-foreground">{f.name_ar}</label>
+          <label className="text-xs font-semibold text-muted-foreground">{ln(f.name_ar, f.name_en)}</label>
           <div className="flex flex-wrap gap-1">
             {f.values.map((v) => (
               <button key={v.id} onClick={() => onFacetToggle(v.id)}
@@ -289,7 +292,7 @@ function FilterPanel({
                   "rounded-full border px-2.5 py-0.5 text-[11px] font-medium transition-colors",
                   selectedFacetIds.has(v.id) ? "border-[#022172] bg-[#022172] text-white" : "border-input hover:bg-accent"
                 )}>
-                {v.label_ar}
+                {ln(v.label_ar, v.label_en)}
               </button>
             ))}
           </div>
@@ -307,6 +310,7 @@ function ActiveFilterPills({ typeFilter, gradeFilter, subjectFilter, selectedFac
   onClearType: () => void; onClearGrade: () => void; onClearSubject: () => void
   onClearFacet: (id: string) => void; onClearAll: () => void; tt: (en: string, ar: string) => string
 }) {
+  const ln = useLocalName()
   const hasAny = typeFilter !== "all" || gradeFilter !== "all" || subjectFilter !== "all" || selectedFacetIds.size > 0
   if (!hasAny) return null
   const allFacetValues = facets.flatMap((f) => f.values)
@@ -333,7 +337,7 @@ function ActiveFilterPills({ typeFilter, gradeFilter, subjectFilter, selectedFac
         const v = allFacetValues.find((fv) => fv.id === id)
         return v ? (
           <span key={id} className="flex items-center gap-1 rounded-full bg-[#57A3CC] px-2.5 py-0.5 text-[11px] text-white">
-            {v.label_ar}<button onClick={() => onClearFacet(id)}><X className="h-3 w-3" /></button>
+            {ln(v.label_ar, v.label_en)}<button onClick={() => onClearFacet(id)}><X className="h-3 w-3" /></button>
           </span>
         ) : null
       })}
@@ -377,7 +381,7 @@ export function WorksheetLibrary({ canUpload }: { canUpload: boolean }) {
   const [dialogOpen, setDialogOpen] = useState(false)
   const [editing, setEditing] = useState<QirtasiWorksheetDetail | null>(null)
 
-  const gradeNameById = useMemo(() => Object.fromEntries(grades.map((g) => [g.id, g.name_ar])), [grades])
+  const gradeNameById = useMemo(() => Object.fromEntries(grades.map((g) => [g.id, localName(g.name_ar, g.name_en, isAr)])), [grades, isAr])
 
   const load = useCallback(async () => {
     setLoading(true)
@@ -411,13 +415,13 @@ export function WorksheetLibrary({ canUpload }: { canUpload: boolean }) {
       const subjectLists = await Promise.all(all.map((g) => listCurriculumNodes("subjects", g.id, campusId)))
       const names: Record<string, string> = {}
       for (const sRes of subjectLists) {
-        for (const s of sRes.data ?? []) names[s.id] = s.name_ar
+        for (const s of sRes.data ?? []) names[s.id] = localName(s.name_ar, s.name_en, isAr)
       }
       setSubjectNamesById(names)
     })
     listFacets(campusId).then((res) => { if (res.success && res.data) setFacets(res.data) })
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [campusId])
+  }, [campusId, isAr])
 
   useEffect(() => {
     if (gradeFilter === "all") { setSubjects([]); setSubjectFilter("all"); return }

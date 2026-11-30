@@ -20,6 +20,7 @@ import { cn } from "@/lib/utils"
 import { uploadWorksheet, updateWorksheet, type QirtasiWorksheetDetail } from "@/lib/api/worksheets"
 import { listAllGrades, listCurriculumNodes, type CurriculumNode, type GradeWithStage } from "@/lib/api/qirtasi-curriculum"
 import { GradeSelectItems } from "./GradeSelectItems"
+import { useLocalName } from "./local-name"
 import { listFacets, type Facet } from "@/lib/api/qirtasi-facets"
 
 const WORKSHEET_TYPES: { value: string; en: string; ar: string }[] = [
@@ -96,6 +97,7 @@ function DropField({
 }
 
 export function UploadWorksheetDialog({ open, onOpenChange, editing, onSaved, tt, campusId }: Props) {
+  const ln = useLocalName()
   const [grades, setGrades] = useState<GradeWithStage[]>([])
   const [subjects, setSubjects] = useState<CurriculumNode[]>([])
   const [terms, setTerms] = useState<CurriculumNode[]>([])
@@ -242,13 +244,13 @@ export function UploadWorksheetDialog({ open, onOpenChange, editing, onSaved, tt
               </Select>
               <Select value={subjectId} onValueChange={(v) => { setSubjectId(v); setUnitId("none"); setLessonId("none") }} disabled={!gradeId}>
                 <SelectTrigger><SelectValue placeholder={tt("Subject *", "المادة *")} /></SelectTrigger>
-                <SelectContent>{subjects.map((s) => <SelectItem key={s.id} value={s.id}>{s.name_ar}</SelectItem>)}</SelectContent>
+                <SelectContent>{subjects.map((s) => <SelectItem key={s.id} value={s.id}>{ln(s.name_ar, s.name_en)}</SelectItem>)}</SelectContent>
               </Select>
               <Select value={termId} onValueChange={setTermId}>
                 <SelectTrigger><SelectValue placeholder={tt("Term", "الفصل الدراسي")} /></SelectTrigger>
                 <SelectContent>
                   <SelectItem value="none">{tt("Any term", "أي فصل")}</SelectItem>
-                  {terms.map((t) => <SelectItem key={t.id} value={t.id}>{t.name_ar}</SelectItem>)}
+                  {terms.map((t) => <SelectItem key={t.id} value={t.id}>{ln(t.name_ar, t.name_en)}</SelectItem>)}
                 </SelectContent>
               </Select>
               <Select value={worksheetType} onValueChange={setWorksheetType}>
@@ -259,14 +261,14 @@ export function UploadWorksheetDialog({ open, onOpenChange, editing, onSaved, tt
                 <SelectTrigger><SelectValue placeholder={tt("Unit (optional)", "الوحدة (اختياري)")} /></SelectTrigger>
                 <SelectContent>
                   <SelectItem value="none">{tt("No unit", "بدون وحدة")}</SelectItem>
-                  {units.map((u) => <SelectItem key={u.id} value={u.id}>{u.name_ar}</SelectItem>)}
+                  {units.map((u) => <SelectItem key={u.id} value={u.id}>{ln(u.name_ar, u.name_en)}</SelectItem>)}
                 </SelectContent>
               </Select>
               <Select value={lessonId} onValueChange={setLessonId} disabled={unitId === "none"}>
                 <SelectTrigger><SelectValue placeholder={tt("Lesson (optional)", "الدرس (اختياري)")} /></SelectTrigger>
                 <SelectContent>
                   <SelectItem value="none">{tt("No lesson", "بدون درس")}</SelectItem>
-                  {lessons.map((l) => <SelectItem key={l.id} value={l.id}>{l.name_ar}</SelectItem>)}
+                  {lessons.map((l) => <SelectItem key={l.id} value={l.id}>{ln(l.name_ar, l.name_en)}</SelectItem>)}
                 </SelectContent>
               </Select>
             </div>
@@ -278,7 +280,7 @@ export function UploadWorksheetDialog({ open, onOpenChange, editing, onSaved, tt
               <div className="space-y-2">
                 {chipFacets.map((f) => (
                   <div key={f.id}>
-                    <div className="mb-1 text-xs text-muted-foreground">{f.name_ar}</div>
+                    <div className="mb-1 text-xs text-muted-foreground">{ln(f.name_ar, f.name_en)}</div>
                     <div className="flex flex-wrap gap-1">
                       {f.values.map((v) => (
                         <button
@@ -290,7 +292,7 @@ export function UploadWorksheetDialog({ open, onOpenChange, editing, onSaved, tt
                             selectedFacetValueIds.has(v.id) ? "border-blue-600 bg-blue-600 text-white" : "border-input hover:bg-accent"
                           )}
                         >
-                          {v.label_ar}
+                          {ln(v.label_ar, v.label_en)}
                         </button>
                       ))}
                     </div>

@@ -39,6 +39,7 @@ export function listCurriculumNodes(level: CurriculumLevel, parentId?: string, c
 /** A grade together with the stage it belongs to (KG, Basic education, ...). */
 export interface GradeWithStage extends CurriculumNode {
   stage_name_ar: string;
+  stage_name_en: string | null;
   stage_sort: number;
 }
 
@@ -53,7 +54,7 @@ export async function listAllGrades(campusId?: string): Promise<GradeWithStage[]
   return stages.flatMap((s, i) =>
     [...(lists[i].data ?? [])]
       .sort((a, b) => a.sort_order - b.sort_order)
-      .map((g) => ({ ...g, stage_name_ar: s.name_ar, stage_sort: s.sort_order })),
+      .map((g) => ({ ...g, stage_name_ar: s.name_ar, stage_name_en: s.name_en, stage_sort: s.sort_order })),
   );
 }
 

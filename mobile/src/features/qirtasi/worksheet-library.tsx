@@ -18,7 +18,7 @@ import { Button } from '@/components/ui/button';
 import { Icon } from '@/components/ui/icon';
 import { Text } from '@/components/ui/text';
 import { useRoleBase } from '@/features/portal/role-base';
-import { FILTER_FACET_KEYS, tt, TYPE_MAP, WORKSHEET_TYPES } from '@/features/admin/qirtasi';
+import { FILTER_FACET_KEYS, localName, tt, TYPE_MAP, WORKSHEET_TYPES } from '@/features/admin/qirtasi';
 import { useCampus } from '@/features/campus/campus';
 import { adminQirtasi } from '@/lib/api';
 import { useApi } from '@/lib/data';
@@ -72,7 +72,7 @@ export function WorksheetLibrary({ canUpload }: { canUpload: boolean }) {
   const subjects = useApi(grade !== 'all' ? ['admin', 'qirtasi-nodes', 'subjects', grade, campusId ?? 'school'] : null, ([, , , g]) => adminQirtasi.nodes('subjects', g as string, campusId));
   const facets = useApi(['admin', 'qirtasi-facets', campusId ?? 'school'], () => adminQirtasi.facets(campusId));
 
-  const gradeName = useMemo(() => Object.fromEntries((grades.data ?? []).map((g) => [g.id, g.name_ar])), [grades.data]);
+  const gradeName = useMemo(() => Object.fromEntries((grades.data ?? []).map((g) => [g.id, g.label])), [grades.data]);
   const chipFacets = (facets.data ?? []).filter((f) => FILTER_FACET_KEYS.includes(f.key));
   const allValues = chipFacets.flatMap((f) => f.values);
   const toggleFacet = (id: string) => setFacetIds((p) => (p.includes(id) ? p.filter((x) => x !== id) : [...p, id]));
@@ -160,12 +160,12 @@ export function WorksheetLibrary({ canUpload }: { canUpload: boolean }) {
             />
             <Text className="text-muted-foreground text-xs font-semibold">{tt('Subject', 'المادة')}</Text>
             <View pointerEvents={grade === 'all' ? 'none' : 'auto'} style={{ opacity: grade === 'all' ? 0.5 : 1 }}>
-              <Picker value={subject} onChange={setSubject} options={[{ value: 'all', label: tt('All subjects', 'جميع المواد') }, ...(subjects.data ?? []).map((s) => ({ value: s.id, label: s.name_ar }))]} />
+              <Picker value={subject} onChange={setSubject} options={[{ value: 'all', label: tt('All subjects', 'جميع المواد') }, ...(subjects.data ?? []).map((s) => ({ value: s.id, label: localName(s.name_ar, s.name_en) }))]} />
             </View>
             {chipFacets.map((f) => (
               <View key={f.id} className="gap-1.5">
-                <Text className="text-muted-foreground text-xs font-semibold">{f.name_ar}</Text>
-                <View className="flex-row flex-wrap gap-1.5">{f.values.map((v) => chip(v.label_ar, facetIds.includes(v.id), () => toggleFacet(v.id)))}</View>
+                <Text className="text-muted-foreground text-xs font-semibold">{localName(f.name_ar, f.name_en)}</Text>
+                <View className="flex-row flex-wrap gap-1.5">{f.values.map((v) => chip(localName(v.label_ar, v.label_en), facetIds.includes(v.id), () => toggleFacet(v.id)))}</View>
               </View>
             ))}
           </Panel>
@@ -176,10 +176,10 @@ export function WorksheetLibrary({ canUpload }: { canUpload: boolean }) {
             <Text className="text-muted-foreground text-xs">{tt('Active filters:', 'الفلاتر النشطة:')}</Text>
             {type !== 'all' ? chip(`${tt(TYPE_MAP[type]?.en ?? type, TYPE_MAP[type]?.ar ?? type)} ✕`, true, () => setType('all')) : null}
             {grade !== 'all' ? chip(`${gradeName[grade] ?? ''} ✕`, true, () => { setGrade('all'); setSubject('all'); }) : null}
-            {subject !== 'all' ? chip(`${(subjects.data ?? []).find((s) => s.id === subject)?.name_ar ?? ''} ✕`, true, () => setSubject('all')) : null}
+            {subject !== 'all' ? chip(`${(() => { const s = (subjects.data ?? []).find((x) => x.id === subject); return s ? localName(s.name_ar, s.name_en) : ''; })()} ✕`, true, () => setSubject('all')) : null}
             {facetIds.map((id) => {
               const v = allValues.find((x) => x.id === id);
-              return v ? chip(`${v.label_ar} ✕`, true, () => toggleFacet(id)) : null;
+              return v ? chip(`${localName(v.label_ar, v.label_en)} ✕`, true, () => toggleFacet(id)) : null;
             })}
             <Pressable onPress={clearAll} className="bg-destructive-soft flex-row items-center gap-1 rounded-full px-3 py-1 active:opacity-70">
               <Icon as={X} className="text-destructive size-3" />

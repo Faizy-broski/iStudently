@@ -1,5 +1,6 @@
 import type { ApiResponse } from '@studently/api-client';
 
+import { localName } from '@/features/admin/qirtasi';
 import { adminQirtasi } from '@/lib/api';
 import { useApi } from '@/lib/data';
 
@@ -25,7 +26,7 @@ export async function fetchAllGrades(campusId?: string): Promise<ApiResponse<Gra
   const data = stages.flatMap((s, i) =>
     [...(lists[i].data ?? [])]
       .sort((a, b) => a.sort_order - b.sort_order)
-      .map((g) => ({ id: g.id, name_ar: g.name_ar, label: grouped ? `${s.name_ar} · ${g.name_ar}` : g.name_ar })),
+      .map((g) => ({ id: g.id, name_ar: g.name_ar, label: grouped ? `${localName(s.name_ar, s.name_en)} · ${localName(g.name_ar, g.name_en)}` : localName(g.name_ar, g.name_en) })),
   );
   return { success: true, data };
 }

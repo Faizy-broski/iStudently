@@ -16,7 +16,7 @@ import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Text } from '@/components/ui/text';
 import { Textarea } from '@/components/ui/textarea';
-import { TAG_FACET_KEYS, tt, WORKSHEET_TYPES } from '@/features/admin/qirtasi';
+import { localName, TAG_FACET_KEYS, tt, WORKSHEET_TYPES } from '@/features/admin/qirtasi';
 import { useCampus } from '@/features/campus/campus';
 import { adminQirtasi } from '@/lib/api';
 import { useApi } from '@/lib/data';
@@ -138,7 +138,7 @@ export default function WorksheetForm() {
 
   if (id && existing.isLoading) return <LoadingList />;
   const chipFacets = (facets.data ?? []).filter((f) => TAG_FACET_KEYS.includes(f.key));
-  const opts = (rows: { id: string; name_ar: string }[] | undefined) => (rows ?? []).map((r) => ({ value: r.id, label: r.name_ar }));
+  const opts = (rows: { id: string; name_ar: string; name_en?: string | null }[] | undefined) => (rows ?? []).map((r) => ({ value: r.id, label: localName(r.name_ar, r.name_en) }));
   const disabled = (on: boolean) => ({ pointerEvents: on ? ('none' as const) : ('auto' as const), style: { opacity: on ? 0.5 : 1 } });
 
   return (
@@ -213,13 +213,13 @@ export default function WorksheetForm() {
               <Text className="font-semibold">{tt('Tags', 'الوسوم')}</Text>
               {chipFacets.map((f) => (
                 <View key={f.id} className="gap-1.5">
-                  <Text className="text-muted-foreground text-xs">{f.name_ar}</Text>
+                  <Text className="text-muted-foreground text-xs">{localName(f.name_ar, f.name_en)}</Text>
                   <View className="flex-row flex-wrap gap-1.5">
                     {f.values.map((v) => {
                       const on = facetIds.includes(v.id);
                       return (
                         <Pressable key={v.id} onPress={() => setFacetIds((p) => (on ? p.filter((x) => x !== v.id) : [...p, v.id]))} className={cn('rounded-full border px-2.5 py-0.5', on ? 'border-primary bg-primary' : 'border-border')}>
-                          <Text className={cn('text-xs', on && 'text-primary-foreground')}>{v.label_ar}</Text>
+                          <Text className={cn('text-xs', on && 'text-primary-foreground')}>{localName(v.label_ar, v.label_en)}</Text>
                         </Pressable>
                       );
                     })}
