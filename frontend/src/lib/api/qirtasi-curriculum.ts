@@ -36,6 +36,27 @@ export function listCurriculumNodes(level: CurriculumLevel, parentId?: string, c
   return apiRequest<CurriculumNode[]>(withCampus(`/qirtasi/curriculum/${level}${suffix}`, campusId));
 }
 
+/** A grade together with the stage it belongs to (KG, Basic education, ...). */
+export interface GradeWithStage extends CurriculumNode {
+  stage_name_ar: string;
+  stage_sort: number;
+}
+
+/**
+ * Grades of EVERY stage, ordered by stage then grade. The curriculum is a stage -> grade tree, so
+ * reading the grades of only the first stage (the old behaviour) hid every other stage's grades.
+ */
+export async function listAllGrades(campusId?: string): Promise<GradeWithStage[]> {
+  const stagesRes = await listCurriculumNodes("stages", undefined, campusId);
+  const stages = [...(stagesRes.data ?? [])].sort((a, b) => a.sort_order - b.sort_order);
+  const lists = await Promise.all(stages.map((s) => listCurriculumNodes("grades", s.id, campusId)));
+  return stages.flatMap((s, i) =>
+    [...(lists[i].data ?? [])]
+      .sort((a, b) => a.sort_order - b.sort_order)
+      .map((g) => ({ ...g, stage_name_ar: s.name_ar, stage_sort: s.sort_order })),
+  );
+}
+
 export function createCurriculumNode(level: CurriculumLevel, data: Record<string, unknown>, campusId?: string): Promise<ApiResponse<CurriculumNode>> {
   return apiRequest<CurriculumNode>(withCampus(`/qirtasi/curriculum/${level}`, campusId), { method: "POST", body: JSON.stringify(data) });
 }

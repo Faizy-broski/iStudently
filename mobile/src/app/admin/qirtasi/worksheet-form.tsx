@@ -20,6 +20,7 @@ import { TAG_FACET_KEYS, tt, WORKSHEET_TYPES } from '@/features/admin/qirtasi';
 import { useCampus } from '@/features/campus/campus';
 import { adminQirtasi } from '@/lib/api';
 import { useApi } from '@/lib/data';
+import { useAllGrades } from '@/features/qirtasi/all-grades';
 import { pickDocuments, pickImage, type PickedDocument } from '@/lib/upload';
 import { cn } from '@/lib/utils';
 
@@ -70,9 +71,7 @@ export default function WorksheetForm() {
   const [answerKey, setAnswerKey] = useState<Picked>(null);
   const [saving, setSaving] = useState(false);
 
-  const stages = useApi(['admin', 'qirtasi-nodes', 'stages', '', cid], () => adminQirtasi.nodes('stages', undefined, campusId));
-  const stageId = stages.data?.[0]?.id ?? null;
-  const grades = useApi(stageId ? ['admin', 'qirtasi-nodes', 'grades', stageId, cid] : null, ([, , , , sid]) => adminQirtasi.nodes('grades', sid as string, campusId));
+  const grades = useAllGrades(campusId);
   const terms = useApi(['admin', 'qirtasi-nodes', 'terms', '', cid], () => adminQirtasi.nodes('terms', undefined, campusId));
   const subjects = useApi(gradeId ? ['admin', 'qirtasi-nodes', 'subjects', gradeId, cid] : null, ([, , , g]) => adminQirtasi.nodes('subjects', g as string, campusId));
   const units = useApi(subjectId ? ['admin', 'qirtasi-nodes', 'units', subjectId, cid] : null, ([, , , s]) => adminQirtasi.nodes('units', s as string, campusId));
@@ -175,7 +174,7 @@ export default function WorksheetForm() {
                   setUnitId('none');
                   setLessonId('none');
                 }}
-                options={opts(grades.data)}
+                options={(grades.data ?? []).map((g) => ({ value: g.id, label: g.label }))}
               />
             </View>
             <View {...disabled(!gradeId)}>

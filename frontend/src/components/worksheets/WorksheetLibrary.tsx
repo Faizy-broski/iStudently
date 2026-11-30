@@ -26,7 +26,8 @@ import {
   listWorksheets, deleteWorksheet, getWorksheetDownloadUrl, getWorksheetThumbnailUrl,
   getWorksheetAnswerKeyUrl, getWorksheet, type QirtasiWorksheet, type QirtasiWorksheetDetail,
 } from "@/lib/api/worksheets"
-import { listCurriculumNodes, type CurriculumNode } from "@/lib/api/qirtasi-curriculum"
+import { listAllGrades, listCurriculumNodes, type CurriculumNode, type GradeWithStage } from "@/lib/api/qirtasi-curriculum"
+import { GradeSelectItems } from "./GradeSelectItems"
 import { listFacets, type Facet } from "@/lib/api/qirtasi-facets"
 import { UploadWorksheetDialog } from "./UploadWorksheetDialog"
 import { useCampus } from "@/context/CampusContext"
@@ -240,7 +241,7 @@ function FilterPanel({
   grades, subjects, facets, gradeFilter, subjectFilter, typeFilter, selectedFacetIds,
   onGradeChange, onSubjectChange, onTypeChange, onFacetToggle, tt,
 }: {
-  grades: CurriculumNode[]; subjects: CurriculumNode[]; facets: Facet[]
+  grades: GradeWithStage[]; subjects: CurriculumNode[]; facets: Facet[]
   gradeFilter: string; subjectFilter: string; typeFilter: string; selectedFacetIds: Set<string>
   onGradeChange: (v: string) => void; onSubjectChange: (v: string) => void; onTypeChange: (v: string) => void
   onFacetToggle: (id: string) => void; tt: (en: string, ar: string) => string
@@ -254,7 +255,7 @@ function FilterPanel({
           <SelectTrigger className="h-8 text-sm"><SelectValue /></SelectTrigger>
           <SelectContent>
             <SelectItem value="all">{tt("All grades", "جميع الصفوف")}</SelectItem>
-            {grades.map((g) => <SelectItem key={g.id} value={g.id}>{g.name_ar}</SelectItem>)}
+            <GradeSelectItems grades={grades} />
           </SelectContent>
         </Select>
       </div>
@@ -357,7 +358,7 @@ export function WorksheetLibrary({ canUpload }: { canUpload: boolean }) {
 
   // Data
   const [worksheets, setWorksheets] = useState<QirtasiWorksheet[]>([])
-  const [grades, setGrades] = useState<CurriculumNode[]>([])
+  const [grades, setGrades] = useState<GradeWithStage[]>([])
   const [subjects, setSubjects] = useState<CurriculumNode[]>([])
   const [subjectNamesById, setSubjectNamesById] = useState<Record<string, string>>({})
   const [facets, setFacets] = useState<Facet[]>([])
@@ -404,19 +405,15 @@ export function WorksheetLibrary({ canUpload }: { canUpload: boolean }) {
 
   // Load grades + all subjects for badge labels
   useEffect(() => {
-    listCurriculumNodes("stages", undefined, campusId).then((stagesRes) => {
-      const stageId = stagesRes.data?.[0]?.id
-      if (!stageId) return
-      listCurriculumNodes("grades", stageId, campusId).then(async (res) => {
-        if (!res.success || !res.data) return
-        setGrades(res.data)
-        const subjectLists = await Promise.all(res.data.map((g) => listCurriculumNodes("subjects", g.id, campusId)))
-        const names: Record<string, string> = {}
-        for (const sRes of subjectLists) {
-          for (const s of sRes.data ?? []) names[s.id] = s.name_ar
-        }
-        setSubjectNamesById(names)
-      })
+    listAllGrades(campusId).then(async (all) => {
+      if (all.length === 0) return
+      setGrades(all)
+      const subjectLists = await Promise.all(all.map((g) => listCurriculumNodes("subjects", g.id, campusId)))
+      const names: Record<string, string> = {}
+      for (const sRes of subjectLists) {
+        for (const s of sRes.data ?? []) names[s.id] = s.name_ar
+      }
+      setSubjectNamesById(names)
     })
     listFacets(campusId).then((res) => { if (res.success && res.data) setFacets(res.data) })
     // eslint-disable-next-line react-hooks/exhaustive-deps

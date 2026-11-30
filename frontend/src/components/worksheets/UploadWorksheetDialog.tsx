@@ -18,7 +18,8 @@ import { Textarea } from "@/components/ui/textarea"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
 import { cn } from "@/lib/utils"
 import { uploadWorksheet, updateWorksheet, type QirtasiWorksheetDetail } from "@/lib/api/worksheets"
-import { listCurriculumNodes, type CurriculumNode } from "@/lib/api/qirtasi-curriculum"
+import { listAllGrades, listCurriculumNodes, type CurriculumNode, type GradeWithStage } from "@/lib/api/qirtasi-curriculum"
+import { GradeSelectItems } from "./GradeSelectItems"
 import { listFacets, type Facet } from "@/lib/api/qirtasi-facets"
 
 const WORKSHEET_TYPES: { value: string; en: string; ar: string }[] = [
@@ -95,7 +96,7 @@ function DropField({
 }
 
 export function UploadWorksheetDialog({ open, onOpenChange, editing, onSaved, tt, campusId }: Props) {
-  const [grades, setGrades] = useState<CurriculumNode[]>([])
+  const [grades, setGrades] = useState<GradeWithStage[]>([])
   const [subjects, setSubjects] = useState<CurriculumNode[]>([])
   const [terms, setTerms] = useState<CurriculumNode[]>([])
   const [units, setUnits] = useState<CurriculumNode[]>([])
@@ -118,15 +119,10 @@ export function UploadWorksheetDialog({ open, onOpenChange, editing, onSaved, tt
   const [answerKey, setAnswerKey] = useState<File | null>(null)
   const [saving, setSaving] = useState(false)
 
-  // All grades under the (only, for this slice) "basic" stage are loaded
-  // flat, since this foundation slice seeds one stage — a stage picker can
-  // be added once secondary/tracks data exists.
+  // Grades of every stage (KG, basic, ...), grouped under their stage in the select.
   useEffect(() => {
     if (!open) return
-    listCurriculumNodes("stages", undefined, campusId).then((stagesRes) => {
-      const stageId = stagesRes.data?.[0]?.id
-      if (stageId) listCurriculumNodes("grades", stageId, campusId).then((res) => { if (res.success && res.data) setGrades(res.data) })
-    })
+    listAllGrades(campusId).then(setGrades)
     listCurriculumNodes("terms", undefined, campusId).then((res) => { if (res.success && res.data) setTerms(res.data) })
     listFacets(campusId).then((res) => { if (res.success && res.data) setFacets(res.data) })
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -242,7 +238,7 @@ export function UploadWorksheetDialog({ open, onOpenChange, editing, onSaved, tt
             <div className="grid grid-cols-2 gap-2">
               <Select value={gradeId} onValueChange={(v) => { setGradeId(v); setSubjectId(""); setUnitId("none"); setLessonId("none") }} disabled={grades.length === 0}>
                 <SelectTrigger><SelectValue placeholder={tt("Grade *", "الصف *")} /></SelectTrigger>
-                <SelectContent>{grades.map((g) => <SelectItem key={g.id} value={g.id}>{g.name_ar}</SelectItem>)}</SelectContent>
+                <SelectContent><GradeSelectItems grades={grades} /></SelectContent>
               </Select>
               <Select value={subjectId} onValueChange={(v) => { setSubjectId(v); setUnitId("none"); setLessonId("none") }} disabled={!gradeId}>
                 <SelectTrigger><SelectValue placeholder={tt("Subject *", "المادة *")} /></SelectTrigger>

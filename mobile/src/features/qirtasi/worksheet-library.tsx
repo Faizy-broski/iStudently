@@ -22,6 +22,7 @@ import { FILTER_FACET_KEYS, tt, TYPE_MAP, WORKSHEET_TYPES } from '@/features/adm
 import { useCampus } from '@/features/campus/campus';
 import { adminQirtasi } from '@/lib/api';
 import { useApi } from '@/lib/data';
+import { useAllGrades } from '@/features/qirtasi/all-grades';
 import { useDebounced } from '@/lib/use-debounced';
 import { cn } from '@/lib/utils';
 import { useResetOn } from '@/lib/use-reset-on';
@@ -67,9 +68,7 @@ export function WorksheetLibrary({ canUpload }: { canUpload: boolean }) {
 
   const filters = { grade_id: grade === 'all' ? undefined : grade, subject_id: subject === 'all' ? undefined : subject, worksheet_type: type === 'all' ? undefined : type, facet_value_ids: facetIds, search: term || undefined, limit: PAGE_SIZE, offset: page * PAGE_SIZE };
   const list = useApi(['admin', 'qirtasi-worksheets', campusId ?? 'school', JSON.stringify(filters)], () => adminQirtasi.worksheets(campusId, filters));
-  const stages = useApi(['admin', 'qirtasi-nodes', 'stages', '', campusId ?? 'school'], () => adminQirtasi.nodes('stages', undefined, campusId));
-  const stageId = stages.data?.[0]?.id ?? null;
-  const grades = useApi(stageId ? ['admin', 'qirtasi-nodes', 'grades', stageId, campusId ?? 'school'] : null, ([, , , , sid]) => adminQirtasi.nodes('grades', sid as string, campusId));
+  const grades = useAllGrades(campusId);
   const subjects = useApi(grade !== 'all' ? ['admin', 'qirtasi-nodes', 'subjects', grade, campusId ?? 'school'] : null, ([, , , g]) => adminQirtasi.nodes('subjects', g as string, campusId));
   const facets = useApi(['admin', 'qirtasi-facets', campusId ?? 'school'], () => adminQirtasi.facets(campusId));
 
@@ -157,7 +156,7 @@ export function WorksheetLibrary({ canUpload }: { canUpload: boolean }) {
                 setGrade(v);
                 setSubject('all');
               }}
-              options={[{ value: 'all', label: tt('All grades', 'جميع الصفوف') }, ...(grades.data ?? []).map((g) => ({ value: g.id, label: g.name_ar }))]}
+              options={[{ value: 'all', label: tt('All grades', 'جميع الصفوف') }, ...(grades.data ?? []).map((g) => ({ value: g.id, label: g.label }))]}
             />
             <Text className="text-muted-foreground text-xs font-semibold">{tt('Subject', 'المادة')}</Text>
             <View pointerEvents={grade === 'all' ? 'none' : 'auto'} style={{ opacity: grade === 'all' ? 0.5 : 1 }}>
