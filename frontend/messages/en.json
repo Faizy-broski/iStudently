@@ -16240,5 +16240,17 @@
     "retry": "Try again",
     "betaTitle": "Jahbadh Lab is in testing",
     "betaBody": "This feature is currently in its testing phase and is not available for your account yet. It will be released to everyone soon."
+  },
+  "jahbadhLabAccess": {
+    "button": "Jahbadh Lab access",
+    "dialogTitle": "Jahbadh Lab: {school}",
+    "dialogDescription": "The lab is in its testing phase. Switch it on to let the admins, teachers, students and parents of this school (and its campuses) open it. Other schools see an in-testing notice.",
+    "switchLabel": "Testing access for this school",
+    "enabledToast": "Jahbadh Lab is on for this school",
+    "disabledToast": "Jahbadh Lab is off for this school",
+    "loadFailed": "Could not load the setting",
+    "saveFailed": "Could not save the setting",
+    "notMigrated": "Run backend/migrations/jahbadh_lab_access.sql first.",
+    "tryAgain": "Try again"
   }
 }

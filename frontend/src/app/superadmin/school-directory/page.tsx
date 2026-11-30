@@ -22,6 +22,7 @@ import { SchoolSidebarConfigButton } from "@/components/superadmin/SchoolSidebar
 import { SchoolCustomFieldsButton } from "@/components/superadmin/SchoolCustomFieldsButton";
 import { SchoolModuleAccessButton } from "@/components/superadmin/SchoolModuleAccessButton";
 import { SchoolVlabyDevicesButton } from "@/components/superadmin/SchoolVlabyDevicesButton";
+import { SchoolJahbadhLabButton } from "@/components/superadmin/SchoolJahbadhLabButton";
 import { CopySchoolSettingsDialog } from "@/components/shared/CopySchoolSettingsDialog";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { useSWRConfig } from "swr";
@@ -474,6 +475,9 @@ export default function SchoolDirectoryPage() {
                           </div>
                           <div className="w-full text-left [&>button]:justify-start [&>button]:h-9 [&>button]:font-medium [&>button]:w-full">
                             <SchoolVlabyDevicesButton schoolId={root.id} schoolName={root.name} />
+                          </div>
+                          <div className="w-full text-left [&>button]:justify-start [&>button]:h-9 [&>button]:font-medium [&>button]:w-full">
+                            <SchoolJahbadhLabButton schoolId={root.id} schoolName={root.name} />
                           </div>
                           <div className="w-full text-left [&>button]:justify-start [&>button]:h-9 [&>button]:font-medium [&>button]:w-full">
                             <CopySchoolSettingsDialog

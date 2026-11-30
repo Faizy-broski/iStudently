@@ -1,15 +1,16 @@
 import crypto from 'crypto'
+jest.mock('../config/supabase', () => ({ supabase: {} }))
+jest.mock('../utils/campus-validation', () => ({ schoolRootId: jest.fn() }))
 import { isLabFile, labAllowedForRole, signLabLink } from './jahbadh-lab.service'
 
 describe('jahbadh lab access', () => {
   afterEach(() => { delete process.env.JAHBADH_LAB_BETA_ROLES; delete process.env.JAHBADH_LAB_LINK_SECRET })
 
-  it('is open to every plugin role by default and can be narrowed by env', () => {
-    for (const r of ['super_admin', 'admin', 'teacher', 'student', 'parent']) expect(labAllowedForRole(r)).toBe(true)
-    expect(labAllowedForRole('librarian')).toBe(false)
-    expect(labAllowedForRole(undefined)).toBe(false)
-    process.env.JAHBADH_LAB_BETA_ROLES = 'super_admin'
-    expect(labAllowedForRole('teacher')).toBe(false)
+  it('is super admin only by default; the env list can widen it', () => {
+    expect(labAllowedForRole('super_admin')).toBe(true)
+    for (const r of ['admin', 'teacher', 'student', 'parent', undefined]) expect(labAllowedForRole(r as string)).toBe(false)
+    process.env.JAHBADH_LAB_BETA_ROLES = 'super_admin, teacher'
+    expect(labAllowedForRole('teacher')).toBe(true)
   })
 
   it('signs only catalog and experiment files, never the launcher or paths', () => {

@@ -177,3 +177,27 @@ export function storeLabLang(lang: LabLang) {
 }
 
 export const LAB_STORAGE_KEYS = [FAVS_KEY, RECENT_KEY, LANG_KEY]
+
+// ---- super admin: per-school testing access ---------------------------------------------------------
+
+export async function getLabSchoolAccess(schoolId: string): Promise<{ ok: boolean; enabled: boolean; error?: string }> {
+  const token = await getAuthToken()
+  if (!token) return { ok: false, enabled: false, error: 'Authentication required' }
+  const res = await fetch(`${API_URL}/jahbadh-lab/school-access?school_id=${encodeURIComponent(schoolId)}`, { headers: { Authorization: `Bearer ${token}` } })
+  const body = await res.json().catch(() => null)
+  if (!res.ok) return { ok: false, enabled: false, error: body?.error || `Request failed (${res.status})` }
+  return { ok: true, enabled: body?.data?.enabled === true }
+}
+
+export async function setLabSchoolAccess(schoolId: string, enabled: boolean): Promise<{ ok: boolean; code?: string; error?: string }> {
+  const token = await getAuthToken()
+  if (!token) return { ok: false, error: 'Authentication required' }
+  const res = await fetch(`${API_URL}/jahbadh-lab/school-access`, {
+    method: 'PUT',
+    headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
+    body: JSON.stringify({ school_id: schoolId, enabled }),
+  })
+  const body = await res.json().catch(() => null)
+  if (!res.ok) return { ok: false, code: body?.code, error: body?.error || `Request failed (${res.status})` }
+  return { ok: true }
+}
