@@ -26,15 +26,7 @@ const app = require('./dist/app.js').default || require('./dist/app.js');
 // Passenger will handle the actual server listening
 if (typeof PhusionPassenger !== 'undefined') {
   module.exports = app;
-} else {
-  // For local testing or non-Passenger environments
-  const PORT = process.env.PORT || 5000;
-  app.listen(PORT, () => {
-    console.log('=================================');
-    console.log('🚀 iStudent.ly Backend API');
-    console.log('=================================');
-    console.log(`📡 Server: http://localhost:${PORT}`);
-    console.log(`🌍 Environment: ${process.env.NODE_ENV || 'development'}`);
-    console.log('=================================');
-  });
 }
+// Otherwise nothing to do: dist/app.js starts the server itself (src/app.ts calls app.listen and
+// installs the shutdown handlers). A second listen here would fail with EADDRINUSE, and since
+// uncaught exceptions now exit the process, that would crash-loop under pm2.
