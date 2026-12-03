@@ -55,6 +55,7 @@ export async function createInspector(caller: CallerContext, dto: CreateInspecto
     throw new Error('home_school_id is required')
   }
 
+  if (dto.password && dto.password.length < 8) throw new Error('password must be at least 8 characters')
   const tempPassword = dto.password || Math.random().toString(36).slice(-12) + 'A1!'
 
   const { data: authUser, error: authError } = await supabase.auth.admin.createUser({
@@ -96,7 +97,7 @@ export async function createInspector(caller: CallerContext, dto: CreateInspecto
       phone: dto.phone || null,
       username: baseUsername,
       is_active: true,
-      force_password_change: !dto.password,
+      force_password_change: true,
     })
     .select(`${SAFE_PROFILE_COLUMNS}, school_id, force_password_change, created_at, updated_at`)
     .single()

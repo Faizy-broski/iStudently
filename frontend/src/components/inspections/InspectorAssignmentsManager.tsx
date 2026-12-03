@@ -41,7 +41,7 @@ export function InspectorAssignmentsManager() {
   // Create inspector dialog
   const [createOpen, setCreateOpen] = useState(false)
   const [creating, setCreating] = useState(false)
-  const [form, setForm] = useState({ first_name: "", last_name: "", email: "", phone: "" })
+  const [form, setForm] = useState({ first_name: "", last_name: "", email: "", phone: "", password: "" })
 
   // Assign campus dialog
   const [assignOpen, setAssignOpen] = useState(false)
@@ -92,6 +92,7 @@ export function InspectorAssignmentsManager() {
 
   const handleCreate = async () => {
     if (!form.first_name.trim() || !form.last_name.trim() || !form.email.trim()) return
+    if (form.password && form.password.length < 8) { toast.error(t("password_too_short")); return }
     if (!profile?.school_id) return
     setCreating(true)
     try {
@@ -100,6 +101,7 @@ export function InspectorAssignmentsManager() {
         last_name: form.last_name.trim(),
         email: form.email.trim(),
         phone: form.phone.trim() || undefined,
+        password: form.password || undefined,
         home_school_id: profile.school_id,
       })
       if (res.error) {
@@ -107,7 +109,7 @@ export function InspectorAssignmentsManager() {
       } else {
         toast.success(t("msg_created"))
         setCreateOpen(false)
-        setForm({ first_name: "", last_name: "", email: "", phone: "" })
+        setForm({ first_name: "", last_name: "", email: "", phone: "", password: "" })
         loadInspectors()
       }
     } finally {
@@ -256,6 +258,11 @@ export function InspectorAssignmentsManager() {
                 <div className="space-y-1.5">
                   <Label>{t("field_phone")}</Label>
                   <Input value={form.phone} onChange={(e) => setForm({ ...form, phone: e.target.value })} />
+                </div>
+                <div className="space-y-1.5">
+                  <Label>{t("field_password")}</Label>
+                  <Input type="text" autoComplete="new-password" value={form.password} onChange={(e) => setForm({ ...form, password: e.target.value })} />
+                  <p className="text-xs text-muted-foreground">{t("field_password_hint")}</p>
                 </div>
               </div>
               <DialogFooter>
