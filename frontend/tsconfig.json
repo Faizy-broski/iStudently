@@ -33,7 +33,8 @@
       "@/context/*": ["./src/context/*"],
       "@/app/*": ["./src/app/*"],
       "@studently/api-client/modules/*": ["../packages/api-client/src/modules/*"],
-      "@studently/*": ["../packages/*/src"]
+      "@studently/*": ["../packages/*/src"],
+      "zod": ["./node_modules/zod"]
     }
   },
   "include": [
