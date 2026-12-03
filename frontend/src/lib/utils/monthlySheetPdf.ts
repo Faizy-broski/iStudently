@@ -18,7 +18,7 @@
 
 import jsPDF from 'jspdf'
 import autoTable, { type CellDef } from 'jspdf-autotable'
-import { ARABIC_FONT_NAME, useUnicodeFont } from './tableExport'
+import { ARABIC_FONT_NAME, applyUnicodeFont } from './tableExport'
 import type { MonthlySheetModel } from '@/lib/api/attendance'
 
 const NON_WORKING: [number, number, number] = [224, 224, 224]
@@ -72,7 +72,7 @@ async function loadLogo(url: string | null): Promise<string | null> {
 export async function exportMonthlySheetPdf(models: MonthlySheetModel[], filename: string): Promise<void> {
   if (models.length === 0) throw new Error('Nothing to export')
   const pdf = new jsPDF({ orientation: 'landscape', unit: 'mm', format: 'a4' })
-  await useUnicodeFont(pdf)
+  await applyUnicodeFont(pdf)
   pdf.setFont(ARABIC_FONT_NAME)
 
   const pageW = pdf.internal.pageSize.getWidth()

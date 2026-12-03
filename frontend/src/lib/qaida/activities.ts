@@ -68,7 +68,7 @@ export function stripTashkeel(s: string): string {
   return s.replace(/[\u064B-\u0652\u0670\u0653-\u0655\u0640]/g, '');
 }
 
-const POS_NAMES = { initial: 'أول الكلمة', medial: 'وسط الكلمة', final: 'آخر الكلمة' };
+const POS_NAMES: Record<string, string> = { initial: 'أول الكلمة', medial: 'وسط الكلمة', final: 'آخر الكلمة' };
 
 /* ================================================== ١. تعرّف على الحروف */
 function learnLetters(args: { from: number; to: number }): Question[] {
@@ -147,7 +147,7 @@ function letterForms(n: number): Question[] {
   const pool = LETTERS.filter(L => L.joinAfter !== false && L.id !== 'hamza');
   return sample(pool, n).map(L => {
     const f = forms(L);
-    const pos = pick(['initial', 'medial', 'final']);
+    const pos = pick<'initial' | 'medial' | 'final'>(['initial', 'medial', 'final']);
     const others = distractors(pool, L, 3, x => x.id)
       .map(o => ({ id: o.id, text: forms(o)[pos], big: true }));
     return {
@@ -169,7 +169,7 @@ function letterPosition(n: number): Question[] {
   for (let i = 0; i < n; i++) {
     const id = pick(ids);
     const L = byId[id];
-    const pos = pick(['initial', 'medial', 'final']);
+    const pos = pick<'initial' | 'medial' | 'final'>(['initial', 'medial', 'final']);
     const word = POSITION_WORDS[id][pos];
     out.push({
       key: 'pos:' + id,
@@ -491,7 +491,15 @@ function ruleLetters(n: number): Question[] {
 }
 
 /* ============================ مساعد عام: تصنيف كلمة بين خيارين أو أكثر */
-function classify(pool: any[], n: number, cfg: any): Question[] {
+interface ClassifyCfg {
+  prefix: string;
+  prompt: string;
+  options: { id: string; text: string; sub?: string }[];
+  mark?: (x: any) => string;
+  small?: boolean;
+  note: (x: any) => string;
+}
+function classify(pool: any[], n: number, cfg: ClassifyCfg): Question[] {
   return sample(pool, Math.min(n, pool.length)).map(x => ({
     key: cfg.prefix + ':' + x.w,
     mode: 'choice' as const,

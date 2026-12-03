@@ -158,7 +158,7 @@ function StaffSearch({
     setSearching(true);
     try {
       const res = await getAllStaff(1, 20, q, role, campusId);
-      setResults(res.data ?? []);
+      setResults(res.data?.data ?? []);
     } catch {
       setResults([]);
     } finally {
@@ -443,11 +443,19 @@ export default function AddReferralPage() {
       return;
     }
 
-    fetchFields();
     getGradeLevels().then((res) => {
       if (res.data) setGrades(res.data.filter((g) => g.is_active));
     });
   }, [schoolId]);
+
+  // Referral fields are defined per target type (student / teacher / staff), so
+  // reload them whenever the target kind changes.
+  useEffect(() => {
+    if (!schoolId) return;
+    setFieldValues({});
+    fetchFields();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [schoolId, targetKind]);
 
   // Multiple-student mode: load sections for the selected grade
   useEffect(() => {
@@ -487,7 +495,7 @@ export default function AddReferralPage() {
   async function fetchFields() {
     setLoadingFields(true);
     try {
-      const res = await getDisciplineFields(schoolId);
+      const res = await getDisciplineFields(schoolId, targetKind);
       setFields(res.data ?? []);
     } catch {
       toast.error(t('errors.loadReferralFields'));

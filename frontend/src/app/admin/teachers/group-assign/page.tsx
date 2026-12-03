@@ -37,15 +37,14 @@ export default function GroupAssignTeachersPage() {
   const [filters, setFilters] = useState<FilterState>({});
   const [showInactive, setShowInactive] = useState(false);
   
-  const queryResult = useTeachers({
-    limit: 1000,
-    search: filters.search || undefined,
-    is_active: showInactive ? undefined : true,
-  });
-  
-  const teachersList = queryResult.teachers || queryResult.data || [];
+  const queryResult = useTeachers(1, 1000, filters.search || undefined);
+
+  // The teachers endpoint has no active filter, so hide inactive teachers here.
+  const teachersList = showInactive
+    ? queryResult.teachers
+    : queryResult.teachers.filter((x) => x.is_active !== false);
   const loading = queryResult.loading;
-  const refresh = queryResult.refresh || (() => {});
+  const refresh = queryResult.refreshTeachers;
 
   const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set());
 

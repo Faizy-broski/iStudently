@@ -40,12 +40,14 @@ export default function GroupAssignParentsPage() {
   const queryResult = useParents({
     limit: 1000,
     search: filters.search || undefined,
-    is_active: showInactive ? undefined : true,
   });
-  
-  const parentsList = queryResult.parents || queryResult.data || [];
+
+  // The parents endpoint has no active filter, so hide inactive parents here.
+  const parentsList = showInactive
+    ? queryResult.parents
+    : queryResult.parents.filter((p) => p.profile?.is_active !== false);
   const loading = queryResult.loading;
-  const refresh = queryResult.refresh || (() => {});
+  const refresh = queryResult.refresh;
 
   const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set());
 
@@ -207,7 +209,7 @@ export default function GroupAssignParentsPage() {
         <CardContent className="py-4 space-y-3">
           <UniversalFilter
             availableFilters={["search"]}
-            entityType="parents"
+            entityType="all"
             currentFilters={filters}
             onFilterChange={(f) => {
               setFilters(f);

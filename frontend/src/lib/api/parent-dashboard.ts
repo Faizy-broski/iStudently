@@ -72,6 +72,9 @@ export interface ParentStudent {
   campus_id: string
   campus_name: string
   profile_photo_url?: string
+  // Not returned by the backend today; the parent student page renders them when present
+  email?: string | null
+  phone?: string | null
 }
 
 export interface AttendanceToday {
@@ -86,6 +89,8 @@ export interface FeeStatus {
   next_due_date?: string
   next_due_amount?: number
   unpaid_invoices: number
+  /** Not returned by the backend yet (only unpaid invoices are counted); the "No fee invoices" state shows once it is */
+  total_invoices?: number
 }
 
 export interface UpcomingExam {

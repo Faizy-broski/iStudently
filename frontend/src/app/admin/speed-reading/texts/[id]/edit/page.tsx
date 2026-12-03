@@ -57,7 +57,7 @@ export default function EditTextPage() {
 
   useEffect(() => {
     const load = async () => {
-      const token = await getAuthToken()
+      const token = (await getAuthToken()) ?? ''
       const res = await getText(id, token)
       if (res.success && res.data) {
         const d = res.data
@@ -86,7 +86,7 @@ export default function EditTextPage() {
     }
     setSaving(true)
     setError('')
-    const token = await getAuthToken()
+    const token = (await getAuthToken()) ?? ''
     const quiz_questions = quizRows
       .filter(q => q.question.trim() && q.option_a.trim() && q.option_b.trim())
       .map(({ question, option_a, option_b, option_c, option_d, correct_ans }) => ({

@@ -1,3 +1,4 @@
+import { SAFE_PROFILE_COLUMNS } from '../utils/profile-columns'
 import { supabase } from '../config/supabase';
 
 // Campus/school tokens are identical for every recipient type — shared here instead of
@@ -592,7 +593,7 @@ export class IdCardTemplateService {
     // Fetch profile
     const { data: profile } = await supabase
       .from('profiles')
-      .select('*')
+      .select(`${SAFE_PROFILE_COLUMNS}, address`)
       .eq('id', student.profile_id)
       .single();
 
@@ -666,7 +667,7 @@ export class IdCardTemplateService {
       date_of_birth: dateOfBirth,
       gender: (student.custom_fields as any)?.personal?.gender || profile?.gender || '',
       address: (student.custom_fields as any)?.personal?.address || profile?.address || '',
-      photo_url: profile?.photo_url || '',
+      photo_url: (profile as any)?.photo_url || '',
       student_id: student.student_id || '',
       admission_number: student.admission_number || '',
       admission_date: student.created_at ? new Date(student.created_at).toLocaleDateString() : '',
@@ -721,7 +722,7 @@ export class IdCardTemplateService {
     // Fetch profile
     const { data: profile } = await supabase
       .from('profiles')
-      .select('*')
+      .select(`${SAFE_PROFILE_COLUMNS}, address`)
       .eq('id', teacher.profile_id)
       .single();
 
@@ -756,7 +757,7 @@ export class IdCardTemplateService {
       date_of_birth: profile?.date_of_birth || '',
       gender: profile?.gender || '',
       address: profile?.address || '',
-      photo_url: profile?.photo_url || '',
+      photo_url: (profile as any)?.photo_url || '',
       employee_id: teacher.employee_id || '',
       designation: teacher.designation || '',
       department: teacher.department || '',
@@ -809,7 +810,7 @@ export class IdCardTemplateService {
     // Fetch profile
     const { data: profile } = await supabase
       .from('profiles')
-      .select('*')
+      .select(`${SAFE_PROFILE_COLUMNS}, address`)
       .eq('id', staff.profile_id)
       .single();
 
@@ -836,7 +837,7 @@ export class IdCardTemplateService {
       date_of_birth: profile?.date_of_birth || '',
       gender: profile?.gender || '',
       address: profile?.address || '',
-      photo_url: profile?.photo_url || '',
+      photo_url: (profile as any)?.photo_url || '',
       employee_id: staff.employee_id || '',
       role: staff.role || '',
       department: staff.department || '',

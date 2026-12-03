@@ -106,7 +106,7 @@ export interface CommissionItem {
     date: string
 }
 
-export interface PayslipByPeriod extends PaySlip {
+export interface PayslipByPeriod extends Omit<PaySlip, "staff"> {
     performance_deductions?: number
     performance_bonuses?: number
     performance_log_items: PerformanceLogItem[]

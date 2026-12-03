@@ -152,9 +152,7 @@ export function VisibilityPicker({ value, onChange, schoolId, campusId }: Visibi
     getAllStaff(1, 200, undefined, 'employees', campusId)
       .then((res) => {
         const list: SelectedPerson[] = []
-        const rawData = res as Record<string, unknown>
-        const inner = rawData?.data as Record<string, unknown> | undefined
-        const items = inner?.data
+        const items: unknown = res.data?.data
         if (Array.isArray(items)) {
           items.forEach((s: Record<string, unknown>) => {
             const profile = s.profile as Record<string, string> | undefined

@@ -19,7 +19,7 @@ export function ParentDashboardLayout({ children, hideStats = false }: ParentDas
     selectedStudentData,
     isLoading, 
     error,
-    retryAll 
+    refreshStudents: retryAll
   } = useParentDashboard()
 
   // Error state - show retry option

@@ -3,7 +3,7 @@ import { authenticate } from '../middlewares/auth.middleware'
 import { requireRole } from '../middlewares/role.middleware'
 import { readAppConfig } from '../services/app-config.service'
 import { resolveUsernameEmail } from '../services/resolve-username.service'
-import { createProfileRateLimit } from '../middlewares/rate-limit.middleware'
+import { createProfileRateLimit, createPublicRateLimit } from '../middlewares/rate-limit.middleware'
 import type { AuthRequest } from '../middlewares/auth.middleware'
 import {
   getSchoolBySlug,
@@ -37,6 +37,9 @@ const VALID_PAGE_TYPES: CustomPageType[] = ['url', 'embed', 'text', 'image']
 import { supabase } from '../config/supabase'
 
 const router = Router()
+
+// Per-IP cap for the anonymous read routes (env RL_PUBLIC_READ_WINDOW_MS / RL_PUBLIC_READ_MAX)
+const publicReadLimit = createPublicRateLimit('RL_PUBLIC_READ', { max: 120 })
 
 // ============================================================================
 // HELPERS
@@ -151,7 +154,7 @@ router.put(
  * No authentication required — the login page needs this before the user signs in.
  * Returns school_id so the login page can pass it to the OAuth initiation endpoint.
  */
-router.get('/social-login-config', async (_req: Request, res: Response) => {
+router.get('/social-login-config', publicReadLimit, async (_req: Request, res: Response) => {
   try {
     // Find parent schools (schools without a parent_school_id)
     const { data: parentSchools, error: schoolError } = await supabase
@@ -212,7 +215,12 @@ const resolveUsernameLimit = createProfileRateLimit(15 * 60 * 1000, 20, {
   message: 'Too many attempts. Please wait a few minutes and try again.',
 })
 
-router.post('/resolve-username', resolveUsernameLimit, async (req: Request, res: Response) => {
+// Overall per-IP cap (successful lookups too) so usernames cannot be harvested into emails.
+const resolveUsernameOverallLimit = createPublicRateLimit('RL_RESOLVE_USERNAME', { max: 60 }, {
+  message: 'Too many attempts. Please wait a few minutes and try again.',
+})
+
+router.post('/resolve-username', resolveUsernameOverallLimit, resolveUsernameLimit, async (req: Request, res: Response) => {
   try {
     const { username } = req.body
     if (!username || typeof username !== 'string' || username.trim().length === 0) {
@@ -249,7 +257,7 @@ router.get('/app-config', (_req: Request, res: Response) => {
  * GET /api/public/login-links
  * Returns active custom link tabs for the school login page. No auth required.
  */
-router.get('/login-links', async (_req: Request, res: Response) => {
+router.get('/login-links', publicReadLimit, async (_req: Request, res: Response) => {
   try {
     const links = await getLoginLinks()
     res.json({ success: true, data: links })
@@ -533,7 +541,7 @@ router.delete(
  * GET /api/public/:slug
  * Returns school info + public pages config (which pages are enabled, default page)
  */
-router.get('/:slug', async (req: Request, res: Response) => {
+router.get('/:slug', publicReadLimit, async (req: Request, res: Response) => {
   try {
     const { slug } = req.params
     const school = await getSchoolBySlug(slug)
@@ -571,7 +579,7 @@ router.get('/:slug', async (req: Request, res: Response) => {
 /**
  * GET /api/public/:slug/events
  */
-router.get('/:slug/events', async (req: Request, res: Response) => {
+router.get('/:slug/events', publicReadLimit, async (req: Request, res: Response) => {
   try {
     const { school, campusId, dataSchoolId, error } = await resolvePublicSchool(req.params.slug, 'events')
     if (error || !school || !dataSchoolId) return res.status(error === 'School not found' ? 404 : 403).json({ success: false, error })
@@ -586,7 +594,7 @@ router.get('/:slug/events', async (req: Request, res: Response) => {
 /**
  * GET /api/public/:slug/marking-periods
  */
-router.get('/:slug/marking-periods', async (req: Request, res: Response) => {
+router.get('/:slug/marking-periods', publicReadLimit, async (req: Request, res: Response) => {
   try {
     const { school, campusId, dataSchoolId, error } = await resolvePublicSchool(req.params.slug, 'marking-periods')
     if (error || !school || !dataSchoolId) return res.status(error === 'School not found' ? 404 : 403).json({ success: false, error })
@@ -601,7 +609,7 @@ router.get('/:slug/marking-periods', async (req: Request, res: Response) => {
 /**
  * GET /api/public/:slug/courses
  */
-router.get('/:slug/courses', async (req: Request, res: Response) => {
+router.get('/:slug/courses', publicReadLimit, async (req: Request, res: Response) => {
   try {
     const { school, campusId, dataSchoolId, error } = await resolvePublicSchool(req.params.slug, 'courses')
     if (error || !school || !dataSchoolId) return res.status(error === 'School not found' ? 404 : 403).json({ success: false, error })
@@ -616,7 +624,7 @@ router.get('/:slug/courses', async (req: Request, res: Response) => {
 /**
  * GET /api/public/:slug/activities
  */
-router.get('/:slug/activities', async (req: Request, res: Response) => {
+router.get('/:slug/activities', publicReadLimit, async (req: Request, res: Response) => {
   try {
     const { school, campusId, dataSchoolId, error } = await resolvePublicSchool(req.params.slug, 'activities')
     if (error || !school || !dataSchoolId) return res.status(error === 'School not found' ? 404 : 403).json({ success: false, error })
@@ -631,7 +639,7 @@ router.get('/:slug/activities', async (req: Request, res: Response) => {
 /**
  * GET /api/public/:slug/staff
  */
-router.get('/:slug/staff', async (req: Request, res: Response) => {
+router.get('/:slug/staff', publicReadLimit, async (req: Request, res: Response) => {
   try {
     const { school, campusId, error } = await resolvePublicSchool(req.params.slug, 'staff')
     if (error || !school) return res.status(error === 'School not found' ? 404 : 403).json({ success: false, error })
@@ -649,7 +657,7 @@ router.get('/:slug/staff', async (req: Request, res: Response) => {
  * GET /api/public/:slug/custom
  * Returns the custom page title + HTML content
  */
-router.get('/:slug/custom', async (req: Request, res: Response) => {
+router.get('/:slug/custom', publicReadLimit, async (req: Request, res: Response) => {
   try {
     const { school, config, error } = await resolvePublicSchool(req.params.slug, 'custom')
     if (error || !school || !config) return res.status(error === 'School not found' ? 404 : 403).json({ success: false, error })

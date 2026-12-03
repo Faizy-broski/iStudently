@@ -32,7 +32,7 @@ export default function QuizzesPage() {
   const t = useTranslations('quiz')
   const { profile } = useAuth()
   const campusContext = useCampus()
-  const schoolId = profile?.school_id || campusContext?.selectedCampus?.school_id || campusContext?.selectedCampus?.id || ''
+  const schoolId = profile?.school_id || campusContext?.selectedCampus?.parent_school_id || campusContext?.selectedCampus?.id || ''
   const campusId = campusContext?.selectedCampus?.id ?? null
 
   const [search, setSearch] = useState('')

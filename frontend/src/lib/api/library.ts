@@ -338,6 +338,16 @@ export interface Student {
   class_name: string;
   email?: string;
   phone?: string;
+  // Student hits from GET /library/students/search are a students row with a nested profile
+  student_number?: string | null;
+  grade_level?: string | null;
+  profile_id?: string | null;
+  profile?: {
+    id: string;
+    first_name: string | null;
+    last_name: string | null;
+    email?: string | null;
+  } | null;
 }
 
 export async function searchStudents(query: string, token: string, campusId?: string | null): Promise<ApiResponse<Student[]>> {

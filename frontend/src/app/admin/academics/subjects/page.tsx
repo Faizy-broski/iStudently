@@ -203,13 +203,9 @@ export default function SubjectsPage() {
     setSaving(true)
     try {
       // Include campus_id for new subjects
-      const submitData = editingSubject
-        ? { name: formData.name, code: formData.code, subject_type: formData.subject_type }
-        : { ...formData, campus_id: selectedCampus?.id }
-
       const result = editingSubject
-        ? await academicsApi.updateSubject(editingSubject.id, submitData)
-        : await academicsApi.createSubject(submitData)
+        ? await academicsApi.updateSubject(editingSubject.id, { name: formData.name, code: formData.code, subject_type: formData.subject_type })
+        : await academicsApi.createSubject({ ...formData, campus_id: selectedCampus?.id })
 
       if (result.success) {
         toast.success(t(editingSubject ? 'update_success' : 'create_success'))

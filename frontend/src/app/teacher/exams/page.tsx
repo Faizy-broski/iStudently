@@ -16,7 +16,9 @@ import useSWR, { mutate } from 'swr'
 import * as examsApi from '@/lib/api/exams'
 import * as teachersApi from '@/lib/api/teachers'
 import * as academicsApi from '@/lib/api/academics'
-import { Exam, ExamResult, TeacherSubjectAssignment, Section, Subject } from '@/types'
+import type { Exam, ExamResult } from '@/lib/api/exams'
+import type { TeacherSubjectAssignment } from '@/lib/api/teachers'
+import type { Section, Subject } from '@/lib/api/academics'
 import { useTranslations } from 'next-intl'
 
 // SWR fetchers
@@ -105,10 +107,6 @@ export default function ExamsPage() {
     }
   }, [profile])
 
-  const loadData = async () => {
-    // Removed - using SWR now
-  }
-
   const handleCreateExam = async () => {
     if (!profile?.staff_id || !profile?.school_id) return
     if (!createForm.exam_type_id || !createForm.section_id || !createForm.subject_id || !createForm.exam_name) {
@@ -119,6 +117,7 @@ export default function ExamsPage() {
     try {
       const currentYear = new Date().getFullYear()
       const academicYear = await teachersApi.getCurrentAcademicYear()
+      if (!academicYear) throw new Error('No current academic year')
       
       await examsApi.createExam({
         school_id: profile.school_id,
@@ -138,6 +137,7 @@ export default function ExamsPage() {
       setIsCreateOpen(false)
       setCreateForm({
         exam_type_id: '',
+        grade_level_id: '',
         section_id: '',
         subject_id: '',
         exam_name: '',
@@ -206,8 +206,8 @@ export default function ExamsPage() {
     
     // Get unique grade levels
     const uniqueGrades = Array.from(
-      new Map(teacherSections.map(s => [s.grade_level_id, s.grade_level])).entries()
-    ).map(([id, grade]) => ({ id, name: grade?.name || t('unknown') }))
+      new Map(teacherSections.map(s => [s.grade_level_id, s.grade_name])).entries()
+    ).map(([id, grade]) => ({ id, name: grade || t('unknown') }))
     
     return uniqueGrades
   }
@@ -498,9 +498,9 @@ export default function ExamsPage() {
                         <span className="text-red-600 font-medium">{t('absent')}</span>
                       ) : result.marks_obtained !== null ? (
                         <>
-                          <span>{t('marksLabel', { marks: result.marks_obtained, max: selectedExam?.max_marks })}</span>
-                          <span>{t('gradeLabel', { grade: result.grade })}</span>
-                          <span>{t('percentageLabel', { percentage: result.percentage?.toFixed(2) })}</span>
+                          <span>{t('marksLabel', { marks: result.marks_obtained ?? '', max: selectedExam?.max_marks ?? '' })}</span>
+                          <span>{t('gradeLabel', { grade: result.grade ?? '' })}</span>
+                          <span>{t('percentageLabel', { percentage: result.percentage?.toFixed(2) ?? '' })}</span>
                         </>
                       ) : (
                         <span className="text-muted-foreground">{t('notGradedYet')}</span>
@@ -542,7 +542,7 @@ export default function ExamsPage() {
                   step="0.01"
                   value={marksForm.marks}
                   onChange={(e) => setMarksForm({...marksForm, marks: e.target.value})}
-                  placeholder={t('outOf', { max: selectedExam?.max_marks })}
+                  placeholder={t('outOf', { max: selectedExam?.max_marks ?? '' })}
                 />
               </div>
             )}

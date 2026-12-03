@@ -105,6 +105,9 @@ export interface CoursePeriod {
   id: string
   course_id: string
   school_id: string
+  /** course_periods.title / short_name columns (the backend selects `*`, and orders by title) */
+  title?: string | null
+  short_name?: string | null
   teacher_id?: string | null
   secondary_teacher_id?: string | null
   section_id?: string | null
@@ -133,12 +136,14 @@ export interface StudentListItem {
   student_number: string
   grade_level?: string | null
   confidential_family_status?: string | null
+  is_active?: boolean // GET /students returns the full student row
   profile?: {
     first_name: string | null
     father_name?: string | null
     grandfather_name?: string | null
     last_name: string | null
     email?: string | null
+    phone?: string | null
     avatar_url?: string | null
     profile_photo_url?: string | null
   }

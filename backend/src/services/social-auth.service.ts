@@ -1,6 +1,9 @@
 import { supabase } from '../config/supabase'
 import { config } from '../config/env'
 import crypto from 'crypto'
+import { signToken, verifyToken } from '../utils/signed-token'
+
+const OAUTH_STATE_PURPOSE = 'oauth-state'
 
 // ─── Types ───────────────────────────────────────────────────────────────────
 
@@ -308,34 +311,28 @@ export async function createSessionForUser(email: string, redirectTo: string) {
 // ─── State Management (CSRF protection) ──────────────────────────────────────
 
 /**
- * Encode OAuth state parameter with school context + CSRF token.
+ * Encode OAuth state: HMAC-signed (OAUTH_STATE_SECRET, else the shared server secret), expires in 10 minutes.
  */
 export function encodeOAuthState(params: {
   school_id: string
   provider: 'google' | 'microsoft'
 }): string {
   const csrf = crypto.randomBytes(16).toString('hex')
-  const payload = JSON.stringify({ ...params, csrf, ts: Date.now() })
-  return Buffer.from(payload).toString('base64url')
+  return signToken(OAUTH_STATE_PURPOSE, 'OAUTH_STATE_SECRET', { ...params, csrf }, 10 * 60)
 }
 
 /**
- * Decode and validate OAuth state parameter.
- * Rejects state tokens older than 10 minutes.
+ * Decode and validate OAuth state: rejects tampered, expired or malformed state.
  */
 export function decodeOAuthState(state: string): {
   school_id: string
   provider: 'google' | 'microsoft'
   csrf: string
-  ts: number
+  exp: number
 } | null {
-  try {
-    const payload = JSON.parse(Buffer.from(state, 'base64url').toString())
-    // Reject if older than 10 minutes
-    if (Date.now() - payload.ts > 10 * 60 * 1000) return null
-    if (!payload.school_id || !payload.provider) return null
-    return payload
-  } catch {
-    return null
-  }
+  const payload = verifyToken<{ school_id: string; provider: 'google' | 'microsoft'; csrf: string }>(
+    OAUTH_STATE_PURPOSE, 'OAUTH_STATE_SECRET', state
+  )
+  if (!payload || !payload.school_id || (payload.provider !== 'google' && payload.provider !== 'microsoft')) return null
+  return payload
 }

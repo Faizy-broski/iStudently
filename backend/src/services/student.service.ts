@@ -702,7 +702,7 @@ export class StudentService {
           } : {}),
           is_active: true
         })
-        .select()
+        .select('id')
         .single()
 
       if (profileError) {

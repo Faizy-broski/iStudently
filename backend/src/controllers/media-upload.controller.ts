@@ -3,6 +3,7 @@ import { AuthRequest } from '../middlewares/auth.middleware'
 import { supabase } from '../config/supabase'
 import { getEffectiveSchoolId } from '../utils/campus-validation'
 import { randomUUID } from 'crypto'
+import { matchesUploadSignature } from '../utils/file-signature'
 
 const BUCKET = 'media-recordings'
 const IMAGE_BUCKET = 'school-assets'
@@ -63,6 +64,10 @@ export const uploadMediaRecording = async (
     const ext = ALLOWED_TYPES[mimeBase] ?? ALLOWED_TYPES[file.mimetype.toLowerCase()]
     if (!ext) {
       res.status(415).json({ success: false, error: `Unsupported media type: ${file.mimetype}` })
+      return
+    }
+    if (!matchesUploadSignature(file.buffer, mimeBase)) {
+      res.status(415).json({ success: false, error: 'File content does not match its type' })
       return
     }
 
@@ -169,6 +174,10 @@ export const uploadMessageAttachment = async (
     const ext = ALLOWED_ATTACHMENT_TYPES[mimeBase]
     if (!ext) {
       res.status(415).json({ success: false, error: `Unsupported file type: ${file.mimetype}` })
+      return
+    }
+    if (!matchesUploadSignature(file.buffer, mimeBase)) {
+      res.status(415).json({ success: false, error: 'File content does not match its type' })
       return
     }
 
@@ -394,6 +403,10 @@ export const uploadLibraryFile = async (req: AuthRequest, res: Response): Promis
     const ext = types[(file.mimetype || '').split(';')[0].trim().toLowerCase()]
     if (!ext) {
       res.status(415).json({ success: false, error: `Unsupported file type: ${file.mimetype}` })
+      return
+    }
+    if (!matchesUploadSignature(file.buffer, file.mimetype)) {
+      res.status(415).json({ success: false, error: 'File content does not match its type' })
       return
     }
     // Images must really be images (the bucket is public).

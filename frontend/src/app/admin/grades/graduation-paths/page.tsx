@@ -59,6 +59,8 @@ function AssignGradeLevelsDialog({
   path: GraduationPath;
   onAssigned: () => void;
 }) {
+  const t = useTranslations("school.grades_module.graduation_paths");
+  const tCommon = useTranslations("school.grades_module.common");
   const [gradeLevels, setGradeLevels] = useState<GradeLevel[]>([]);
   const [selected, setSelected] = useState<Set<string>>(new Set());
   const [loading, setLoading] = useState(true);
@@ -178,6 +180,8 @@ function AssignSubjectsDialog({
   path: GraduationPath;
   onAssigned: () => void;
 }) {
+  const t = useTranslations("school.grades_module.graduation_paths");
+  const tCommon = useTranslations("school.grades_module.common");
   const [subjects, setSubjects] = useState<Subject[]>([]);
   const [selected, setSelected] = useState<
     Map<string, { subject: Subject; credits: number }>
@@ -333,6 +337,8 @@ function AssignStudentsDialog({
   path: GraduationPath;
   onAssigned: () => void;
 }) {
+  const t = useTranslations("school.grades_module.graduation_paths");
+  const tCommon = useTranslations("school.grades_module.common");
   const campusContext = useCampus();
   const selectedCampus = campusContext?.selectedCampus;
 
@@ -492,6 +498,8 @@ function ViewAssignedDialog({
   type: "grade_levels" | "subjects" | "students";
   onRemoved: () => void;
 }) {
+  const t = useTranslations("school.grades_module.graduation_paths");
+  const tCommon = useTranslations("school.grades_module.common");
   const [removing, setRemoving] = useState<string | null>(null);
 
   const items =

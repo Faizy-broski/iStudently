@@ -139,6 +139,11 @@ export interface Profile {
   role: UserRole
   first_name: string | null
   last_name: string | null
+  father_name?: string | null
+  grandfather_name?: string | null
+  phone?: string | null
+  /** 'accepted' | 'rejected' | null: user-agreement gate (profiles.agreement_status) */
+  agreement_status?: 'accepted' | 'rejected' | null
   email: string | null
   username: string | null
   avatar_url?: string | null
@@ -341,6 +346,7 @@ export interface Checkpoint {
   school_id: string
   name: string
   mode: CheckpointMode
+  description?: string | null
   campus_id?: string | null
   is_active: boolean
   created_at: string

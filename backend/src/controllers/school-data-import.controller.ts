@@ -1,3 +1,4 @@
+import { looksLikeZip } from '../utils/file-signature'
 import { Response } from 'express'
 import type { AuthRequest } from '../middlewares/auth.middleware'
 import { resolveSchoolId } from '../utils/campus-validation'
@@ -34,6 +35,10 @@ export const validate = async (req: AuthRequest, res: Response) => {
     if (!file) return res.status(400).json({ success: false, error: 'No file uploaded — attach the workbook as "file"' })
     if (file.size > MAX_UPLOAD_BYTES) {
       return res.status(400).json({ success: false, error: `File too large — max ${MAX_UPLOAD_BYTES / (1024 * 1024)}MB` })
+    }
+
+    if (!looksLikeZip(file.buffer)) {
+      return res.status(415).json({ success: false, error: 'The file is not an .xlsx workbook' })
     }
 
     const { schoolId, error, status } = await resolveSchoolId(req, req.body.school_id || req.body.campus_id)

@@ -124,7 +124,7 @@ export function SidebarThemeProvider({
       // already known from `profile`/`selectedCampus`), so fire them together
       // instead of awaiting one before starting the next.
       const campusId = selectedCampus?.id ?? profile.campus_id ?? null
-      const schoolId = profile.school_id ?? selectedCampus?.school_id ?? null
+      const schoolId = profile.school_id ?? selectedCampus?.parent_school_id ?? null
 
       const [campusResult, schoolResult] = await Promise.allSettled([
         campusId ? getCampusSidebarConfig(campusId) : Promise.resolve(null),

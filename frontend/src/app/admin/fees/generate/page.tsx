@@ -991,7 +991,7 @@ export default function GenerateFeesPage() {
                                 ) : (
                                     <Combobox
                                         options={studentOptions}
-                                        value={selectedStudent?.id || ''}
+                                        value=''
                                         onValueChange={handleStudentSelect}
                                         onSearchChange={setStudentSearch}
                                         placeholder={t('typeToSearch')}

@@ -16,7 +16,7 @@ const nextConfig: NextConfig = {
 
   // TypeScript build configuration
   typescript: {
-    ignoreBuildErrors: true, // Ignore TypeScript errors during build
+    ignoreBuildErrors: false, // CI runs `tsc --noEmit`; the build must fail on type errors
   },
   
   images: {

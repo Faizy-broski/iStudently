@@ -217,7 +217,7 @@ export function TeacherAssignments() {
 
       if (selectedFile) {
         const campusId = selectedCampus?.id;
-        const schoolId = selectedCampus?.school_id || selectedCampus?.id;
+        const schoolId = selectedCampus?.id;
         if (!campusId || !schoolId) {
           toast.error(t("campusRequiredForUpload"));
           setSaving(false);

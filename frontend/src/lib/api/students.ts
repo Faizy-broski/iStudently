@@ -101,18 +101,15 @@ export interface Student {
   enrollment_status?: string | null
   registration_type?: string | null
   confidential_family_status?: ConfidentialFamilyStatus | null
+  // students.medical_info is a free-form JSON column
   medical_info?: {
-    id: string
-    first_name: string | null
-    father_name: string | null // NEW
-    grandfather_name: string | null // NEW
-    last_name: string | null
-    email: string | null
-    phone: string | null
-    avatar_url: string | null
-    profile_photo_url: string | null // NEW
-    is_active: boolean
-  }
+    blood_group?: string | null
+    allergies?: string[] | null
+    emergency_notes?: string | null
+    [key: string]: unknown
+  } | null
+  created_at?: string
+  updated_at?: string
   // Returned by GET /students (list endpoint) — not present on all student shapes
   profile?: {
     id: string
@@ -149,6 +146,15 @@ export interface CreateStudentDTO {
   grade_level_id?: string
   section_id?: string
   campus_id?: string // Campus/School assignment
+  school_id?: string // the backend resolves the school/campus from school_id / campus_id
+  username?: string // Custom login username; auto-generated if not provided
+  // Printed on official report cards (Jahbadh grades)
+  nationality?: string | null
+  mother_name?: string | null
+  place_of_birth?: string | null
+  registration_number?: string | null
+  enrollment_status?: string | null
+  registration_type?: string | null
   first_name: string
   father_name?: string // NEW
   grandfather_name?: string // NEW

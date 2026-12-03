@@ -12,7 +12,6 @@ export default async function ParentVirtualLabsExperimentPage({ params }: Props)
     <VLabyExperimentViewer
       experimentId={id}
       backPath="/parent/resources/virtual-labs"
-      loginPath="/parent/resources/virtual-labs"
     />
   )
 }

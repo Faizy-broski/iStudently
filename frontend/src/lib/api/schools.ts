@@ -243,7 +243,14 @@ export async function getAllSchoolsData(filters?: { status?: string }): Promise<
   return await apiRequest<School[]>(`/schools${queryString}`)
 }
 
-export async function updateSchool(id: string, data: Partial<School>): Promise<ApiResponse<School>> {
+/** Editable school fields; the nullable ones are cleared by sending null (the columns are nullable) */
+export type UpdateSchoolData = Partial<Omit<School, 'logo_url'>> & {
+  logo_url?: string | null
+  website?: string | null
+  address?: string | null
+}
+
+export async function updateSchool(id: string, data: UpdateSchoolData): Promise<ApiResponse<School>> {
   return await apiRequest<School>(`/schools/${id}`, {
     method: 'PATCH',
     body: JSON.stringify(data)

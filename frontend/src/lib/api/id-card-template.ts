@@ -116,7 +116,7 @@ export interface GeneratedIdCard extends IdCardTemplate {
 // Get all templates for current school
 export const getTemplates = async (userType?: string) => {
   const params = userType ? `?user_type=${userType}` : '';
-  return apiRequest(`/id-card-templates${params}`);
+  return apiRequest<{ templates: IdCardTemplate[] }>(`/id-card-templates${params}`);
 };
 
 // Get active template for a user type
@@ -181,7 +181,7 @@ export const getAvailableTokens = async (userType: string, locale?: string) => {
 
 // Generate ID cards
 export const generateStudentIdCard = async () => {
-  return apiRequest('/id-card-templates/generate/student');
+  return apiRequest<{ idCard: GeneratedIdCard | null }>('/id-card-templates/generate/student');
 };
 
 export const generateTeacherIdCard = async (teacherId: string) => {
@@ -197,7 +197,7 @@ export const previewTemplate = async (data: {
   template_config: TemplateConfig;
   user_type: 'student' | 'teacher' | 'staff';
 }) => {
-  return apiRequest('/id-card-templates/preview', {
+  return apiRequest<{ sample_data: Record<string, any> }>('/id-card-templates/preview', {
     method: 'POST',
     body: JSON.stringify(data),
   });

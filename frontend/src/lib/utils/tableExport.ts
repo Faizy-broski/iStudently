@@ -60,7 +60,7 @@ async function loadArabicFontBase64(): Promise<string> {
  * to jsPDF's default font (Arabic will be unreadable, but the export still
  * succeeds) if the font file can't be fetched for some reason.
  */
-export async function useUnicodeFont(pdf: jsPDF): Promise<void> {
+export async function applyUnicodeFont(pdf: jsPDF): Promise<void> {
   try {
     const base64 = await loadArabicFontBase64()
     pdf.addFileToVFS(`${ARABIC_FONT_NAME}.ttf`, base64)
@@ -144,7 +144,7 @@ export async function exportRowsToPdf<T>(
 ): Promise<void> {
   const { title, branding, locale = 'en', orientation = columns.length > 6 ? 'landscape' : 'portrait' } = options
   const pdf = new jsPDF({ orientation })
-  await useUnicodeFont(pdf)
+  await applyUnicodeFont(pdf)
   const pageWidth = pdf.internal.pageSize.getWidth()
 
   let cursorY = 15

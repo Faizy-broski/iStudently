@@ -126,6 +126,7 @@ const schema = z
   })
 
 type FormData = z.infer<typeof schema>
+type FormInput = z.input<typeof schema> // z.coerce fields are `unknown` on input
 
 interface TrainingSessionFormModalProps {
   open: boolean
@@ -156,7 +157,10 @@ export function TrainingSessionFormModal({
 
   const campusCtx = useCampus()
   const campusId = campusCtx?.selectedCampus?.id
-  const { staffList } = useStaff()
+  // useStaff returns `staff` (rows carry profile.first_name/last_name and `title`)
+  const { staff: staffList } = useStaff(1, 500, undefined, 'all', campusId)
+  const staffName = (s: (typeof staffList)[number]) =>
+    `${s.profile?.first_name || ''} ${s.profile?.last_name || ''}`.trim()
   const [activeTab, setActiveTab] = useState('basic')
   const [isSubmitting, setIsSubmitting] = useState(false)
   const [uploadingBanner, setUploadingBanner] = useState(false)
@@ -192,7 +196,7 @@ export function TrainingSessionFormModal({
     control,
     reset,
     formState: { errors },
-  } = useForm<FormData>({
+  } = useForm<FormInput, unknown, FormData>({
     resolver: zodResolver(schema),
     defaultValues: {
       title: '',
@@ -358,7 +362,7 @@ export function TrainingSessionFormModal({
     if (data.instructor_id && staffList?.length) {
       const st = staffList.find((s) => s.id === data.instructor_id)
       if (st) {
-        instructorName = `${st.first_name || ''} ${st.last_name || ''}`.trim()
+        instructorName = staffName(st)
       }
     }
 
@@ -867,7 +871,7 @@ export function TrainingSessionFormModal({
                           if (st) {
                             setValue(
                               'instructor_name',
-                              `${st.first_name || ''} ${st.last_name || ''}`.trim()
+                              staffName(st)
                             )
                           }
                         }}
@@ -878,7 +882,7 @@ export function TrainingSessionFormModal({
                         <SelectContent>
                           {staffList?.map((s) => (
                             <SelectItem key={s.id} value={s.id}>
-                              {s.first_name} {s.last_name} ({s.designation || t('staffFallback')})
+                              {staffName(s)} ({s.title || t('staffFallback')})
                             </SelectItem>
                           ))}
                         </SelectContent>

@@ -64,7 +64,7 @@ afterAll(() => {
 beforeEach(() => {
   updates.length = 0
   for (const k of Object.keys(rows)) delete rows[k]
-  Object.assign(rows, { cat1: { school_id: 's1' }, catX: { school_id: 's9' }, st1: { school_id: 'c1' }, stX: { school_id: 's9' }, el1: { school_id: 's1' }, elX: { school_id: 's9' } })
+  Object.assign(rows, { '00000000-0000-4000-8000-000000000003': { school_id: 's1' }, '00000000-0000-4000-8000-000000000004': { school_id: 's9' }, '00000000-0000-4000-8000-000000000001': { school_id: 'c1' }, '00000000-0000-4000-8000-000000000002': { school_id: 's9' }, '00000000-0000-4000-8000-000000000009': { school_id: 's1' }, '00000000-0000-4000-8000-000000000010': { school_id: 's9' } })
 })
 
 const send = (method: string, path: string, body: unknown) =>
@@ -79,10 +79,10 @@ describe('billing elements routes', () => {
   })
 
   it("rejects another school's ids in the body", async () => {
-    expect((await send('POST', '/elements', { category_id: 'catX', title: 'T' })).status).toBe(404)
-    expect((await send('POST', '/elements', { category_id: 'cat1', title: 'T' })).status).toBe(201)
-    expect((await send('POST', '/student-elements/mass-assign', { student_ids: ['st1', 'stX'], element_title: 'x' })).status).toBe(404)
-    expect((await send('POST', '/student-elements', { student_id: 'st1', billing_element_id: 'elX', element_title: 'x' })).status).toBe(404)
-    expect((await send('POST', '/transactions', { student_id: 'stX', student_billing_element_id: 'se1', amount: 1 })).status).toBe(404)
+    expect((await send('POST', '/elements', { category_id: '00000000-0000-4000-8000-000000000004', title: 'T' })).status).toBe(404)
+    expect((await send('POST', '/elements', { category_id: '00000000-0000-4000-8000-000000000003', title: 'T' })).status).toBe(201)
+    expect((await send('POST', '/student-elements/mass-assign', { student_ids: ['00000000-0000-4000-8000-000000000001', '00000000-0000-4000-8000-000000000002'], element_title: 'x' })).status).toBe(404)
+    expect((await send('POST', '/student-elements', { student_id: '00000000-0000-4000-8000-000000000001', billing_element_id: '00000000-0000-4000-8000-000000000010', element_title: 'x' })).status).toBe(404)
+    expect((await send('POST', '/transactions', { student_id: '00000000-0000-4000-8000-000000000002', student_billing_element_id: '00000000-0000-4000-8000-000000000011', amount: 1 })).status).toBe(404)
   })
 })

@@ -380,7 +380,7 @@ export function AddParentForm({ onSuccess }: AddParentFormProps) {
     // 3. Merge
     const merged = [...relevantStandard, ...relevantCustom];
 
-    console.log('Parent merged before sort:', merged.map(f => ({ label: f.label, sort_order: f.sort_order, isCustom: !!f.isCustom })));
+    console.log('Parent merged before sort:', merged.map(f => ({ label: f.label, sort_order: f.sort_order, isCustom: 'isCustom' in f && !!f.isCustom })));
 
     // 4. Sort
     const sorted = merged.sort((a, b) => {
@@ -389,7 +389,7 @@ export function AddParentForm({ onSuccess }: AddParentFormProps) {
       return aOrder - bOrder;
     });
 
-    console.log('Parent merged after sort:', sorted.map(f => ({ label: f.label, sort_order: f.sort_order, isCustom: !!f.isCustom })));
+    console.log('Parent merged after sort:', sorted.map(f => ({ label: f.label, sort_order: f.sort_order, isCustom: 'isCustom' in f && !!f.isCustom })));
 
     return sorted;
   };

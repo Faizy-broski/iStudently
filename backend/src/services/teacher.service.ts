@@ -316,7 +316,7 @@ export const createTeacher = async (dto: CreateStaffDTO): Promise<ApiResponse<St
         }, {
           onConflict: 'id'
         })
-        .select()
+        .select('id')
         .single()
 
       if (profileError) throw profileError

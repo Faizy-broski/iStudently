@@ -5,11 +5,13 @@
   "main": "app.js",
   "scripts": {
     "dev": "ts-node-dev --respawn --transpile-only src/app.ts",
-    "build": "tsc || exit 0",
+    "build": "tsc",
     "start": "node app.js",
     "start:passenger": "node app.js",
     "create-rsc-aliases": "node create-rsc-aliases.js",
     "test": "jest",
+    "test:coverage": "jest --ci --coverage",
+    "typecheck:tests": "tsc -p tsconfig.test.json --noEmit",
     "lint": "eslint src/**/*.ts",
     "seed:quran": "ts-node scripts/seed-quran-reference.ts",
     "seed:quran:fixture": "ts-node scripts/seed-quran-reference.ts --fixture"

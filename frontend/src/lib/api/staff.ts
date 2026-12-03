@@ -19,6 +19,7 @@ export type { Staff, Profile, EmploymentType }
 export interface CreateStaffDTO {
     profile_id?: string
     school_id?: string
+    campus_id?: string // backend prefers campus_id over school_id when set
     employee_number?: string
     title?: string
     department?: string
@@ -28,7 +29,7 @@ export interface CreateStaffDTO {
     employment_type?: EmploymentType
     payment_type?: 'fixed_salary' | 'hourly'
     permissions?: Record<string, any>
-    custom_fields?: any[] // NEW
+    custom_fields?: Record<string, any> // field_key -> value (backend stores a JSON object)
     created_by?: string
     first_name?: string
     last_name?: string
@@ -53,16 +54,18 @@ export interface UpdateStaffDTO {
     payment_type?: 'fixed_salary' | 'hourly'
     is_active?: boolean
     permissions?: Record<string, any>
-    custom_fields?: any[] // NEW
+    custom_fields?: Record<string, any> // field_key -> value (backend stores a JSON object)
     first_name?: string
     last_name?: string
     email?: string
     phone?: string
     password?: string
     username?: string // Login username
+    base_salary?: number // Written to salary_structures by the backend
 }
 
-async function apiRequest<T>(endpoint: string, options: RequestInit = {}): Promise<T> {
+// The backend body is the `{ success, data, error }` envelope, which is returned as-is
+async function apiRequest<T>(endpoint: string, options: RequestInit = {}): Promise<ApiResponse<T>> {
     const token = await getAuthToken()
     const headers: Record<string, string> = {
         'Content-Type': 'application/json',

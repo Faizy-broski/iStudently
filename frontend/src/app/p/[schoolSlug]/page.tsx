@@ -15,6 +15,19 @@ export async function generateMetadata({ params }: Props): Promise<Metadata> {
   return { title: `${name} — Public Pages` }
 }
 
+function InfoRow({ icon: Icon, label, value }: { icon: any; label: string; value: string | null }) {
+  if (!value) return null
+  return (
+    <div className="flex items-start gap-3">
+      <Icon className="h-4 w-4 mt-0.5 text-[#57A3CC] flex-shrink-0" />
+      <div>
+        <p className="text-xs text-gray-500">{label}</p>
+        <p className="text-sm font-medium text-gray-900 dark:text-gray-100">{value}</p>
+      </div>
+    </div>
+  )
+}
+
 export default async function PublicSchoolPage({ params }: Props) {
   const { schoolSlug } = await params
   const res = await getPublicSchool(schoolSlug)
@@ -34,19 +47,6 @@ export default async function PublicSchoolPage({ params }: Props) {
   // If default page is not 'school' redirect to it
   if (config.default_page && config.default_page !== 'school' && config.default_page !== 'login') {
     redirect(`/p/${schoolSlug}/${config.default_page}`)
-  }
-
-  const InfoRow = ({ icon: Icon, label, value }: { icon: any; label: string; value: string | null }) => {
-    if (!value) return null
-    return (
-      <div className="flex items-start gap-3">
-        <Icon className="h-4 w-4 mt-0.5 text-[#57A3CC] flex-shrink-0" />
-        <div>
-          <p className="text-xs text-gray-500">{label}</p>
-          <p className="text-sm font-medium text-gray-900 dark:text-gray-100">{value}</p>
-        </div>
-      </div>
-    )
   }
 
   return (

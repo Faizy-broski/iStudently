@@ -54,7 +54,7 @@ export function RoleGuard({ children, allowedRoles, redirectTo }: RoleGuardProps
           router.replace(redirectTo)
         } else {
           // Default redirection based on user's role
-          const roleRedirects: Record<UserRole, string> = {
+          const roleRedirects: Partial<Record<UserRole, string>> = {
             super_admin: '/superadmin/dashboard',
             admin: '/admin/dashboard',
             teacher: '/teacher/dashboard',
@@ -64,7 +64,8 @@ export function RoleGuard({ children, allowedRoles, redirectTo }: RoleGuardProps
             librarian: '/librarian/dashboard',
             inspector: '/inspector/dashboard',
             media_officer: '/media-officer/fina/review',
-            fina_supervisor: '/fina-supervisor/dashboard'
+            fina_supervisor: '/fina-supervisor/dashboard',
+            financial_admin: '/admin/vault'
           }
           router.replace(roleRedirects[profile.role] || '/')
         }

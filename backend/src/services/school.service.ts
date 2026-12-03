@@ -143,11 +143,11 @@ export class SchoolService {
       // 3. Verify profile was created by trigger, then update it
       const { data: existingProfile } = await supabase
         .from('profiles')
-        .select('*')
+        .select('id')
         .eq('id', authUser.user.id)
         .single()
 
-      console.log('🔍 Existing profile check:', existingProfile)
+      console.log('🔍 Existing profile check:', existingProfile?.id ?? null)
 
       // Store the admin's password retrievably (encrypted, not just hashed) so
       // it can be redisplayed later for printing an ID/credentials card —

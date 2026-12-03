@@ -80,13 +80,11 @@ export interface PublicActivity {
 export interface PublicStaffMember {
   id: string
   role: string
-  employee_number: string | null
   profile: {
     first_name: string
     last_name: string
     father_name: string | null
     profile_photo_url: string | null
-    email: string | null
   } | null
 }
 

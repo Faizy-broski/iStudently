@@ -152,6 +152,13 @@ export default function AudioVideoRecorderDialog({
 
   // ── Start recording ──────────────────────────────────────────────────────
 
+  // ── Stop recording ───────────────────────────────────────────────────────
+
+  const stopRecording = useCallback(() => {
+    if (timerRef.current) clearInterval(timerRef.current)
+    recorderRef.current?.stop()
+  }, [])
+
   const startRecording = useCallback(() => {
     const stream = streamRef.current
     if (!stream) return
@@ -202,13 +209,6 @@ export default function AudioVideoRecorderDialog({
       })
     }, 1000)
   }, [type, stopStream]) // eslint-disable-line react-hooks/exhaustive-deps
-
-  // ── Stop recording ───────────────────────────────────────────────────────
-
-  const stopRecording = useCallback(() => {
-    if (timerRef.current) clearInterval(timerRef.current)
-    recorderRef.current?.stop()
-  }, [])
 
   // ── Record Again ─────────────────────────────────────────────────────────
 

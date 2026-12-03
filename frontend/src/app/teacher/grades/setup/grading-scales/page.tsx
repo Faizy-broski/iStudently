@@ -50,22 +50,29 @@ function ScaleRow({ scale }: { scale: GradingScale }) {
                 </tr>
               </thead>
               <tbody className="divide-y divide-gray-100">
-                {grades.map((g) => (
+                {grades.map((g) => {
+                  // Backend rows only carry title / break_off (min %) / gpa_value:
+                  // max % is just below the next higher break-off, passing = positive GPA.
+                  const higher = grades.filter((o) => o.break_off > g.break_off).map((o) => o.break_off)
+                  const maxPercent = higher.length ? Math.min(...higher) - 0.01 : 100
+                  const isPassing = g.gpa_value > 0
+                  return (
                   <tr key={g.id} className="hover:bg-white transition-colors">
-                    <td className="py-1.5 pr-4 font-semibold text-blue-700">{g.letter_grade}</td>
+                    <td className="py-1.5 pr-4 font-semibold text-blue-700">{g.title}</td>
                     <td className="py-1.5 pr-4 text-gray-700">{g.title}</td>
-                    <td className="py-1.5 pr-4 text-right text-gray-600">{g.min_percent}%</td>
-                    <td className="py-1.5 pr-4 text-right text-gray-600">{g.max_percent}%</td>
+                    <td className="py-1.5 pr-4 text-right text-gray-600">{g.break_off}%</td>
+                    <td className="py-1.5 pr-4 text-right text-gray-600">{Number(maxPercent.toFixed(2))}%</td>
                     <td className="py-1.5 pr-4 text-right text-gray-600">{g.gpa_value?.toFixed(2)}</td>
                     <td className="py-1.5 text-center">
-                      {g.is_passing ? (
+                      {isPassing ? (
                         <Badge className="bg-green-100 text-green-700 text-xs">{t("yes")}</Badge>
                       ) : (
                         <Badge className="bg-red-100 text-red-700 text-xs">{t("no")}</Badge>
                       )}
                     </td>
                   </tr>
-                ))}
+                  )
+                })}
               </tbody>
             </table>
           )}

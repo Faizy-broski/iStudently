@@ -68,3 +68,43 @@ export function matchesFileSignature(buffer: Buffer, declaredMimeType: string): 
   if (!check) return false
   return check(buffer)
 }
+
+/** True when the bytes look like text (no NUL bytes in the first 8 KB); used for txt/csv/html. */
+export function looksLikeText(buffer: Buffer): boolean {
+  const head = buffer.subarray(0, 8192)
+  for (let i = 0; i < head.length; i++) if (head[i] === 0) return false
+  return true
+}
+
+/** True for a ZIP container (xlsx/docx/pptx/zip). */
+export function looksLikeZip(buffer: Buffer): boolean {
+  return isZip(buffer)
+}
+
+const TEXT_TYPES = new Set(['text/plain', 'text/csv', 'text/html', 'application/xhtml+xml'])
+const ZIP_TYPES = new Set([
+  'application/zip',
+  'application/x-zip-compressed',
+  'application/vnd.openxmlformats-officedocument.presentationml.presentation',
+])
+const EXTRA_SIGNATURES: Record<string, SignatureCheck> = {
+  'image/jpg': SIGNATURES['image/jpeg'],
+  'image/gif': (b) => b.length >= 6 && (b.toString('ascii', 0, 6) === 'GIF87a' || b.toString('ascii', 0, 6) === 'GIF89a'),
+  'application/vnd.ms-powerpoint': (b) => isOle(b),
+  'audio/x-wav': SIGNATURES['audio/wav'],
+  'audio/wave': SIGNATURES['audio/wav'],
+}
+
+/**
+ * Magic-byte check for general upload endpoints (wider type list than the grievance allowlist):
+ * the declared MIME type must be one we know and the leading bytes must match it. Parameters
+ * after `;` (codecs) are ignored.
+ */
+export function matchesUploadSignature(buffer: Buffer, declaredMimeType: string): boolean {
+  const mime = (declaredMimeType || '').split(';')[0].trim().toLowerCase()
+  if (TEXT_TYPES.has(mime)) return looksLikeText(buffer)
+  if (ZIP_TYPES.has(mime)) return isZip(buffer)
+  const extra = EXTRA_SIGNATURES[mime]
+  if (extra) return extra(buffer)
+  return matchesFileSignature(buffer, mime)
+}

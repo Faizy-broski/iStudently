@@ -31,6 +31,7 @@ export interface Profile {
   username?: string | null
   profile_photo_url?: string | null
   avatar_url?: string | null
+  role?: string // included by the staff endpoints (joined from profiles.role)
 }
 
 export interface Staff {
@@ -719,6 +720,7 @@ export interface GlobalPeriod {
   start_time?: string | null
   end_time?: string | null
   block?: string
+  is_break?: boolean // legacy periods only; absent on global periods
   is_active?: boolean
   created_at?: string
   updated_at?: string
@@ -842,6 +844,36 @@ export interface GroupAssignTeachersParams {
   custom_field_updates?: { category_id: string; field_key: string; value: any }[]
   campus_id?: string
 }
+async function apiRequest<T = unknown>(
+  endpoint: string,
+  options: RequestInit = {}
+): Promise<ApiResponse<T>> {
+  const token = await getAuthToken()
+  if (!token) return { success: false, error: 'Authentication required' }
+
+  try {
+    const response = await simpleFetch(`${API_URL}${endpoint}`, {
+      ...options,
+      headers: {
+        'Content-Type': 'application/json',
+        Authorization: `Bearer ${token}`,
+        ...(options.headers as Record<string, string> || {}),
+      },
+      timeout: 30000,
+    })
+
+    const data = await response.json()
+    if (response.status === 401) {
+      await handleSessionExpiry()
+      return { success: false, error: 'Session expired' }
+    }
+    if (!response.ok) return { success: false, error: data.error || 'Request failed' }
+    return data
+  } catch {
+    return { success: false, error: 'Network error' }
+  }
+}
+
 export async function groupAssignTeachers(params: GroupAssignTeachersParams) {
   return apiRequest<{ updated: number; errors: any[] }>('/teachers/group-assign', {
     method: 'POST',

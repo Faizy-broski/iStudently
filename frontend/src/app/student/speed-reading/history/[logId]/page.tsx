@@ -19,6 +19,7 @@ export default function StudentSessionDetailPage() {
   useEffect(() => {
     const load = async () => {
       const token = await getAuthToken()
+      if (!token) { setLoading(false); return }
       const res = await getSessionLog(logId, token)
       if (res.success && res.data) {
         setLog(res.data)

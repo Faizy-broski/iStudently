@@ -65,9 +65,15 @@ export default function TeacherProgressReportsPage() {
     setGenerating(true)
     try {
       const res = await generateProgressReports({
-        course_period_id: selectedCPId,
-        marking_period_id: selectedMPId || undefined,
-        student_ids: selectedStudents
+        student_ids: selectedStudents,
+        options: {
+          include_assigned_date: true,
+          include_due_date: true,
+          exclude_ungraded_ec: false,
+          exclude_ungraded_not_due: false,
+          group_by_category: false,
+          include_mailing_labels: false,
+        },
       })
       if (res.success) {
         toast.success(t('reportsGenerated', { count: selectedStudents.length }))

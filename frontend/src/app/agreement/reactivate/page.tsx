@@ -1,7 +1,8 @@
 'use client'
 
-import { useState, FormEvent } from 'react'
-import { requestReaccept } from '@/lib/api/user-agreement'
+import { useState, FormEvent, Suspense } from 'react'
+import { useSearchParams } from 'next/navigation'
+import { requestReaccept, confirmReaccept } from '@/lib/api/user-agreement'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
@@ -10,6 +11,16 @@ import { FileText, Loader2, CheckCircle2, ArrowLeft } from 'lucide-react'
 import Link from 'next/link'
 
 export default function ReactivatePage() {
+  return (
+    <Suspense fallback={null}>
+      <ReactivateContent />
+    </Suspense>
+  )
+}
+
+function ReactivateContent() {
+  const token = useSearchParams().get('token') || ''
+  const [confirmed, setConfirmed] = useState(false)
   const [email, setEmail] = useState('')
   const [loading, setLoading] = useState(false)
   const [done, setDone] = useState(false)
@@ -17,14 +28,15 @@ export default function ReactivatePage() {
 
   const handleSubmit = async (e: FormEvent) => {
     e.preventDefault()
-    if (!email.trim()) return
+    if (!token && !email.trim()) return
 
     setLoading(true)
     setError('')
 
     try {
-      const res = await requestReaccept(email.trim())
+      const res = token ? await confirmReaccept(token) : await requestReaccept(email.trim())
       if (res.success) {
+        if (token) setConfirmed(true)
         setDone(true)
       } else {
         setError(res.error || 'Something went wrong. Please try again.')
@@ -57,12 +69,20 @@ export default function ReactivatePage() {
               <CardTitle>Restore Account Access</CardTitle>
             </div>
             <CardDescription>
-              If your account was deactivated because you rejected the school agreement, enter your email below to restore access. You will need to review and accept the agreement on your next login.
+              If your account was deactivated because you rejected the school agreement, enter your email below and we will send you a link to restore access. You will need to review and accept the agreement on your next login.
             </CardDescription>
           </CardHeader>
 
           <CardContent>
-            {done ? (
+            {done && !confirmed ? (
+              <div className="flex flex-col items-center gap-3 py-6 text-center">
+                <CheckCircle2 className="h-12 w-12 text-green-500" />
+                <p className="font-semibold text-gray-900 dark:text-white">Check your email</p>
+                <p className="text-sm text-muted-foreground">
+                  If that account was deactivated because of a rejected agreement, we have sent a link to its email address. The link is valid for 1 hour.
+                </p>
+              </div>
+            ) : done ? (
               <div className="flex flex-col items-center gap-3 py-6 text-center">
                 <CheckCircle2 className="h-12 w-12 text-green-500" />
                 <p className="font-semibold text-gray-900 dark:text-white">Account Reactivated</p>
@@ -73,6 +93,16 @@ export default function ReactivatePage() {
                   <Button className="mt-2">Go to Login</Button>
                 </Link>
               </div>
+            ) : token ? (
+              <form onSubmit={handleSubmit} className="space-y-4">
+                {error && (
+                  <p className="text-sm text-red-600 dark:text-red-400">{error}</p>
+                )}
+                <Button type="submit" disabled={loading} className="w-full">
+                  {loading && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}
+                  Confirm and restore access
+                </Button>
+              </form>
             ) : (
               <form onSubmit={handleSubmit} className="space-y-4">
                 <div className="space-y-2">
@@ -99,7 +129,7 @@ export default function ReactivatePage() {
                   className="w-full"
                 >
                   {loading && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}
-                  Restore Access
+                  Send restore link
                 </Button>
               </form>
             )}

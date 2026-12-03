@@ -1403,7 +1403,7 @@ export function Courses() {
               })}
             </AlertDialogTitle>
             <AlertDialogDescription>
-              {t("delete_desc", { label: deleteConfirm?.label })}
+              {t("delete_desc", { label: deleteConfirm?.label ?? "" })}
               {deleteConfirm?.type === "subject" && t("delete_subject_warning")}
               {deleteConfirm?.type === "course" && t("delete_course_warning")}
             </AlertDialogDescription>

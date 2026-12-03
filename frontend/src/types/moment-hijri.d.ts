@@ -11,7 +11,7 @@ declare module 'moment-hijri' {
     clone(): MomentHijri;
   }
 
-  function momentHijri(date?: string | Date | moment.Moment): MomentHijri;
+  function momentHijri(date?: string | Date | moment.Moment, format?: string): MomentHijri;
   
   namespace momentHijri {
     function locale(locale: string): void;

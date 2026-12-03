@@ -94,6 +94,11 @@ export interface DueAssignment {
   description: string
   due_date: string
   max_score: number
+  // Returned by GET /student-dashboard/assignments (not by /assignments/due)
+  assigned_date?: string
+  enable_submission?: boolean
+  file_url?: string | null
+  assignment_type?: { id: string; title: string } | null
   subject: {
     id: string
     name: string
@@ -112,6 +117,11 @@ export interface DueAssignment {
     marks_obtained: number | null
     feedback: string | null
     status: string
+    submission_text?: string | null
+    attachments?: any[] | null
+    score?: number | null
+    letter_grade?: string | null
+    graded_at?: string | null
   } | null
 }
 

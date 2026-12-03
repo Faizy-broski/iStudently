@@ -209,7 +209,9 @@ export default function TeacherPerformancePage() {
                         <td className="px-4 py-3 text-muted-foreground max-w-xs truncate">
                           {log.notes || "—"}
                           {log.letter_generated && (
-                            <FileText className="inline ml-2 h-3 w-3 text-orange-500" title={t('disciplinaryLetterIssued')} />
+                            <span className="inline-block ml-2" title={t('disciplinaryLetterIssued')}>
+                              <FileText className="inline h-3 w-3 text-orange-500" />
+                            </span>
                           )}
                         </td>
                       </tr>

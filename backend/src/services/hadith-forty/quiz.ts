@@ -52,6 +52,9 @@ export function shuffle<T>(items: readonly T[], random: () => number): T[] {
 
 const PUNCTUATION = /[«»"،.؛:؟!()﴿﴾]/g;
 const MIN_WORD_LENGTH = 5;
+/** Progressively relaxed lengths used only when a short matn can't fill the quiz. */
+const FALLBACK_MIN_WORD_LENGTHS = [3, 2, 1] as const;
+const warnedShortQuiz = new Set<number>();
 
 function stripPunctuation(word: string): string {
   return word.replace(PUNCTUATION, '').trim();
@@ -115,7 +118,7 @@ function buildChoiceQuestion(
 
 /**
  * Generates the quiz for one hadith. Deterministic w.r.t. (hadithNumber, seed).
- * Throws if the hadith number doesn't exist.
+ * Throws only if the hadith number doesn't exist; never for content reasons.
  */
 export function buildQuiz(hadithNumber: number, seed: number): QuizQuestion[] {
   const hadith = getHadith(hadithNumber);
@@ -154,8 +157,31 @@ export function buildQuiz(hadithNumber: number, seed: number): QuizQuestion[] {
   if (questions.length < QUIZ_TOTAL_QUESTIONS) {
     questions.push(buildChoiceQuestion('source', hadith.title, hadith.source, HADITHS.map((h) => h.source), random));
   }
-  if (questions.length !== QUIZ_TOTAL_QUESTIONS) {
-    throw new RangeError(`Could not build a complete quiz for hadith ${hadithNumber}`);
+  // Very short matn (e.g. hadith 5, 11) can still be short after the source
+  // question. Degrade gracefully: draw extra fill-blank questions from
+  // progressively shorter words (never the same word twice) instead of failing.
+  if (questions.length < QUIZ_TOTAL_QUESTIONS) {
+    const usedWords = new Set(
+      questions.filter((q) => q.kind === 'fill-blank').map((q) => q.options[q.answerIndex])
+    );
+    const allWords = [...new Set(hadith.text.split(/\s+/).map(stripPunctuation).filter(Boolean))];
+    for (const minLength of FALLBACK_MIN_WORD_LENGTHS) {
+      for (const word of shuffle(allWords, random)) {
+        if (questions.length >= QUIZ_TOTAL_QUESTIONS) break;
+        if (word.length < minLength || usedWords.has(word)) continue;
+        const q = buildBlankQuestion(hadith, word, pool, random);
+        if (q) {
+          questions.push(q);
+          usedWords.add(word);
+        }
+      }
+      if (questions.length >= QUIZ_TOTAL_QUESTIONS) break;
+    }
+  }
+  if (questions.length !== QUIZ_TOTAL_QUESTIONS && !warnedShortQuiz.has(hadithNumber)) {
+    // Never throw from the generator: a shorter quiz is better than none.
+    warnedShortQuiz.add(hadithNumber);
+    console.warn(`[hadith-forty] quiz for hadith ${hadithNumber} has ${questions.length} questions`);
   }
 
   return questions;

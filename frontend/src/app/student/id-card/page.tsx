@@ -52,7 +52,8 @@ export default function IdCardPage() {
     )
   }
 
-  if (!idCard) {
+  // Designer-made templates (admin ID-card designer) use a different config shape that this page cannot render yet.
+  if (!idCard || '__designer' in idCard.template_config) {
     return (
       <div className="p-8">
         <div className="bg-yellow-50 border border-yellow-200 rounded-lg p-4">

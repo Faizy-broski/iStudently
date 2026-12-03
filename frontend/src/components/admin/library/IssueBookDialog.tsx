@@ -29,7 +29,7 @@ import { Alert, AlertDescription } from "@/components/ui/alert";
 import { BookOpen, User, AlertTriangle, CheckCircle, Loader2 } from "lucide-react";
 import { useAuth } from "@/context/AuthContext";
 import { issueBook, checkStudentEligibility, searchStudents as searchLibraryStudents, searchBorrowers as searchBorrowersApi, type Book } from "@/lib/api/library";
-import { type Student } from "@/lib/api/students";
+import { type Student } from "@/lib/api/library";
 import { useDebounce } from "@/hooks/useDebounce";
 import { Combobox } from "@/components/ui/combobox";
 import { cn } from "@/lib/utils";
@@ -112,7 +112,7 @@ export function IssueBookDialog({ open, onOpenChange, book, onBookIssued }: Issu
         if (borrowerType === "student") {
           const response = await searchLibraryStudents(trimmedSearch, user?.access_token || "");
           if (response.success && response.data) {
-            setStudents(response.data as Student[]);
+            setStudents(response.data);
           } else {
             setStudents([]);
           }
@@ -120,7 +120,7 @@ export function IssueBookDialog({ open, onOpenChange, book, onBookIssued }: Issu
           // Search users (staff/other)
           const response = await searchBorrowersApi(trimmedSearch, "user", user?.access_token || "");
           if (response.success && response.data) {
-            setStudents(response.data as any);
+            setStudents(response.data);
           } else {
             setStudents([]);
           }

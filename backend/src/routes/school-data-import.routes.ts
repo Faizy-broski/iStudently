@@ -10,6 +10,8 @@ import {
   listJobs,
   rollback
 } from '../controllers/school-data-import.controller'
+import { validateBody } from '../middlewares/validate.middleware'
+import { importValidateFieldsSchema, importCommitSchema } from '../schemas/school-data-import.schemas'
 
 const router = Router()
 
@@ -37,14 +39,14 @@ router.get('/template', requireRole('admin'), downloadTemplate)
  * validation pass — no DB writes. Returns a token to pass to /commit.
  * Admin only.
  */
-router.post('/validate', requireRole('admin'), upload.single('file'), validate)
+router.post('/validate', requireRole('admin'), upload.single('file'), validateBody(importValidateFieldsSchema), validate)
 
 /**
  * POST /api/school-data-import/commit
  * Confirm a previously-validated upload (by token) and start the background
  * import job. Admin only.
  */
-router.post('/commit', requireRole('admin'), commit)
+router.post('/commit', requireRole('admin'), validateBody(importCommitSchema), commit)
 
 /**
  * GET /api/school-data-import/jobs

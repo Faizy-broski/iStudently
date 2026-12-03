@@ -338,7 +338,7 @@ export default function QuestionsPage() {
   const t = useTranslations('quiz')
   const { profile } = useAuth()
   const { selectedCampus } = useCampus()
-  const schoolId = profile?.school_id || selectedCampus?.school_id || selectedCampus?.id || ''
+  const schoolId = profile?.school_id || selectedCampus?.parent_school_id || selectedCampus?.id || ''
   const campusId = selectedCampus?.id ?? null
 
   const [selectedCategoryId, setSelectedCategoryId] = useState<string | null>(null)

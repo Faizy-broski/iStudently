@@ -1,13 +1,14 @@
 'use client'
 
-import { useParentDashboard } from '@/context/ParentDashboardContext'
+import { useStudentDashboard } from '@/hooks/useParentDashboard'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import { Button } from '@/components/ui/button'
 import { Skeleton } from '@/components/ui/skeleton'
-import { DollarSign, CheckCircle2, Download } from 'lucide-react'
+import { DollarSign, CheckCircle2, Download, AlertCircle } from 'lucide-react'
 
 export function FinancialCenter() {
-  const { dashboardData, isLoadingDashboard, dashboardError } = useParentDashboard()
+  // dashboardData lives in the SWR hook (the context only holds the students list)
+  const { dashboardData, isLoading: isLoadingDashboard, error: dashboardError } = useStudentDashboard()
 
   if (isLoadingDashboard && !dashboardData) {
     return (

@@ -289,7 +289,7 @@ export function PublicPagesManager({ schoolId }: PublicPagesManagerProps) {
           toast.error(res.error ?? 'Failed')
         }
       } else {
-        const res = await addCustomLink(schoolId, data)
+        const res = await addCustomLink(schoolId, { ...data, page_type: 'url' }) // this form only creates URL links
         if (res.success && res.data) {
           setLinks((prev) => [...prev, res.data!])
           toast.success(t('savedSuccess'))

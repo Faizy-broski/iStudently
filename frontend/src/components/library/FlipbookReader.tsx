@@ -69,7 +69,8 @@ pdfjs.GlobalWorkerOptions.workerSrc = new URL(
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 type FlipBookType = React.ComponentType<Record<string, unknown> & { ref?: React.Ref<any> }>
 const HTMLFlipBook = dynamic<Record<string, unknown>>(
-  () => import('react-pageflip').then((mod) => (mod.HTMLFlipBook ?? mod.default) as FlipBookType),
+  () => import('react-pageflip').then((mod) => // the typings only declare the default export; a named one may exist in some builds
+    ((mod as { HTMLFlipBook?: unknown }).HTMLFlipBook ?? mod.default) as FlipBookType),
   { ssr: false, loading: () => null }
 )
 

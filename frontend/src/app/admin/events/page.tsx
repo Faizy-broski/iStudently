@@ -505,7 +505,7 @@ export default function EventsPage() {
     if (res.success) {
       // Mutate the calendar days cache
       mutate(['calendarDays', currentCalendar.id, currentMonth.toISOString().slice(0, 7)]);
-      toast.success(res.data.is_school_day ? "Marked as school day" : "Marked as no school");
+      toast.success(res.data?.is_school_day ? "Marked as school day" : "Marked as no school");
     } else {
       toast.error(res.error || "Failed to toggle day");
     }

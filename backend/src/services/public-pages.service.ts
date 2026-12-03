@@ -508,9 +508,8 @@ export async function getPublicStaff(schoolId: string, campusId?: string | null)
     .select(`
       id,
       role,
-      employee_number,
       profile:profiles!staff_profile_id_fkey(
-        first_name, last_name, father_name, profile_photo_url, email
+        first_name, last_name, father_name, profile_photo_url
       )
     `)
     .eq('school_id', schoolId)
@@ -524,6 +523,5 @@ export async function getPublicStaff(schoolId: string, campusId?: string | null)
 
   const { data, error } = await query
   if (error) { console.error('[public-pages] getPublicStaff error:', error.message, { schoolId, campusId }); return [] }
-  console.log('[public-pages] getPublicStaff result:', { schoolId, campusId, count: data?.length })
   return data || []
 }

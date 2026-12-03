@@ -4,6 +4,11 @@ import { authenticate, AuthRequest } from '../middlewares/auth.middleware'
 import { requireAdmin, requireStaffNoLibrarian } from '../middlewares/role.middleware'
 import { supabase } from '../config/supabase'
 import { requireBodyRowsInSchoolFamily } from '../middlewares/row-school-scope.middleware'
+import { validateBody } from '../middlewares/validate.middleware'
+import {
+  createBillingCategorySchema, updateBillingCategorySchema, createBillingElementSchema, updateBillingElementSchema,
+  assignStudentElementSchema, massAssignStudentElementSchema, updateStudentElementSchema, recordBillingTransactionSchema,
+} from '../schemas/billing-elements.schemas'
 
 const router = Router()
 router.use(authenticate)
@@ -67,7 +72,7 @@ router.get('/categories', requireStaffNoLibrarian, async (req: AuthRequest, res:
   }
 })
 
-router.post('/categories', requireAdmin, async (req: AuthRequest, res: Response) => {
+router.post('/categories', requireAdmin, validateBody(createBillingCategorySchema), async (req: AuthRequest, res: Response) => {
   try {
     const schoolId = req.profile?.school_id
     if (!schoolId) return res.status(400).json({ success: false, error: 'School ID required' })
@@ -87,7 +92,7 @@ router.post('/categories', requireAdmin, async (req: AuthRequest, res: Response)
   }
 })
 
-router.put('/categories/:id', requireAdmin, async (req: AuthRequest, res: Response) => {
+router.put('/categories/:id', requireAdmin, validateBody(updateBillingCategorySchema), async (req: AuthRequest, res: Response) => {
   try {
     const schoolId = req.profile?.school_id
     if (!schoolId) return res.status(400).json({ success: false, error: 'School ID required' })
@@ -146,7 +151,7 @@ router.get('/elements/:id', requireStaffNoLibrarian, async (req: AuthRequest, re
   }
 })
 
-router.post('/elements', requireAdmin, ...elementRefs, async (req: AuthRequest, res: Response) => {
+router.post('/elements', requireAdmin, validateBody(createBillingElementSchema), ...elementRefs, async (req: AuthRequest, res: Response) => {
   try {
     const schoolId = req.profile?.school_id
     if (!schoolId) return res.status(400).json({ success: false, error: 'School ID required' })
@@ -174,7 +179,7 @@ router.post('/elements', requireAdmin, ...elementRefs, async (req: AuthRequest, 
   }
 })
 
-router.put('/elements/:id', requireAdmin, ...elementRefs, async (req: AuthRequest, res: Response) => {
+router.put('/elements/:id', requireAdmin, validateBody(updateBillingElementSchema), ...elementRefs, async (req: AuthRequest, res: Response) => {
   try {
     const schoolId = req.profile?.school_id
     if (!schoolId) return res.status(400).json({ success: false, error: 'School ID required' })
@@ -220,7 +225,7 @@ router.get('/student-elements', requireStaffNoLibrarian, async (req: AuthRequest
   }
 })
 
-router.post('/student-elements', requireStaffNoLibrarian, ...studentElementRefs, async (req: AuthRequest, res: Response) => {
+router.post('/student-elements', requireStaffNoLibrarian, validateBody(assignStudentElementSchema), ...studentElementRefs, async (req: AuthRequest, res: Response) => {
   try {
     const schoolId = req.profile?.school_id
     if (!schoolId) return res.status(400).json({ success: false, error: 'School ID required' })
@@ -246,7 +251,7 @@ router.post('/student-elements', requireStaffNoLibrarian, ...studentElementRefs,
   }
 })
 
-router.post('/student-elements/mass-assign', requireAdmin, ...studentElementRefs, async (req: AuthRequest, res: Response) => {
+router.post('/student-elements/mass-assign', requireAdmin, validateBody(massAssignStudentElementSchema), ...studentElementRefs, async (req: AuthRequest, res: Response) => {
   try {
     const schoolId = req.profile?.school_id
     if (!schoolId) return res.status(400).json({ success: false, error: 'School ID required' })
@@ -272,7 +277,7 @@ router.post('/student-elements/mass-assign', requireAdmin, ...studentElementRefs
   }
 })
 
-router.put('/student-elements/:id', requireStaffNoLibrarian, bodyRows('billing_elements', 'billing_element_id'), async (req: AuthRequest, res: Response) => {
+router.put('/student-elements/:id', requireStaffNoLibrarian, validateBody(updateStudentElementSchema), bodyRows('billing_elements', 'billing_element_id'), async (req: AuthRequest, res: Response) => {
   try {
     const schoolId = req.profile?.school_id
     if (!schoolId) return res.status(400).json({ success: false, error: 'School ID required' })
@@ -302,7 +307,7 @@ router.delete('/student-elements/:id', requireAdmin, async (req: AuthRequest, re
 // TRANSACTIONS
 // ============================================================================
 
-router.post('/transactions', requireStaffNoLibrarian, bodyRows('students', 'student_id'), bodyRows('student_billing_elements', 'student_billing_element_id'), async (req: AuthRequest, res: Response) => {
+router.post('/transactions', requireStaffNoLibrarian, validateBody(recordBillingTransactionSchema), bodyRows('students', 'student_id'), bodyRows('student_billing_elements', 'student_billing_element_id'), async (req: AuthRequest, res: Response) => {
   try {
     const schoolId = req.profile?.school_id
     if (!schoolId) return res.status(400).json({ success: false, error: 'School ID required' })

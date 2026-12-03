@@ -67,7 +67,7 @@ function ExamsContent() {
   )
 }
 
-function UpcomingExamsTab({ exams, isLoading }: { exams: any[] | undefined, isLoading: boolean }) {
+function UpcomingExamsTab({ exams, isLoading }: { exams: any[] | null | undefined, isLoading: boolean }) {
   if (isLoading) {
     return (
       <div className="flex items-center justify-center min-h-[300px]">
@@ -149,7 +149,7 @@ function UpcomingExamsTab({ exams, isLoading }: { exams: any[] | undefined, isLo
   )
 }
 
-function ResultsHistoryTab({ grades, isLoading }: { grades: any[] | undefined, isLoading: boolean }) {
+function ResultsHistoryTab({ grades, isLoading }: { grades: any[] | null | undefined, isLoading: boolean }) {
   if (isLoading) {
     return (
       <div className="flex items-center justify-center min-h-[300px]">

@@ -147,17 +147,6 @@ export default function TemplateBuilderPage() {
 
   const canvasRef = useRef<HTMLDivElement>(null);
 
-  // Load available tokens
-  useEffect(() => {
-    loadTokens();
-    if (editId) {
-      loadTemplate(editId);
-    } else {
-      // Add default fields for new template
-      addDefaultFields();
-    }
-  }, [editId, userType]);
-
   const loadTokens = async () => {
     try {
       const response = await getAvailableTokens(userType) as { tokens: AvailableToken[] };
@@ -220,6 +209,17 @@ export default function TemplateBuilderPage() {
     ];
     setFields(defaults);
   };
+
+  // Load available tokens
+  useEffect(() => {
+    loadTokens();
+    if (editId) {
+      loadTemplate(editId);
+    } else {
+      // Add default fields for new template
+      addDefaultFields();
+    }
+  }, [editId, userType]);
 
   const openFieldSelector = () => {
     setFieldSearchQuery('');

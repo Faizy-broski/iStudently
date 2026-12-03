@@ -235,7 +235,6 @@ export function SubjectWiseAttendance() {
                   <Progress 
                     value={subject.attendance_rate} 
                     className="h-2"
-                    // @ts-expect-error - Custom prop for indicator styling
                     indicatorClassName={getProgressColor(subject.attendance_rate)}
                   />
                 </div>

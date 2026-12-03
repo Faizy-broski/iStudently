@@ -213,7 +213,7 @@ export default function ResourceDashboardsPage() {
           <DialogHeader>
             <DialogTitle>{t('delete_confirm_title')}</DialogTitle>
             <DialogDescription>
-              {t('delete_confirm_desc', { name: dashboardToDelete?.title })}
+              {t('delete_confirm_desc', { name: dashboardToDelete?.title ?? '' })}
             </DialogDescription>
           </DialogHeader>
           <DialogFooter>

@@ -105,7 +105,8 @@ export function CampusProvider({ children }: { children: ReactNode }) {
 
         // For non-admin/librarian roles, fetch their single assigned campus
         // super_admin is treated like admin so campus list loads during impersonation
-        if (!profile || (profile.role !== 'admin' && profile.role !== 'librarian' && profile.role !== 'super_admin')) {
+        if (!profile) return
+        if (profile.role !== 'admin' && profile.role !== 'librarian' && profile.role !== 'super_admin') {
             // campus_id is filled in client-side from the staff/student row; when that lookup
             // comes back empty (e.g. blocked by row-level security) the account's own
             // school_id is the campus (staff and teachers are created under their campus id),
@@ -119,7 +120,7 @@ export function CampusProvider({ children }: { children: ReactNode }) {
                     if (campus) {
                         setCampuses([campus])
                         setSelectedCampus(campus)
-                        setCampusCache([campus], profile.school_id)
+                        setCampusCache([campus], effectiveSchoolId)
                         localStorage.setItem(SELECTED_CAMPUS_KEY, campus.id)
                     }
                 } catch {
@@ -274,7 +275,17 @@ export function CampusProvider({ children }: { children: ReactNode }) {
     )
 }
 
-export function useCampus() {
+// Outside a CampusProvider callers get an inert value (no campuses, nothing selected)
+// instead of `undefined`, which would crash on destructuring.
+const EMPTY_CAMPUS_CONTEXT: CampusContextType = {
+    campuses: [],
+    selectedCampus: null,
+    setSelectedCampus: () => {},
+    loading: false,
+    refreshCampuses: async () => {},
+}
+
+export function useCampus(): CampusContextType {
     const context = useContext(CampusContext)
-    return context
+    return context ?? EMPTY_CAMPUS_CONTEXT
 }

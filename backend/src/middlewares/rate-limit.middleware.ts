@@ -44,3 +44,25 @@ export function createProfileRateLimit(windowMs: number, max: number, opts: { fa
 export function createFinaRateLimit(windowMs: number, max: number) {
   return createProfileRateLimit(windowMs, max)
 }
+
+function envInt(name: string, fallback: number): number {
+  const n = Number.parseInt(process.env[name] ?? '', 10)
+  return Number.isFinite(n) && n > 0 ? n : fallback
+}
+
+/**
+ * Per-IP limiter for unauthenticated routes. Window and max are tunable through
+ * `<ENV_PREFIX>_WINDOW_MS` and `<ENV_PREFIX>_MAX` (unset or invalid = the defaults given).
+ * Same JSON error shape as the other limiters.
+ */
+export function createPublicRateLimit(
+  envPrefix: string,
+  defaults: { windowMs?: number; max: number },
+  opts: { failuresOnly?: boolean; message?: string } = {}
+) {
+  return createProfileRateLimit(
+    envInt(`${envPrefix}_WINDOW_MS`, defaults.windowMs ?? 15 * 60 * 1000),
+    envInt(`${envPrefix}_MAX`, defaults.max),
+    opts
+  )
+}

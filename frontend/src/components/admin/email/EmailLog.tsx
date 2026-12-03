@@ -105,7 +105,7 @@ function EmailDetailDialog({
               <div className="col-span-2">
                 <Badge variant="secondary" className="gap-1">
                   <FlaskConical className="h-3 w-3" />
-                  {t("detail_test_mode", { email: entry.test_email })}
+                  {t("detail_test_mode", { email: entry.test_email ?? "" })}
                 </Badge>
               </div>
             )}

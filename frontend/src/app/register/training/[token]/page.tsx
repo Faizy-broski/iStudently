@@ -359,7 +359,7 @@ export default function TrainingRegisterPage() {
   )
 
   const internalForm = useForm<InternalForm>({ resolver: zodResolver(internalSchema) })
-  const externalForm = useForm<ExternalForm>({ resolver: zodResolver(externalSchema) })
+  const externalForm = useForm<z.input<typeof externalSchema>, unknown, ExternalForm>({ resolver: zodResolver(externalSchema) })
   const waitlistForm = useForm<WaitlistForm>({ resolver: zodResolver(waitlistSchema) })
 
   const lookupStudent = async () => {

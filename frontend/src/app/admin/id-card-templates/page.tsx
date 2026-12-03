@@ -45,6 +45,7 @@ import {
   deleteTemplate,
   setActiveTemplate,
   IdCardTemplate,
+  TemplateConfig,
 } from '@/lib/api/id-card-template';
 import { toast } from 'sonner';
 import {
@@ -57,6 +58,28 @@ import {
   AlertDialogHeader,
   AlertDialogTitle,
 } from '@/components/ui/alert-dialog';
+
+// Form-builder templates (TemplateConfig) and designer templates (DesignerTemplateConfig)
+// store layout/colours differently; normalise what the card list needs to show.
+function cardInfo(template: IdCardTemplate) {
+  const cfg = template.template_config;
+  if ('__designer' in cfg) {
+    const dims = cfg.dims;
+    return {
+      orientation: dims && dims.width > dims.height ? 'landscape' : 'portrait',
+      qrEnabled: false,
+      borderColor: cfg.borderColor || '#3b82f6',
+      backgroundColor: cfg.bgColor || '#ffffff',
+    };
+  }
+  const c: TemplateConfig = cfg;
+  return {
+    orientation: c.layout?.orientation || 'portrait',
+    qrEnabled: !!c.qrCode?.enabled,
+    borderColor: c.design?.borderColor || '#3b82f6',
+    backgroundColor: c.design?.backgroundColor || '#ffffff',
+  };
+}
 
 export default function IdCardTemplatesPage() {
   const router = useRouter();
@@ -243,13 +266,13 @@ export default function IdCardTemplatesPage() {
                         <div className="flex justify-between">
                           <span className="text-muted-foreground">Layout:</span>
                           <span className="font-medium capitalize">
-                            {template.template_config.layout?.orientation || 'portrait'}
+                            {cardInfo(template).orientation}
                           </span>
                         </div>
                         <div className="flex justify-between">
                           <span className="text-muted-foreground">QR Code:</span>
                           <span className="font-medium">
-                            {template.template_config.qrCode?.enabled ? 'Yes' : 'No'}
+                            {cardInfo(template).qrEnabled ? 'Yes' : 'No'}
                           </span>
                         </div>
                       </div>
@@ -260,9 +283,9 @@ export default function IdCardTemplatesPage() {
                         style={{
                           aspectRatio: '2/3',
                           borderColor:
-                            template.template_config.design?.borderColor || '#3b82f6',
+                            cardInfo(template).borderColor,
                           backgroundColor:
-                            template.template_config.design?.backgroundColor || '#ffffff',
+                            cardInfo(template).backgroundColor,
                         }}
                       >
                         <div className="absolute inset-0 flex items-center justify-center">

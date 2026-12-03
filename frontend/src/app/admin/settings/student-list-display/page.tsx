@@ -19,7 +19,9 @@ import { toast } from 'sonner'
 // Each entry: { value: "category.field_key", label: string }
 // "profile.*" resolves from student.profile; otherwise student.custom_fields[category][key]
 
-const FIELD_OPTIONS = [
+interface FieldOption { value: string; label: string }
+
+const FIELD_OPTIONS: ({ group: string; options: FieldOption[] } | FieldOption)[] = [
   { value: '', label: 'None' },
   { group: 'Profile', options: [
     { value: 'profile.email',  label: 'Email' },
@@ -39,7 +41,7 @@ const FIELD_OPTIONS = [
   ]},
 ]
 
-const FLAT_FIELD_OPTIONS = [
+const FLAT_FIELD_OPTIONS: FieldOption[] = [
   { value: '', label: 'None' },
   ...FIELD_OPTIONS.flatMap(g => ('options' in g ? g.options : [])),
 ]

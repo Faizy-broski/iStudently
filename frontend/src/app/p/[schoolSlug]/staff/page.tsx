@@ -42,6 +42,20 @@ function StaffCard({ member }: { member: PublicStaffMember }) {
   )
 }
 
+function Section({ title, members }: { title: string; members: PublicStaffMember[] }) {
+  if (members.length === 0) return null
+  return (
+    <section className="mb-8">
+      <h2 className="text-sm font-semibold text-gray-500 uppercase tracking-wider mb-4">
+        {title} <span className="ml-1 text-gray-400 font-normal">({members.length})</span>
+      </h2>
+      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
+        {members.map(m => <StaffCard key={m.id} member={m} />)}
+      </div>
+    </section>
+  )
+}
+
 export default async function PublicStaffPage({ params }: Props) {
   const { schoolSlug } = await params
 
@@ -57,20 +71,6 @@ export default async function PublicStaffPage({ params }: Props) {
 
   const teachers = allStaff.filter(m => m.role === 'teacher')
   const admins = allStaff.filter(m => m.role === 'admin')
-
-  const Section = ({ title, members }: { title: string; members: PublicStaffMember[] }) => {
-    if (members.length === 0) return null
-    return (
-      <section className="mb-8">
-        <h2 className="text-sm font-semibold text-gray-500 uppercase tracking-wider mb-4">
-          {title} <span className="ml-1 text-gray-400 font-normal">({members.length})</span>
-        </h2>
-        <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
-          {members.map(m => <StaffCard key={m.id} member={m} />)}
-        </div>
-      </section>
-    )
-  }
 
   return (
     <>

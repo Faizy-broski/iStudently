@@ -56,6 +56,12 @@ export interface DisciplineReferral {
     student_number: string;
     grade_level?: string | null;
     section_id?: string | null;
+    // some endpoints nest the names under `profile` instead of flattening them
+    profile?: {
+      first_name?: string | null;
+      father_name?: string | null;
+      last_name?: string | null;
+    } | null;
   } | null;
   staff?: {
     id: string;

@@ -39,7 +39,7 @@ export default function AdminReadingSessionsPage() {
   const load = async () => {
     if (!profile?.school_id) return
     setLoading(true)
-    const token = await getAuthToken()
+    const token = (await getAuthToken()) ?? ''
     const res = await listSessionLogs(token, { page, limit: 20 })
     if (res.success && res.data) {
       setLogs(res.data)
@@ -54,7 +54,7 @@ export default function AdminReadingSessionsPage() {
   const handleDelete = async () => {
     if (!deleteId) return
     setDeleting(true)
-    const token = await getAuthToken()
+    const token = (await getAuthToken()) ?? ''
     await deleteSessionLog(deleteId, token)
     setDeleteId(null)
     setDeleting(false)

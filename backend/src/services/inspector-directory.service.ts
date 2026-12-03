@@ -1,4 +1,5 @@
 import { supabase } from '../config/supabase'
+import { SAFE_PROFILE_COLUMNS } from '../utils/profile-columns'
 import { pushNotificationsService } from './push-notifications.service'
 
 export interface CallerContext {
@@ -97,7 +98,7 @@ export async function createInspector(caller: CallerContext, dto: CreateInspecto
       is_active: true,
       force_password_change: !dto.password,
     })
-    .select()
+    .select(`${SAFE_PROFILE_COLUMNS}, school_id, force_password_change, created_at, updated_at`)
     .single()
 
   if (profileError) {
@@ -133,7 +134,7 @@ export async function updateInspector(caller: CallerContext, inspectorId: string
     .update({ ...patch, updated_at: new Date().toISOString() })
     .eq('id', inspectorId)
     .eq('role', 'inspector')
-    .select()
+    .select(`${SAFE_PROFILE_COLUMNS}, school_id, force_password_change, created_at, updated_at`)
     .single()
 
   if (error) throw new Error(`Failed to update inspector: ${error.message}`)
@@ -158,7 +159,7 @@ export async function setInspectorActive(caller: CallerContext, inspectorId: str
     .update({ is_active: isActive, updated_at: new Date().toISOString() })
     .eq('id', inspectorId)
     .eq('role', 'inspector')
-    .select()
+    .select(`${SAFE_PROFILE_COLUMNS}, school_id, force_password_change, created_at, updated_at`)
     .single()
 
   if (error) throw new Error(`Failed to ${isActive ? 'reactivate' : 'deactivate'} inspector: ${error.message}`)

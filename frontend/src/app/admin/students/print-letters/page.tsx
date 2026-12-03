@@ -232,7 +232,7 @@ export default function PrintLettersPage() {
 
   // Replace placeholders with student data
   const replacePlaceholders = (content: string, student: Student): string => {
-    const profile = student.profile || {};
+    const profile: Partial<NonNullable<Student['profile']>> = student.profile || {};
     const studentWithAcademics = student as Student & {
       grade_level_name?: string;
       section_name?: string;

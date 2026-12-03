@@ -439,7 +439,7 @@ export default function SemesterRolloverPage() {
             <CardContent>
               {totalActive === 0 ? (
                 <p className="text-muted-foreground text-sm">
-                  {t("no_enrollments", { campusId: !!campusId })}
+                  {t("no_enrollments", { campusId: String(!!campusId) })}
                 </p>
               ) : (
                 <div className="divide-y">

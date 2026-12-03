@@ -81,6 +81,26 @@ function extractArray(data: unknown): VLabyRelationItem[] {
   return []
 }
 
+function SelectRow({ label, value, items, loading: l, placeholder, onSelect, allLabel, loadingLabel }: {
+  label: string; value: string; items: VLabyRelationItem[]; loading: boolean
+  placeholder: string; onSelect: (v: string) => void; allLabel: string; loadingLabel: string
+}) {
+  return (
+    <div className="flex flex-col gap-1">
+      <label className="text-xs font-medium text-gray-500 dark:text-gray-400">{label}</label>
+      <Select value={value || '_all'} onValueChange={v => onSelect(v === '_all' ? '' : v)} disabled={l}>
+        <SelectTrigger className="h-8 text-sm dark:bg-gray-800 dark:border-gray-700">
+          <SelectValue placeholder={l ? loadingLabel : placeholder} />
+        </SelectTrigger>
+        <SelectContent className="max-h-60 overflow-y-auto">
+          <SelectItem value="_all">{allLabel}</SelectItem>
+          {Array.isArray(items) && items.map(i => <SelectItem key={i.id} value={String(i.id)}>{i.locale_name ?? i.name ?? String(i.id)}</SelectItem>)}
+        </SelectContent>
+      </Select>
+    </div>
+  )
+}
+
 function FilterPanel({ filters, onChange, onReset }: FilterPanelProps) {
   const t = useTranslations('vlaby.filters')
   const [countries, setCountries] = useState<VLabyRelationItem[]>([])
@@ -144,24 +164,6 @@ function FilterPanel({ filters, onChange, onReset }: FilterPanelProps) {
     })
   }, [filters.semester_id])
 
-  const SelectRow = ({ label, value, items, loading: l, placeholder, onSelect }: {
-    label: string; value: string; items: VLabyRelationItem[]; loading: boolean
-    placeholder: string; onSelect: (v: string) => void
-  }) => (
-    <div className="flex flex-col gap-1">
-      <label className="text-xs font-medium text-gray-500 dark:text-gray-400">{label}</label>
-      <Select value={value || '_all'} onValueChange={v => onSelect(v === '_all' ? '' : v)} disabled={l}>
-        <SelectTrigger className="h-8 text-sm dark:bg-gray-800 dark:border-gray-700">
-          <SelectValue placeholder={l ? t('search_placeholder') : placeholder} />
-        </SelectTrigger>
-        <SelectContent className="max-h-60 overflow-y-auto">
-          <SelectItem value="_all">{t('all')}</SelectItem>
-          {Array.isArray(items) && items.map(i => <SelectItem key={i.id} value={String(i.id)}>{i.locale_name ?? i.name ?? String(i.id)}</SelectItem>)}
-        </SelectContent>
-      </Select>
-    </div>
-  )
-
   const hasFilters = Object.values(filters).some(v => v !== '')
 
   return (
@@ -191,28 +193,28 @@ function FilterPanel({ filters, onChange, onReset }: FilterPanelProps) {
 
       {/* Country filter hidden */}
       <div className="hidden">
-        <SelectRow
+        <SelectRow allLabel={t('all')} loadingLabel={t('search_placeholder')}
           label={t('country')} value={filters.country_id} items={countries}
           loading={loadingC} placeholder={t('all_countries')}
           onSelect={v => onChange({ country_id: v, level_id: '', level_class_id: '', semester_id: '', subject_id: '' })}
         />
       </div>
-      <SelectRow
+      <SelectRow allLabel={t('all')} loadingLabel={t('search_placeholder')}
         label={t('level')} value={filters.level_id} items={levels}
         loading={loadingL} placeholder={filters.country_id ? t('all_levels') : t('select_country_first')}
         onSelect={v => onChange({ level_id: v, level_class_id: '', semester_id: '', subject_id: '' })}
       />
-      <SelectRow
+      <SelectRow allLabel={t('all')} loadingLabel={t('search_placeholder')}
         label={t('class')} value={filters.level_class_id} items={classes}
         loading={loadingCl} placeholder={filters.level_id ? t('all_classes') : t('select_level_first')}
         onSelect={v => onChange({ level_class_id: v, semester_id: '', subject_id: '' })}
       />
-      <SelectRow
+      <SelectRow allLabel={t('all')} loadingLabel={t('search_placeholder')}
         label={t('semester')} value={filters.semester_id} items={semesters}
         loading={loadingSem} placeholder={filters.level_class_id ? t('all_semesters') : t('select_class_first')}
         onSelect={v => onChange({ semester_id: v, subject_id: '' })}
       />
-      <SelectRow
+      <SelectRow allLabel={t('all')} loadingLabel={t('search_placeholder')}
         label={t('subject')} value={filters.subject_id} items={subjects}
         loading={loadingSub} placeholder={filters.semester_id ? t('all_subjects') : t('select_semester_first')}
         onSelect={v => onChange({ subject_id: v })}

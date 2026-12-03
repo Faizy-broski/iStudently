@@ -69,9 +69,33 @@ export default function TeacherReportCardsPage() {
     setGenerating(true)
     try {
       const res = await generateReportCards({
-        marking_period_id: selectedMPId,
         student_ids: selectedStudents,
-        include_student_photo: includePhoto
+        // The endpoint requires options.marking_period_ids; the old flat payload was rejected with 400.
+        options: {
+          include_student_photo: includePhoto,
+          include_teacher: true,
+          include_comments: true,
+          include_percents: true,
+          include_min_max_grades: false,
+          include_credits: false,
+          include_class_average: false,
+          include_class_rank: false,
+          include_group_by_subject: false,
+          include_ytd_absences: false,
+          include_other_attendance_ytd: false,
+          other_attendance_ytd_type: '',
+          include_mp_absences: false,
+          include_other_attendance_mp: false,
+          other_attendance_mp_type: '',
+          include_period_absences: false,
+          last_row_total: false,
+          last_row_gpa: false,
+          last_row_class_average: false,
+          last_row_class_rank: false,
+          include_free_text: false,
+          marking_period_ids: [selectedMPId],
+          include_mailing_labels: false,
+        },
       })
       if (res.success) {
         toast.success(t('reportCardsGenerated', { count: selectedStudents.length }))

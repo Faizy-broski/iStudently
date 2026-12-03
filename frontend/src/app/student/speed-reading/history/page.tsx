@@ -21,6 +21,7 @@ export default function StudentReadingHistoryPage() {
     const load = async () => {
       setLoading(true)
       const token = await getAuthToken()
+      if (!token) { setLoading(false); return }
       const res = await getStudentLogs(token, { page, limit: 20 })
       if (res.success && res.data) {
         setLogs(res.data)

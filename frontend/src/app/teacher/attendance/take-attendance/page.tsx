@@ -39,6 +39,7 @@ interface StudentWithAttendance {
   status: AttendanceStatus
   remarks?: string
   record_id?: string
+  confidential_family_status?: string | null
 }
 
 interface ClassInfo {
@@ -378,7 +379,7 @@ export default function AttendancePage() {
             <div className="space-y-2 rounded-xl border border-slate-200 bg-white p-4 shadow-sm">
               <p className="text-sm text-slate-500">{t('currentClass')}</p>
               <p className="text-lg font-semibold text-slate-900">{selectedClass.subject_name} • {selectedClass.section_name}</p>
-              <p className="text-sm text-slate-500">{t('periodAndGrade', { period: selectedClass.period_number, grade: selectedClass.grade_name })}</p>
+              <p className="text-sm text-slate-500">{t('periodAndGrade', { period: selectedClass.period_number, grade: selectedClass.grade_name ?? '' })}</p>
               <p className="text-sm text-slate-500">{selectedClass.start_time?.substring(0, 5)} - {selectedClass.end_time?.substring(0, 5)}{selectedClass.room_number ? ` · ${t('roomLabel', { room: selectedClass.room_number || '' })}` : ''}</p>
             </div>
           )}

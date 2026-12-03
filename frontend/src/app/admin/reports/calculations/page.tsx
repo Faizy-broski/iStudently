@@ -269,14 +269,14 @@ export default function CalculationsPage() {
 
       // after execution, if not editing an existing calc, offer save
       if (!id) {
-        toast.custom((t) => (
+        toast.custom((toastItem) => (
           <div className="bg-white rounded-md shadow p-3 max-w-xs">
             <p className="text-sm">{t('toast.ran_success')}</p>
             <Button
               size="sm"
               className="mt-2"
               onClick={() => {
-                toast.dismiss(t.id)
+                toast.dismiss(toastItem)
                 handleSave()
               }}
             >
@@ -522,10 +522,9 @@ export default function CalculationsPage() {
                     <Select
                       value={gradeLevelId}
                       onValueChange={(val) => setGradeLevelId(val === 'none' ? '' : val)}
-                      className="w-48 h-8 text-sm"
                       disabled={gradesLoading}
                     >
-                      <SelectTrigger className="w-full h-8">
+                      <SelectTrigger className="w-48 h-8 text-sm">
                         <SelectValue placeholder={tCommon('all_grades')} />
                       </SelectTrigger>
                       <SelectContent>

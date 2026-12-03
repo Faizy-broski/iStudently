@@ -625,7 +625,7 @@ export default function TeacherDetailsPage() {
                             </td>
                             <td className="px-4 py-2">
                               {log.letter_generated && (
-                                <FileText className="h-4 w-4 text-orange-500" title="Disciplinary letter" />
+                                <span title="Disciplinary letter"><FileText className="h-4 w-4 text-orange-500" /></span>
                               )}
                             </td>
                           </tr>

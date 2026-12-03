@@ -176,7 +176,7 @@ export default function TranscriptsPage() {
       });
 
       if (res.success) {
-        const cards = res.data?.transcripts || res.data?.data?.transcripts || [];
+        const cards = res.data?.transcripts || [];
         if (cards.length > 0) {
           printReportCards("Transcript", cards as ReportCardData[], pdfSettings, selectedCampus?.name, selectedCampus ?? undefined, isPluginActive('pdf_header_footer'));
         } else {

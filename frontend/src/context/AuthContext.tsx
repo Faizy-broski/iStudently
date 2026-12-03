@@ -971,8 +971,6 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
                 .eq('id', session.user.id)
                 .single()
 
-                .single()
-
               // Check for error OR missing profile
               if (profileError || !profile) {
 

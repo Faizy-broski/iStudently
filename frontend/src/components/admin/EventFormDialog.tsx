@@ -53,6 +53,7 @@ const eventFormSchema = z.object({
 });
 
 type EventFormValues = z.infer<typeof eventFormSchema>;
+type EventFormInput = z.input<typeof eventFormSchema>; // z.coerce fields are `unknown` on input
 
 const CATEGORY_OPTIONS: { value: EventCategory; label: string; color: string }[] = [
   { value: "academic", label: "Academic", color: "#3b82f6" },
@@ -87,7 +88,7 @@ export function EventFormDialog({ open, onOpenChange, event, onSuccess, initialD
   const [selectAllGrades, setSelectAllGrades] = useState(false);
   const isEditing = !!event;
 
-  const form = useForm<EventFormValues>({
+  const form = useForm<EventFormInput, unknown, EventFormValues>({
     resolver: zodResolver(eventFormSchema),
     defaultValues: {
       title: "",
@@ -152,7 +153,7 @@ export function EventFormDialog({ open, onOpenChange, event, onSuccess, initialD
         is_all_day: event.is_all_day,
         color_code: event.color_code,
         target_grades: event.target_grades || [],
-        visible_to_roles: event.visible_to_roles.filter(role => role !== 'superadmin' && role !== 'admin') as string[],
+        visible_to_roles: event.visible_to_roles.filter(role => role !== 'super_admin' && role !== 'admin') as string[],
         send_reminder: event.send_reminder || false,
         reminder_days_before: 1,
       });

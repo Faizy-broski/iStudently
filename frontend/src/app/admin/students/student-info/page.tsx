@@ -134,7 +134,7 @@ export default function StudentInfoPage() {
   const [showConfidentialDialog, setShowConfidentialDialog] = useState(false);
 
   // Bulk Status Modal States (Deactivate / Activate by List, Grade, or School)
-  const { gradeLevels = [], isLoading: loadingGradeLevels } = useGradeLevels();
+  const { gradeLevels = [], loading: loadingGradeLevels } = useGradeLevels();
   const [showBulkStatusModal, setShowBulkStatusModal] = useState(false);
   const [bulkStatusAction, setBulkStatusAction] = useState<'deactivate' | 'activate'>('deactivate');
   const [bulkStatusMode, setBulkStatusMode] = useState<'selected' | 'grade' | 'school'>('selected');

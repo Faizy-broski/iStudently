@@ -694,7 +694,7 @@ export async function markAttendanceCompleted(data: {
   period_id: string
   table_name?: number
 }): Promise<ApiResponse<unknown>> {
-  return apiRequest('/attendance/completion', {
+  return apiRequest('/attendance/completed', {
     method: 'POST',
     body: JSON.stringify(data)
   })

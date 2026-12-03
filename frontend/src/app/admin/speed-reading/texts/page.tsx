@@ -43,8 +43,8 @@ export default function SpeedReadingTextsPage() {
   const load = async () => {
     if (!campusId) return
     setLoading(true)
-    const token = await getAuthToken()
-    const res = await getTexts(token, schoolId, undefined, campusId)
+    const token = (await getAuthToken()) ?? ''
+    const res = await getTexts(token, schoolId ?? undefined, undefined, campusId)
     if (res.success && res.data) setTexts(res.data)
     setLoading(false)
   }
@@ -61,7 +61,7 @@ export default function SpeedReadingTextsPage() {
   const handleDelete = async () => {
     if (!deleteId) return
     setDeleting(true)
-    const token = await getAuthToken()
+    const token = (await getAuthToken()) ?? ''
     await deleteText(deleteId, token)
     setDeleteId(null)
     setDeleting(false)

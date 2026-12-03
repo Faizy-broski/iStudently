@@ -2,6 +2,7 @@ import { Router } from 'express'
 import { trainingController } from '../controllers/training.controller'
 import { authenticate } from '../middlewares/auth.middleware'
 import { requireRole } from '../middlewares/role.middleware'
+import { createPublicRateLimit } from '../middlewares/rate-limit.middleware'
 import type { AuthRequest } from '../middlewares/auth.middleware'
 
 // ─── Admin Router (requires authentication) ────────────────────────────────
@@ -69,16 +70,20 @@ export default router
 
 const publicRouter = Router()
 
-publicRouter.get('/:token', (req, res) =>
+const trainingReadLimit = createPublicRateLimit('RL_TRAINING_PUBLIC_READ', { max: 30 })
+const trainingLookupLimit = createPublicRateLimit('RL_TRAINING_PUBLIC_LOOKUP', { max: 10 })
+const trainingRegisterLimit = createPublicRateLimit('RL_TRAINING_PUBLIC_REGISTER', { max: 10 })
+
+publicRouter.get('/:token', trainingReadLimit, (req, res) =>
   trainingController.getPublicSession(req as AuthRequest, res)
 )
-publicRouter.get('/:token/student-lookup', (req, res) =>
+publicRouter.get('/:token/student-lookup', trainingLookupLimit, (req, res) =>
   trainingController.lookupStudent(req as AuthRequest, res)
 )
-publicRouter.post('/:token/register', (req, res) =>
+publicRouter.post('/:token/register', trainingRegisterLimit, (req, res) =>
   trainingController.register(req as AuthRequest, res)
 )
-publicRouter.get('/verify/:code', (req, res) =>
+publicRouter.get('/verify/:code', trainingReadLimit, (req, res) =>
   trainingController.verifyCertificate(req as AuthRequest, res)
 )
 

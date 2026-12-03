@@ -263,14 +263,17 @@ function SidebarHeader({ isCollapsed }: { isCollapsed: boolean }) {
 
   // Base fallbacks (Regular user's profile school)
   let resolvedLogoUrl = profile?.school?.logo_url ?? null
-  let resolvedLogoShape = profile?.school?.logo_shape ?? 'square'
+  type LogoShape = 'circle' | 'square' | 'rounded' | 'rectangle'
+  let resolvedLogoShape: LogoShape = profile?.school?.logo_shape ?? 'square'
   let resolvedBorderWidth = profile?.school?.logo_border_width ?? 0
   let resolvedBorderColor = profile?.school?.logo_border_color ?? '#ffffff'
 
   // Impersonated school (Super Admin) - overrides profile
   if (impersonatedSchoolId) {
     if (impersonatedSchoolLogoUrl) resolvedLogoUrl = impersonatedSchoolLogoUrl
-    if (impersonatedSchoolLogoShape) resolvedLogoShape = impersonatedSchoolLogoShape
+    if (impersonatedSchoolLogoShape && ['circle', 'square', 'rounded', 'rectangle'].includes(impersonatedSchoolLogoShape)) {
+      resolvedLogoShape = impersonatedSchoolLogoShape as LogoShape
+    }
     if (impersonatedSchoolLogoBorderWidth) resolvedBorderWidth = parseInt(impersonatedSchoolLogoBorderWidth)
     if (impersonatedSchoolLogoBorderColor) resolvedBorderColor = impersonatedSchoolLogoBorderColor
   }

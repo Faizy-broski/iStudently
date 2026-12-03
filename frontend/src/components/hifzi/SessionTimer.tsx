@@ -11,7 +11,7 @@ function formatElapsed(seconds: number): string {
 
 /** Counts up from `startedAt`. Remounting (key={studentId}) resets it per student. */
 export function SessionTimer({ startedAt }: { startedAt: number }) {
-    const [now, setNow] = useState(Date.now())
+    const [now, setNow] = useState(() => Date.now())
 
     useEffect(() => {
         const interval = setInterval(() => setNow(Date.now()), 1000)

@@ -556,7 +556,7 @@ export default function RolloverPage() {
             <CardHeader>
               <CardTitle className="text-green-900">{t("rollover_complete")}</CardTitle>
               <CardDescription className="text-green-700">
-                {t("completed_in", { ms: result.duration_ms })}
+                {t("completed_in", { ms: result.duration_ms ?? 0 })}
               </CardDescription>
             </CardHeader>
             <CardContent className="space-y-4">

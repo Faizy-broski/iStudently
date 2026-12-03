@@ -1,5 +1,6 @@
 import { Router, Request, Response } from 'express'
 import { config } from '../config/env'
+import { createPublicRateLimit } from '../middlewares/rate-limit.middleware'
 import {
   getOAuthCredentials,
   buildGoogleAuthUrl,
@@ -15,6 +16,9 @@ import {
 } from '../services/social-auth.service'
 
 const router = Router()
+
+// Per-IP cap on OAuth start + callbacks (env RL_SOCIAL_AUTH_WINDOW_MS / RL_SOCIAL_AUTH_MAX)
+router.use(createPublicRateLimit('RL_SOCIAL_AUTH', { max: 30 }))
 
 const FRONTEND_URL = config.frontend.url
 

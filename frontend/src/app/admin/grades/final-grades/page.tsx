@@ -200,7 +200,7 @@ export default function FinalGradesPage() {
       });
 
       if (res.success) {
-        const cards = res.data?.grade_lists || res.data?.data?.grade_lists || [];
+        const cards = res.data?.grade_lists || [];
         if (cards.length > 0) {
           printReportCards("Final Grade List", cards as ReportCardData[], pdfSettings, selectedCampus?.name, selectedCampus ?? undefined, isPluginActive('pdf_header_footer'));
         } else {

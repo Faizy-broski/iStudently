@@ -49,6 +49,7 @@ export interface AccountingExpense {
     payment_date: string
     comments?: string
     file_attached?: string
+    receipt_number?: string // set on staff payments (accounting_payments)
     payment_method?: string
     created_by?: string
     created_at: string
@@ -149,6 +150,7 @@ export interface UpdateExpenseDTO {
 
 export interface CreateStaffPaymentDTO extends CreateExpenseDTO {
     staff_id: string
+    receipt_number?: string
 }
 
 export interface DailyTransactions {

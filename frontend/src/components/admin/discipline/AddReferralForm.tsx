@@ -567,7 +567,7 @@ export default function AddReferralForm({ targetKind }: { targetKind: Discipline
             staff_ids: multiStaffIds,
             reporter_id: user?.id ?? null,
             incident_date: incidentDate,
-            library_related: targetKind === 'student' && libraryRelated,
+            library_related: false, // the library flag only applies to student referrals
             field_values: fieldValues,
           });
 
@@ -604,7 +604,7 @@ export default function AddReferralForm({ targetKind }: { targetKind: Discipline
           staff_id: selectedStaff.id,
           reporter_id: user?.id ?? null,
           incident_date: incidentDate,
-          library_related: targetKind === 'student' && libraryRelated,
+          library_related: false, // the library flag only applies to student referrals
           field_values: fieldValues,
         });
 

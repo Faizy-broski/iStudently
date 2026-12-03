@@ -178,7 +178,7 @@ export function UniversalFilter({
   const [mobileOpen, setMobileOpen] = useState(false)
 
   const debouncedSearch = useDebouncedValue(search, 500)
-  const { gradeLevels, isLoading: gradesLoading } = useGradeLevels()
+  const { gradeLevels, loading: gradesLoading } = useGradeLevels()
   const campusContext = useCampus()
 
   // Section cascade: only load when exactly 1 grade selected

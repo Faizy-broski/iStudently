@@ -81,8 +81,7 @@ export default function LessonPlansList({ readBasePath = "/admin/scheduling/less
 
   function handleReadClick(coursePeriodId: string) {
     const url = `${readBasePath}?course_period_id=${coursePeriodId}`
-    setNavTo(url)
-    window.location.href = url
+    window.location.assign(url)
   }
 
   if (isLoading) {

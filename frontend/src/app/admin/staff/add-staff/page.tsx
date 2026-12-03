@@ -245,7 +245,7 @@ export default function AddStaffPage() {
             }
 
             if (isLibrarian) {
-                toast.info(t('toasts.loginCredentials', { email: formData.email, password: formData.password }), {
+                toast.info(t('toasts.loginCredentials', { email: formData.email ?? '', password: formData.password ?? '' }), {
                     duration: 10000
                 })
             }
@@ -279,10 +279,10 @@ export default function AddStaffPage() {
                     {field.required && <span className="text-red-500 ml-1">*</span>}
                 </Label>
 
-                {field.type === 'text' || field.type === 'number' || field.type === 'email' || field.type === 'tel' ? (
+                {field.type === 'text' || field.type === 'number' ? (
                     <Input
                         id={`custom-${field.field_key}`}
-                        type={field.type === 'number' ? 'number' : field.type === 'email' ? 'email' : field.type === 'tel' ? 'tel' : 'text'}
+                        type={field.type === 'number' ? 'number' : 'text'}
                         value={currentValue}
                         onChange={e => handleCustomFieldChange(field.field_key, e.target.value)}
                         placeholder={`Enter ${field.label.toLowerCase()}`}

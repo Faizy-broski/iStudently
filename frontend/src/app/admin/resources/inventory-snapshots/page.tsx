@@ -335,7 +335,7 @@ export default function InventorySnapshotsPage() {
           <DialogHeader>
             <DialogTitle>{t('delete_dialog_title')}</DialogTitle>
             <DialogDescription>
-              {t('delete_confirm', { title: deleteDialog.snapshot?.title })}
+              {t('delete_confirm', { title: deleteDialog.snapshot?.title ?? '' })}
             </DialogDescription>
           </DialogHeader>
           <DialogFooter>

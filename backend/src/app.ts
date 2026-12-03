@@ -2,6 +2,10 @@ import express, { Request, Response, NextFunction } from "express";
 import path from "path";
 
 import { config } from "./config/env";
+import { supabase } from "./config/supabase";
+import { corsMiddleware, securityHeaders, requestTimeout, notFoundHandler } from "./middlewares/http-security";
+import { createHealthRouter } from "./routes/health.routes";
+import { createLifecycle, stopBackgroundJobs } from "./server-lifecycle";
 import { cronService } from "./services/cron.service";
 import { startFinaJobsRunner } from "./services/fina/jobs-runner.service";
 import { startBulkSendJobsRunner } from "./services/bulk-send-jobs-runner.service";
@@ -185,78 +189,18 @@ const app = express();
 // Trust proxy - Important for cPanel deployments
 app.set("trust proxy", 1);
 
-// Comprehensive CORS Headers - Works across all browsers
+// Security headers (helmet) first, then strict CORS (unlisted origins get no CORS headers)
+app.disable("x-powered-by");
+app.use(securityHeaders(config.nodeEnv === "production"));
+app.use(corsMiddleware(config.cors.origins));
+
+// Request timeout (30s): replies 504 once, sets res.locals.timedOut / res.locals.abort
 app.use((req: Request, res: Response, next: NextFunction) => {
-  // Get allowed origins from config
-  const allowedOrigins = config.cors.origins || [
-    "http://localhost:3000",
-    "http://102.213.183.100:8080",
-  ];
-  const requestOrigin = req.headers.origin;
-
-  // Check if the request origin is allowed
-  const allowedOrigin = allowedOrigins.includes(requestOrigin)
-    ? requestOrigin
-    : allowedOrigins[0];
-
-  // Set universal CORS headers that work with all browsers
-  res.setHeader("Access-Control-Allow-Origin", allowedOrigin);
-  res.setHeader("Access-Control-Allow-Credentials", "true");
-  res.setHeader(
-    "Access-Control-Allow-Methods",
-    "GET, HEAD, PUT, PATCH, POST, DELETE, OPTIONS",
-  );
-  res.setHeader(
-    "Access-Control-Expose-Headers",
-    "Content-Length, Content-Type, X-JSON-Response-Count",
-  );
-  res.setHeader(
-    "Access-Control-Allow-Headers",
-    "Accept, Accept-Language, Content-Language, Content-Type, Authorization, X-Requested-With, X-API-Key, Origin, X-Locale, X-VLaby-Token, X-Device-Id, X-School-Id",
-  );
-  res.setHeader("Access-Control-Max-Age", "86400");
-  res.setHeader("Vary", "Origin");
-
-  // Additional security headers
-  res.setHeader("X-Content-Type-Options", "nosniff");
-  res.setHeader("X-Frame-Options", `ALLOW-FROM ${allowedOrigin}`);
-  res.setHeader("X-XSS-Protection", "1; mode=block");
-
-  // Handle preflight requests
-  if (req.method === "OPTIONS") {
-    res.status(200).end();
-    return;
-  }
-
-  next();
-});
-
-// Old CORS package - removed to avoid conflicts
-// app.use(cors({...})) - Replaced with headers above
-
-// Request timeout middleware (30 seconds)
-app.use((req: Request, res: Response, next: NextFunction) => {
-  // Set timeout for all requests
-  req.setTimeout(30000); // 30 seconds
+  req.setTimeout(30000);
   res.setTimeout(30000);
-
-  // Set a timer to handle timeout
-  const timeout = setTimeout(() => {
-    if (!res.headersSent) {
-      console.error(`⏱️ Request timeout: ${req.method} ${req.path}`);
-      res.status(504).json({
-        success: false,
-        error: "Request timeout - operation took too long",
-      });
-    }
-  }, 30000);
-
-  // Clear timeout when response finishes
-  res.on("finish", () => clearTimeout(timeout));
-  res.on("close", () => clearTimeout(timeout));
-
   next();
 });
+app.use(requestTimeout(30000));
 
 // CORS headers are already set above - don't use cors package to avoid conflicts
 
@@ -271,15 +215,14 @@ app.use((req: Request, _res: Response, next: NextFunction) => {
   next();
 });
 
-// Health check endpoint (no auth required)
-app.get("/health", (_req: Request, res: Response) => {
-  res.json({
-    status: "OK",
-    message: "API is running",
-    timestamp: new Date().toISOString(),
-    environment: process.env.NODE_ENV,
-  });
-});
+// Health: /health is liveness, /health/ready checks Supabase (also under /api)
+const checkDatabase = async (): Promise<void> => {
+  const { error } = await supabase.from("schools").select("id").limit(1);
+  if (error) throw new Error("db");
+};
+const healthRouter = createHealthRouter(checkDatabase);
+app.use(healthRouter);
+app.use("/api", healthRouter);
 
 // Debug endpoints disabled in production
 
@@ -554,13 +497,7 @@ const rolloverOnly = (req: Request, res: Response, next: NextFunction) =>
 registerRoutes("", rolloverOnly);
 
 // 404 handler
-app.use((req: Request, res: Response) => {
-  res.status(404).json({
-    success: false,
-    error: "Route not found",
-    path: req.path,
-  });
-});
+app.use(notFoundHandler);
 
 // Global error handler
 app.use((err: Error, _req: Request, res: Response, next: NextFunction) => {
@@ -581,56 +518,55 @@ app.use((err: Error, _req: Request, res: Response, next: NextFunction) => {
 // Start server
 const PORT = config.port;
 
-// Handle unhandled promise rejections
-process.on("unhandledRejection", (reason: any, promise: Promise<any>) => {
-  console.error("❌ Unhandled Rejection at:", promise, "reason:", reason);
-  // Don't exit process, just log the error
-});
+// Only listen (and install process handlers) outside tests, so importing `app` in jest has
+// no side effects. (require.main can't be used: ts-node-dev loads the entry via a wrapper.)
+if (process.env.NODE_ENV !== "test" && !process.env.JEST_WORKER_ID) {
+  const server = app.listen(PORT, () => {
+    console.log("=================================");
+    console.log("🚀 Studently Backend API");
+    console.log("=================================");
+    console.log(`📡 Server: http://localhost:${PORT}`);
+    console.log(`🌍 Environment: ${config.nodeEnv}`);
+    console.log(`🔗 Frontend: ${config.frontend.url}`);
+    console.log("=================================");
 
-// Handle uncaught exceptions
-process.on("uncaughtException", (error: Error) => {
-  console.error("❌ Uncaught Exception:", error);
-  // Log but don't exit immediately to allow graceful shutdown
-});
+    // Initialize automated cron jobs for payroll
+    console.log("\n⏰ Starting automated services...");
+    cronService.init();
+    startFinaJobsRunner();
+    registerBulkEmailHandlers();
+    startBulkSendJobsRunner();
+    startAuditChainVerifyCron();
+    startMonthlyReportCron();
+    startRetentionPurgeCron();
+    startHifziJobsRunner();
+    startHifziAbsenceAlertCron();
+    startMiqatNightlyJobs();
+    startHifziNightlyAssignmentCron();
+    startWeatherAlertsJob();
 
-app.listen(PORT, () => {
-  console.log("=================================");
-  console.log("🚀 Studently Backend API");
-  console.log("=================================");
-  console.log(`📡 Server: http://localhost:${PORT}`);
-  console.log(`🌍 Environment: ${config.nodeEnv}`);
-  console.log(`🔗 Frontend: ${config.frontend.url}`);
-  console.log("=================================");
+    // Reconcile any timetable generation jobs left 'running'/'queued' from
+    // before a restart (crash-safety — see timetable-generation.service.ts).
+    // Fire-and-forget, non-blocking.
+    reconcileOrphanedJobs().catch((err) =>
+      console.error("Error reconciling orphaned timetable generation jobs:", err)
+    );
 
-  // Initialize automated cron jobs for payroll
-  console.log("\n⏰ Starting automated services...");
-  cronService.init();
-  startFinaJobsRunner();
-  registerBulkEmailHandlers();
-  startBulkSendJobsRunner();
-  startAuditChainVerifyCron();
-  startMonthlyReportCron();
-  startRetentionPurgeCron();
-  startHifziJobsRunner();
-  startHifziAbsenceAlertCron();
-  startMiqatNightlyJobs();
-  startHifziNightlyAssignmentCron();
-  startWeatherAlertsJob();
+    // Same crash-safety pattern for school-data-import jobs — see
+    // reconcileOrphanedImportJobs' doc comment.
+    reconcileOrphanedImportJobs().catch((err) =>
+      console.error("Error reconciling orphaned school-data-import jobs:", err)
+    );
 
-  // Reconcile any timetable generation jobs left 'running'/'queued' from
-  // before a restart (crash-safety — see timetable-generation.service.ts).
-  // Fire-and-forget, non-blocking.
-  reconcileOrphanedJobs().catch((err) =>
-    console.error("Error reconciling orphaned timetable generation jobs:", err)
-  );
+    console.log("=================================\n");
+  });
 
-  // Same crash-safety pattern for school-data-import jobs — see
-  // reconcileOrphanedImportJobs' doc comment.
-  reconcileOrphanedImportJobs().catch((err) =>
-    console.error("Error reconciling orphaned school-data-import jobs:", err)
-  );
-
-  console.log("=================================\n");
-});
+  createLifecycle(server, {
+    exit: (code) => process.exit(code),
+    stopJobs: stopBackgroundJobs,
+    drainTimeoutMs: 10000,
+    flushMs: 500,
+  }).install();
+}
 
 export default app;

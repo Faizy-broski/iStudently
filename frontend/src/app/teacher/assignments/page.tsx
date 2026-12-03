@@ -238,7 +238,7 @@ export default function TeacherAssignmentsPage() {
       toast.success(t('assignmentCreated'))
       setIsDialogOpen(false)
       resetForm()
-      loadData()
+      fetchAssignments()
     } catch (error: any) {
       console.error('Error creating assignment:', error)
       toast.error(error.message || t('createAssignmentFailed'))

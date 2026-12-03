@@ -9,7 +9,7 @@ import { toast } from 'sonner'
 import Link from 'next/link'
 import useSWR from 'swr'
 import * as teachersApi from '@/lib/api/teachers'
-import { TeacherSubjectAssignment } from '@/types'
+import type { TeacherSubjectAssignment } from '@/lib/api/teachers'
 
 const fetcher = async (url: string) => {
   const [, teacherId] = url.split('|')

@@ -13,6 +13,7 @@ function makeRequirement(overrides: Partial<TimetableRequirement> & Pick<Timetab
     school_id: 'school-1',
     campus_id: 'school-1',
     academic_year_id: 'year-1',
+    grade_level_id: null,
     periods_per_week: 5,
     double_period: false,
     preferred_room_type: null,

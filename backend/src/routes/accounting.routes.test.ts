@@ -55,7 +55,7 @@ afterAll(() => {
 beforeEach(() => {
   for (const k of Object.keys(rows)) delete rows[k]
   // Categories are keyed by campus_id, staff by school_id.
-  Object.assign(rows, { cat1: { campus_id: 'c1' }, catX: { campus_id: 's9' }, st1: { school_id: 's1' }, stX: { school_id: 's9' } })
+  Object.assign(rows, { '00000000-0000-4000-8000-000000000003': { campus_id: 'c1' }, '00000000-0000-4000-8000-000000000004': { campus_id: 's9' }, '00000000-0000-4000-8000-000000000001': { school_id: 's1' }, '00000000-0000-4000-8000-000000000002': { school_id: 's9' } })
 })
 
 const send = (method: string, path: string, body: unknown) =>
@@ -63,14 +63,14 @@ const send = (method: string, path: string, body: unknown) =>
 
 describe('accounting routes', () => {
   it("rejects another school's category", async () => {
-    expect((await send('POST', '/incomes', { category_id: 'catX', title: 'x' })).status).toBe(404)
-    expect((await send('PUT', '/expenses/e1', { category_id: 'catX' })).status).toBe(404)
-    expect((await send('POST', '/incomes', { category_id: 'cat1', title: 'x' })).status).toBe(200)
-    expect((await send('POST', '/expenses', { title: 'no category' })).status).toBe(200)
+    expect((await send('POST', '/incomes', { category_id: '00000000-0000-4000-8000-000000000004', title: 'x', academic_year: '2026', amount: 1, income_date: '2026-01-01' })).status).toBe(404)
+    expect((await send('PUT', '/expenses/e1', { category_id: '00000000-0000-4000-8000-000000000004' })).status).toBe(404)
+    expect((await send('POST', '/incomes', { category_id: '00000000-0000-4000-8000-000000000003', title: 'x', academic_year: '2026', amount: 1, income_date: '2026-01-01' })).status).toBe(200)
+    expect((await send('POST', '/expenses', { title: 'no category', academic_year: '2026', amount: 1, payment_date: '2026-01-01' })).status).toBe(200)
   })
 
   it("rejects another school's staff on a staff payment", async () => {
-    expect((await send('POST', '/staff-payments', { staff_id: 'stX', title: 'x' })).status).toBe(404)
-    expect((await send('POST', '/staff-payments', { staff_id: 'st1', title: 'x' })).status).toBe(200)
+    expect((await send('POST', '/staff-payments', { staff_id: '00000000-0000-4000-8000-000000000002', title: 'x', academic_year: '2026', amount: 1, payment_date: '2026-01-01' })).status).toBe(404)
+    expect((await send('POST', '/staff-payments', { staff_id: '00000000-0000-4000-8000-000000000001', title: 'x', academic_year: '2026', amount: 1, payment_date: '2026-01-01' })).status).toBe(200)
   })
 })

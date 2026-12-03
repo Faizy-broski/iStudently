@@ -18,7 +18,7 @@ export default function AdminSessionDetailPage() {
 
   useEffect(() => {
     const load = async () => {
-      const token = await getAuthToken()
+      const token = (await getAuthToken()) ?? ''
       const res = await getSessionLog(logId, token)
       if (res.success && res.data) {
         setLog(res.data)

@@ -48,7 +48,7 @@ function EmailTemplateFields({
   onChange,
   t,
 }: {
-  values: Record<string, string>
+  values: { subject?: string; body?: string; reply_to?: string; copy_to?: string; test_email?: string }
   onChange: (key: string, val: string) => void
   t: ReturnType<typeof useTranslations<"email">>
 }) {
@@ -266,7 +266,7 @@ export function EmailNotifications() {
             </div>
 
             <EmailTemplateFields
-              values={absences as Record<string, string>}
+              values={absences}
               onChange={patchAbsences}
               t={t}
             />
@@ -293,7 +293,7 @@ export function EmailNotifications() {
             </div>
 
             <EmailTemplateFields
-              values={birthday as Record<string, string>}
+              values={birthday}
               onChange={patchBirthday}
               t={t}
             />
@@ -343,7 +343,7 @@ export function EmailNotifications() {
             </div>
 
             <EmailTemplateFields
-              values={payments as Record<string, string>}
+              values={payments}
               onChange={patchPayments}
               t={t}
             />

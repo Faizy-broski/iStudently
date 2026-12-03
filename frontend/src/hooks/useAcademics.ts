@@ -67,7 +67,7 @@ export const useGradeLevels = () => {
     // Include selected campus_id if not already provided
     const dataWithCampus = {
       ...gradeData,
-      campus_id: gradeData.campus_id || currentCampusId,
+      campus_id: gradeData.campus_id || currentCampusId || undefined,
     }
     
     const response = await academicsApi.createGradeLevel(dataWithCampus)
@@ -128,7 +128,7 @@ export const useSections = () => {
     // Include selected campus_id if not already provided
     const dataWithCampus = {
       ...sectionData,
-      campus_id: sectionData.campus_id || selectedCampusId,
+      campus_id: sectionData.campus_id || selectedCampusId || undefined,
     }
     const response = await academicsApi.createSection(dataWithCampus)
     if (response.success) mutate()
@@ -188,7 +188,7 @@ export const useSubjects = () => {
     // Include selected campus_id if not already provided
     const dataWithCampus = {
       ...subjectData,
-      campus_id: subjectData.campus_id || selectedCampusId,
+      campus_id: subjectData.campus_id || selectedCampusId || undefined,
     }
     const response = await academicsApi.createSubject(dataWithCampus)
     if (response.success) mutate()

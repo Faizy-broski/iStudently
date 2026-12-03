@@ -1,4 +1,13 @@
 import { supabase } from '../config/supabase'
+import { config } from '../config/env'
+import { sendEmail } from './mail'
+import { getSchoolMailer } from './email.service'
+import { hasRealEmail } from '../utils/email.util'
+import { signToken, verifyToken } from '../utils/signed-token'
+
+const REACCEPT_PURPOSE = 'agreement-reaccept'
+const REACCEPT_SECRET_ENV = 'AGREEMENT_REACCEPT_SECRET'
+const REACCEPT_TTL_SECONDS = 60 * 60
 
 export const AGREEMENT_ROLES = ['teacher', 'student', 'parent', 'staff', 'librarian', 'counselor', 'media_officer', 'fina_supervisor'] as const
 export type AgreementRole = typeof AGREEMENT_ROLES[number]
@@ -287,22 +296,54 @@ export class UserAgreementService {
   // ── Public: re-accept request ─────────────────────────────────────────────
 
   /**
-   * Public endpoint: re-enable a rejected account so user can log in
-   * and see the agreement popup again.
+   * Public step 1. Never changes account state and never reveals whether the email exists:
+   * when the account was deactivated by an agreement rejection, a signed 1-hour link is mailed
+   * to the address on file. Mail is sent in the background so timing doesn't leak either.
    */
-  async requestReaccept(email: string): Promise<{ found: boolean }> {
+  async requestReaccept(email: string): Promise<void> {
+    const clean = email.toLowerCase().trim()
+    if (!clean || clean.length > 320) return
+    const { data: profile } = await supabase
+      .from('profiles')
+      .select('id, email, school_id, agreement_status')
+      .eq('email', clean)
+      .maybeSingle()
+
+    if (!profile || profile.agreement_status !== 'rejected' || !hasRealEmail(profile.email)) return
+
+    const token = signToken(REACCEPT_PURPOSE, REACCEPT_SECRET_ENV, { pid: profile.id }, REACCEPT_TTL_SECONDS)
+    const link = `${config.frontend.url}/agreement/reactivate?token=${encodeURIComponent(token)}`
+    const subject = 'Restore your account access'
+    const text = `You asked to restore access to your account after rejecting the school agreement.\n\nOpen this link within 1 hour to restore it:\n${link}\n\nIf you did not ask for this, ignore this email.`
+    const html = `<p>You asked to restore access to your account after rejecting the school agreement.</p><p><a href="${link}">Restore my access</a> (valid for 1 hour)</p><p>If you did not ask for this, ignore this email.</p>`
+
+    void (async () => {
+      try {
+        let mailer: Awaited<ReturnType<typeof getSchoolMailer>> | null = null
+        try { if (profile.school_id) mailer = await getSchoolMailer(profile.school_id) } catch { mailer = null }
+        await sendEmail({ to: profile.email, subject, text, html, transporter: mailer?.transporter, fromAddress: mailer?.fromAddress })
+      } catch (err: any) {
+        console.warn('Agreement re-accept mail failed:', err?.message || err)
+      }
+    })()
+  }
+
+  /**
+   * Public step 2: the emailed token proves ownership of the address. Re-enables the account
+   * only if it is still deactivated by an agreement rejection.
+   */
+  async confirmReaccept(token: unknown): Promise<boolean> {
+    const payload = verifyToken<{ pid: string }>(REACCEPT_PURPOSE, REACCEPT_SECRET_ENV, token)
+    if (!payload?.pid) return false
+
     const { data: profile } = await supabase
       .from('profiles')
       .select('id, agreement_status')
-      .eq('email', email.toLowerCase().trim())
+      .eq('id', payload.pid)
       .maybeSingle()
+    if (!profile || profile.agreement_status !== 'rejected') return false
 
-    if (!profile) return { found: false }
-
-    // Only re-enable if specifically deactivated by agreement rejection
-    if (profile.agreement_status !== 'rejected') return { found: true }
-
-    await supabase
+    const { error } = await supabase
       .from('profiles')
       .update({
         agreement_status: null,
@@ -311,8 +352,8 @@ export class UserAgreementService {
         updated_at: new Date().toISOString(),
       })
       .eq('id', profile.id)
-
-    return { found: true }
+      .eq('agreement_status', 'rejected')
+    return !error
   }
 
   // ── Private helpers ───────────────────────────────────────────────────────

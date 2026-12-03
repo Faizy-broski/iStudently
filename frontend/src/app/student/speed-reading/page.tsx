@@ -49,6 +49,7 @@ export default function StudentSpeedReadingPage() {
     const load = async () => {
       setLoading(true)
       const token = await getAuthToken()
+      if (!token) { setLoading(false); return }
       const [textsRes, lbRes, statsRes] = await Promise.all([
         getTexts(token, schoolId),
         getLeaderboard(token, schoolId),

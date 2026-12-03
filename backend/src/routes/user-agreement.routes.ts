@@ -1,6 +1,7 @@
 import { Router, Response } from 'express'
 import { authenticate, AuthRequest } from '../middlewares/auth.middleware'
 import { requireRole } from '../middlewares/role.middleware'
+import { createPublicRateLimit } from '../middlewares/rate-limit.middleware'
 import { userAgreementService, AGREEMENT_ROLES, AgreementRole, type AgreementItem, type AgreementReportRow } from '../services/user-agreement.service'
 
 const router = Router()
@@ -9,32 +10,48 @@ const router = Router()
 // PUBLIC — no auth required
 // ──────────────────────────────────────────────────────────────────────────────
 
+// Per-IP caps (env RL_REACCEPT_REQUEST_* / RL_REACCEPT_CONFIRM_*)
+const reacceptRequestLimit = createPublicRateLimit('RL_REACCEPT_REQUEST', { max: 5 })
+const reacceptConfirmLimit = createPublicRateLimit('RL_REACCEPT_CONFIRM', { max: 10 })
+
 /**
  * POST /api/user-agreements/request-reaccept
- * Public: re-enable an account that was deactivated via agreement rejection.
- * Resets agreement_status → null and is_active → true so the user can log in
- * and see the agreement popup again.
+ * Public step 1: emails a signed, 1-hour, single-purpose link to the address on file when the
+ * account was deactivated by an agreement rejection. Changes nothing and always answers the
+ * same generic 200 (no account enumeration).
  */
-router.post('/request-reaccept', async (req, res: Response) => {
+router.post('/request-reaccept', reacceptRequestLimit, async (req, res: Response) => {
+  const { email } = req.body ?? {}
+  if (!email || typeof email !== 'string') {
+    res.status(400).json({ success: false, error: 'Email is required' })
+    return
+  }
   try {
-    const { email } = req.body
-    if (!email || typeof email !== 'string') {
-      res.status(400).json({ success: false, error: 'Email is required' })
-      return
-    }
-
-    const result = await userAgreementService.requestReaccept(email)
-
-    // Always return success to avoid email enumeration
-    res.json({
-      success: true,
-      message: result.found
-        ? 'Your account has been reactivated. Please log in to review and accept the agreement.'
-        : 'If an account with that email was deactivated due to a rejected agreement, it has been reactivated.',
-    })
+    await userAgreementService.requestReaccept(email)
   } catch (error: any) {
     console.error('Request re-accept error:', error)
-    res.status(500).json({ success: false, error: error.message })
+  }
+  res.json({
+    success: true,
+    message: 'If that account was deactivated because of a rejected agreement, we have sent a link to its email address to restore access.',
+  })
+})
+
+/**
+ * POST /api/user-agreements/confirm-reaccept  { token }
+ * Public step 2: the emailed token proves ownership; reactivates the account and resets agreement_status.
+ */
+router.post('/confirm-reaccept', reacceptConfirmLimit, async (req, res: Response) => {
+  try {
+    const ok = await userAgreementService.confirmReaccept(req.body?.token)
+    if (!ok) {
+      res.status(400).json({ success: false, error: 'This link is invalid or has expired. Please request a new one.' })
+      return
+    }
+    res.json({ success: true, message: 'Your account has been reactivated. Please log in to review and accept the agreement.' })
+  } catch (error: any) {
+    console.error('Confirm re-accept error:', error)
+    res.status(500).json({ success: false, error: 'Something went wrong. Please try again.' })
   }
 })
 

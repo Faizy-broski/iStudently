@@ -55,14 +55,14 @@ afterAll(() => {
 beforeEach(() => {
   for (const k of Object.keys(rows)) delete rows[k]
   Object.assign(rows, {
-    st1: { school_id: 'c1' },
-    stX: { school_id: 's9' },
-    cat1: { school_id: 's1' },
-    catX: { school_id: 's9' },
-    g1: { school_id: 's1' },
-    gX: { school_id: 's9' },
-    sec1: { school_id: 'c1' },
-    secX: { school_id: 's9' },
+    '00000000-0000-4000-8000-000000000001': { school_id: 'c1' },
+    '00000000-0000-4000-8000-000000000002': { school_id: 's9' },
+    '00000000-0000-4000-8000-000000000003': { school_id: 's1' },
+    '00000000-0000-4000-8000-000000000004': { school_id: 's9' },
+    '00000000-0000-4000-8000-000000000005': { school_id: 's1' },
+    '00000000-0000-4000-8000-000000000006': { school_id: 's9' },
+    '00000000-0000-4000-8000-000000000007': { school_id: 'c1' },
+    '00000000-0000-4000-8000-000000000008': { school_id: 's9' },
   })
 })
 
@@ -71,22 +71,22 @@ const post = (path: string, body: unknown) =>
 
 describe('fees routes', () => {
   it("rejects another school's student on a direct payment", async () => {
-    expect((await post('/payments/record', { student_id: 'stX', amount: 10 })).status).toBe(404)
-    expect((await post('/payments/record', { student_id: 'st1', amount: 10 })).status).toBe(200)
+    expect((await post('/payments/record', { student_id: '00000000-0000-4000-8000-000000000002', amount: 10 })).status).toBe(404)
+    expect((await post('/payments/record', { student_id: '00000000-0000-4000-8000-000000000001', amount: 10 })).status).toBe(200)
   })
 
   it("rejects another school's student or category on an override", async () => {
-    expect((await post('/overrides', { student_id: 'stX', fee_category_id: 'cat1', override_amount: 1 })).status).toBe(404)
-    expect((await post('/overrides', { student_id: 'st1', fee_category_id: 'catX', override_amount: 1 })).status).toBe(404)
-    expect((await post('/overrides', { student_id: 'st1', fee_category_id: 'cat1', override_amount: 1 })).status).toBe(200)
+    expect((await post('/overrides', { student_id: '00000000-0000-4000-8000-000000000002', fee_category_id: '00000000-0000-4000-8000-000000000003', override_amount: 1, academic_year: '2026-2027' })).status).toBe(404)
+    expect((await post('/overrides', { student_id: '00000000-0000-4000-8000-000000000001', fee_category_id: '00000000-0000-4000-8000-000000000004', override_amount: 1, academic_year: '2026-2027' })).status).toBe(404)
+    expect((await post('/overrides', { student_id: '00000000-0000-4000-8000-000000000001', fee_category_id: '00000000-0000-4000-8000-000000000003', override_amount: 1, academic_year: '2026-2027' })).status).toBe(200)
   })
 
   it("rejects another school's student, grades or sections when generating fees", async () => {
-    expect((await post('/generate-for-student', { student_id: 'stX', grade_id: 'g1', academic_year: 'y' })).status).toBe(404)
-    expect((await post('/generate-for-student', { student_id: 'st1', grade_id: 'gX', academic_year: 'y' })).status).toBe(404)
-    expect((await post('/generate-for-student', { student_id: 'st1', grade_id: 'g1', academic_year: 'y' })).status).toBe(200)
-    expect((await post('/generate-monthly', { grade_level_id: ['g1', 'gX'] })).status).toBe(404)
-    expect((await post('/generate-monthly', { grade_level_id: ['g1'], section_id: ['secX'] })).status).toBe(404)
-    expect((await post('/generate-monthly', { grade_level_id: ['g1'], section_id: ['sec1'] })).status).toBe(200)
+    expect((await post('/generate-for-student', { student_id: '00000000-0000-4000-8000-000000000002', grade_id: '00000000-0000-4000-8000-000000000005', academic_year: 'y', fee_month: '2026-01', due_date: '2026-01-05' })).status).toBe(404)
+    expect((await post('/generate-for-student', { student_id: '00000000-0000-4000-8000-000000000001', grade_id: '00000000-0000-4000-8000-000000000006', academic_year: 'y', fee_month: '2026-01', due_date: '2026-01-05' })).status).toBe(404)
+    expect((await post('/generate-for-student', { student_id: '00000000-0000-4000-8000-000000000001', grade_id: '00000000-0000-4000-8000-000000000005', academic_year: 'y', fee_month: '2026-01', due_date: '2026-01-05' })).status).toBe(200)
+    expect((await post('/generate-monthly', { grade_level_id: ['00000000-0000-4000-8000-000000000005', '00000000-0000-4000-8000-000000000006'] })).status).toBe(404)
+    expect((await post('/generate-monthly', { grade_level_id: ['00000000-0000-4000-8000-000000000005'], section_id: ['00000000-0000-4000-8000-000000000008'] })).status).toBe(404)
+    expect((await post('/generate-monthly', { grade_level_id: ['00000000-0000-4000-8000-000000000005'], section_id: ['00000000-0000-4000-8000-000000000007'] })).status).toBe(200)
   })
 })

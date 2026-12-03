@@ -12,7 +12,7 @@ import { Loader2, CheckSquare, FileText, Clock, Award, Search, Filter } from 'lu
 import { toast } from 'sonner'
 import useSWR, { mutate } from 'swr'
 import * as assignmentsApi from '@/lib/api/assignments'
-import { Assignment, AssignmentSubmission } from '@/types'
+import type { Assignment, AssignmentSubmission } from '@/lib/api/assignments'
 import { useTranslations } from 'next-intl'
 
 const assignmentsFetcher = async (url: string) => {
@@ -56,10 +56,6 @@ export default function SubmissionsPage() {
     { revalidateOnFocus: false }
   )
 
-  useEffect(() => {
-    filterSubmissions()
-  }, [submissions, statusFilter, searchQuery])
-
   const filterSubmissions = () => {
     let filtered = [...(submissions || [])]
 
@@ -79,35 +75,9 @@ export default function SubmissionsPage() {
     setFilteredSubmissions(filtered)
   }
 
-  const loadAssignments = async () => {
-    try {
-      setLoading(true)
-      const data = await assignmentsApi.getTeacherAssignments(profile!.staff_id!, {
-        is_archived: false
-      })
-      setAssignments(data)
-    } catch (error: any) {
-      console.error('Error loading assignments:', error)
-      toast.error(error.message || t('loadAssignmentsFailed'))
-    } finally {
-      setLoading(false)
-    }
-  }
-
-  const loadSubmissions = async () => {
-    if (!selectedAssignment) return
-
-    try {
-      setLoading(true)
-      const data = await assignmentsApi.getAssignmentSubmissions(selectedAssignment)
-      setSubmissions(data)
-    } catch (error: any) {
-      console.error('Error loading submissions:', error)
-      toast.error(error.message || t('loadSubmissionsFailed'))
-    } finally {
-      setLoading(false)
-    }
-  }
+  useEffect(() => {
+    filterSubmissions()
+  }, [submissions, statusFilter, searchQuery])
 
   const handleGradeClick = (submission: AssignmentSubmission) => {
     setSelectedSubmission(submission)

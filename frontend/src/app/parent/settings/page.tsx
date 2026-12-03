@@ -84,7 +84,7 @@ export default function ParentSettingsPage() {
               {/* Avatar */}
               <div className="flex items-center gap-6">
                 <Avatar className="h-24 w-24">
-                  <AvatarImage src={profile?.profile_photo_url} />
+                  <AvatarImage src={profile?.profile_photo_url ?? undefined} />
                   <AvatarFallback className="bg-[#57A3CC] text-white text-2xl">
                     {profile?.first_name?.[0]}{profile?.last_name?.[0]}
                   </AvatarFallback>

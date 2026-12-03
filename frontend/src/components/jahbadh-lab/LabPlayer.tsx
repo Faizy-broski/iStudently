@@ -9,10 +9,12 @@ import { Skeleton } from '@/components/ui/skeleton'
 import { cn } from '@/lib/utils'
 import { useLabCatalog } from '@/hooks/useLabCatalog'
 import {
-  LAB_LANGS, isLabCode, isLabLang, fetchLabLink, labFavourites, labLangFromLocale, labName, labRecent, readStoredLabLang, storeLabLang,
+  LAB_LANGS, isLabCode, isLabLang, fetchLabLink, LabDeviceLimitError, labFavourites, labLangFromLocale, labName, labRecent, readStoredLabLang, storeLabLang,
 } from '@/lib/jahbadh-lab'
+import type { LabDeviceLimitData } from '@/lib/jahbadh-lab'
 import type { LabLang } from '@/types'
 import type { LabRole } from './LabCatalog'
+import LabDeviceLimit from './LabDeviceLimit'
 import { LabBetaNotice, LabLoadError, LabNotInstalled } from './LabStates'
 
 const LANG_LABEL: Record<LabLang, string> = { ar: 'ع', en: 'EN', fr: 'FR' }
@@ -42,14 +44,20 @@ export default function LabPlayer({ role, code }: { role: LabRole; code: string 
   const [src, setSrc] = useState<string | null>(null)
   const [linkError, setLinkError] = useState(false)
   const [attempt, setAttempt] = useState(0)
+  const [deviceLimit, setDeviceLimit] = useState<LabDeviceLimitData | null>(null)
   useEffect(() => {
     if (!valid) return
     let cancelled = false
     setSrc(null)
     setLinkError(false)
+    setDeviceLimit(null)
     fetchLabLink(`${code}.html`, frameLang).then(
       (u) => { if (!cancelled) setSrc(u) },
-      () => { if (!cancelled) setLinkError(true) },
+      (e) => {
+        if (cancelled) return
+        if (e instanceof LabDeviceLimitError) setDeviceLimit(e.data)
+        else setLinkError(true)
+      },
     )
     return () => { cancelled = true }
   }, [code, frameLang, valid, attempt])
@@ -106,6 +114,7 @@ export default function LabPlayer({ role, code }: { role: LabRole; code: string 
   }
   if (isLoading) return <Skeleton className="h-[60vh] w-full rounded-xl" />
   if (beta) return <LabBetaNotice />
+  if (deviceLimit) return <LabDeviceLimit data={deviceLimit} onRetry={() => setAttempt((n) => n + 1)} />
   if (notInstalled) return <LabNotInstalled isAdmin={role === 'admin'} />
   if (error || !catalog) return <LabLoadError onRetry={retry} />
 

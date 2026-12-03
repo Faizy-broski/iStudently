@@ -14,6 +14,18 @@ function RichText({ html }: { html?: string }) {
   return <div className="prose prose-sm max-w-none dark:prose-invert text-sm" dangerouslySetInnerHTML={{ __html: html }} />
 }
 
+interface LessonItem {
+  id: string
+  time_minutes?: number | null
+  learner_activity?: string | null
+  learning_materials?: string | null
+}
+interface LessonFile {
+  id: string
+  file_name: string
+  file_url: string
+}
+
 export default function ParentLessonPlanReadPage() {
   const [selectedCpId, setSelectedCpId] = useState<string>('')
   const { coursePeriods, lessons, isLoading, error } = useParentStudentLessonPlans(selectedCpId || undefined)
@@ -132,7 +144,7 @@ export default function ParentLessonPlanReadPage() {
                             <div>
                               <p className="text-xs font-semibold text-muted-foreground uppercase tracking-wide mb-2">Lesson Activities</p>
                               <div className="space-y-2">
-                                {lesson.items.map((item, i) => (
+                                {lesson.items.map((item: LessonItem, i: number) => (
                                   <div key={item.id} className="p-3 rounded-lg border bg-card text-sm">
                                     <div className="flex items-center gap-2 mb-2">
                                       <Badge variant="outline" className="text-xs">Step {i + 1}</Badge>
@@ -164,7 +176,7 @@ export default function ParentLessonPlanReadPage() {
                             <div>
                               <p className="text-xs font-semibold text-muted-foreground uppercase tracking-wide mb-2">Attachments</p>
                               <div className="flex flex-wrap gap-2">
-                                {lesson.files.map(f => (
+                                {lesson.files.map((f: LessonFile) => (
                                   <a
                                     key={f.id}
                                     href={f.file_url}

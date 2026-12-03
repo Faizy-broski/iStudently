@@ -112,6 +112,8 @@ export interface Parent {
   profile?: {
     id: string
     first_name: string | null
+    father_name?: string | null
+    grandfather_name?: string | null
     last_name: string | null
     email: string | null
     phone: string | null
@@ -123,6 +125,9 @@ export interface Parent {
 }
 
 export interface CreateParentDTO {
+  /** The backend resolves the school/campus from these (or the X-School-Id header) */
+  school_id?: string
+  campus_id?: string
   first_name: string
   last_name: string
   email?: string

@@ -66,7 +66,7 @@ export interface StudentFee {
     }>
     students?: {
         student_number: string
-        profiles: { first_name: string; last_name: string }
+        profiles: { first_name: string; father_name?: string | null; last_name: string }
     }
     fee_structures?: {
         fee_categories: { name: string; code: string }
@@ -89,7 +89,7 @@ export interface StudentFeeOverride {
     students?: {
         id: string
         student_number?: string
-        profiles: { first_name: string; last_name: string }
+        profiles: { first_name: string; father_name?: string | null; last_name: string }
         grade_levels?: { name: string }
     }
 }

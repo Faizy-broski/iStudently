@@ -84,6 +84,7 @@ const onboardSchoolSchema = z.object({
 });
 
 type OnboardSchoolFormData = z.infer<typeof onboardSchoolSchema>;
+type OnboardSchoolFormInput = z.input<typeof onboardSchoolSchema>; // z.coerce fields are `unknown` on input
 
 interface OnboardSchoolFormProps {
   onSuccess: (result: OnboardSuccessResult) => void;
@@ -113,7 +114,7 @@ export default function OnboardSchoolForm({ onSuccess, isSubmitting, setIsSubmit
     watch,
     trigger,
     reset,
-  } = useForm<OnboardSchoolFormData>({
+  } = useForm<OnboardSchoolFormInput, unknown, OnboardSchoolFormData>({
     resolver: zodResolver(onboardSchoolSchema),
     mode: "onSubmit",
     defaultValues: {
@@ -1117,7 +1118,7 @@ export default function OnboardSchoolForm({ onSuccess, isSubmitting, setIsSubmit
                 <div className="flex justify-between items-center">
                   <span className="text-gray-700 dark:text-gray-300 font-medium">First Payment:</span>
                   <span className="text-2xl font-bold text-[#57A3CC] dark:text-[#57A3CC]">
-                    {watch("billingCurrency") || "USD"} {watch("billingAmount") || 0}
+                    {watch("billingCurrency") || "USD"} {Number(watch("billingAmount")) || 0}
                   </span>
                 </div>
               </div>

@@ -3,7 +3,7 @@
 import * as React from 'react'
 import { useAuth } from '@/context/AuthContext'
 import { useTheme } from '@/context/ThemeContext'
-import { useAcademic, Quarter } from '@/context/AcademicContext'
+import { useAcademic } from '@/context/AcademicContext'
 import { useRouter } from 'next/navigation'
 import { useSidebarContext } from '@/components/layouts/AppSidebar'
 import { Button } from '@/components/ui/button'
@@ -87,7 +87,7 @@ export function Topbar({ className }: TopbarProps) {
     const flatten = (items: any[], parentTitle?: string) => {
       items.forEach((item) => {
         if (item.isLabel) return // Skip label items
-        const itemTitle = item.title.replace(/_/g, ' ').replace(/\b\w/g, (l) => l.toUpperCase())
+        const itemTitle = item.title.replace(/_/g, ' ').replace(/\b\w/g, (l: string) => l.toUpperCase())
         const displayTitle = parentTitle ? `${parentTitle} > ${itemTitle}` : itemTitle
 
         // Add navigable items (both top-level and submenu items)

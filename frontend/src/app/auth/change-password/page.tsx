@@ -9,6 +9,7 @@ import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { toast } from 'sonner'
+import type { UserRole } from '@/types'
 import { Eye, EyeOff, Loader2, KeyRound } from 'lucide-react'
 
 export default function ChangePasswordPage() {
@@ -68,7 +69,7 @@ export default function ChangePasswordPage() {
       // Force a page reload so AuthContext re-fetches the profile with the cleared flag
       window.location.href =
         profile
-          ? ({
+          ? (({
               super_admin: '/superadmin/dashboard',
               admin: '/admin/dashboard',
               teacher: '/teacher/dashboard',
@@ -79,7 +80,8 @@ export default function ChangePasswordPage() {
               inspector: '/inspector/dashboard',
               media_officer: '/media-officer/fina/review',
               fina_supervisor: '/fina-supervisor/dashboard',
-            }[profile.role] ?? '/admin/dashboard')
+              financial_admin: '/admin/vault', // same target as RoleGuard
+            } as Partial<Record<UserRole, string>>)[profile.role] ?? '/admin/dashboard')
           : '/auth/login'
     } catch {
       toast.error('An unexpected error occurred')

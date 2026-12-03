@@ -88,6 +88,7 @@ export default function TeleprompterPage() {
   useEffect(() => {
     const load = async () => {
       const token = await getAuthToken()
+      if (!token) { setLoading(false); return }
       const res = await getText(textId, token)
       if (res.success && res.data) setText(res.data)
       setLoading(false)
@@ -257,6 +258,7 @@ export default function TeleprompterPage() {
 
     try {
       const token = await getAuthToken()
+      if (!token) throw new Error('Not signed in')
 
       // Upload audio blob if available (voice mode only)
       let uploadedAudioUrl: string | undefined

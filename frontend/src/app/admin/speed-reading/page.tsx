@@ -23,10 +23,10 @@ export default function SpeedReadingAdminPage() {
     if (!profile?.school_id) return
     const load = async () => {
       setLoading(true)
-      const token = await getAuthToken()
+      const token = (await getAuthToken()) ?? ''
       const [statsRes, lbRes] = await Promise.all([
-        getDashboardStats(token, profile.school_id),
-        getLeaderboard(token, profile.school_id),
+        getDashboardStats(token, profile.school_id ?? undefined),
+        getLeaderboard(token, profile.school_id ?? undefined),
       ])
       if (statsRes.success && statsRes.data) setStats(statsRes.data)
       if (lbRes.success && lbRes.data) setLeaderboard(lbRes.data)

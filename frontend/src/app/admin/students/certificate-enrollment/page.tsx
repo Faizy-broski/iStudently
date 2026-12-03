@@ -168,7 +168,7 @@ export default function CertificateGeneratorPage() {
               recipientType as 'staff' | 'librarian' | 'counselor' | 'media_officer' | 'fina_supervisor' | 'admin',
               selectedCampus?.id
             )
-            setStaffMembers(res.data || [])
+            setStaffMembers(res.data?.data || [])
           }
         } catch {
           toast.error(`Failed to load ${recipientType}s`)

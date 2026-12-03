@@ -34,7 +34,7 @@ import { toast } from "sonner";
 const returnBookSchema = z.object({
   loan_id: z.string().min(1, "Loan selection is required"),
   return_condition: z.enum(["excellent", "good", "fair", "poor"], {
-    required_error: "Return condition is required",
+    error: "Return condition is required",
   }),
   damage_notes: z.string().optional(),
   collected_amount: z.number().min(0, "Collected amount cannot be negative"),

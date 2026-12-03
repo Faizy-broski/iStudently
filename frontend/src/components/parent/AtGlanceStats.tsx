@@ -1,13 +1,14 @@
 'use client'
 
-import { useParentDashboard } from '@/context/ParentDashboardContext'
+import { useStudentDashboard } from '@/hooks/useParentDashboard'
 import { Card, CardContent } from '@/components/ui/card'
 import { Badge } from '@/components/ui/badge'
 import { Skeleton } from '@/components/ui/skeleton'
 import { CheckCircle2, XCircle, Clock, DollarSign, Calendar, TrendingUp } from 'lucide-react'
 
 export function AtGlanceStats() {
-  const { dashboardData, isLoadingDashboard, dashboardError } = useParentDashboard()
+  // dashboardData lives in the SWR hook (the context only holds the students list)
+  const { dashboardData, isLoading: isLoadingDashboard, error: dashboardError } = useStudentDashboard()
 
   // Loading state
   if (isLoadingDashboard && !dashboardData) {

@@ -13,7 +13,6 @@ import {
   type DifficultyLevel,
 } from '@/lib/api/quiz'
 import { getGradeLevels, getSubjects } from '@/lib/api/academics'
-import { getPdfHeaderFooter } from '@/lib/api/school-settings'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
@@ -57,7 +56,7 @@ export default function ExamBuilderPage() {
     semester: 'Second semester',
     exam_type: 'final exam',
     exam_date: new Date().toISOString().split('T')[0],
-    school_name: selectedCampus?.name || profile?.school_name || 'School',
+    school_name: selectedCampus?.name || 'School',
     education_monitoring: 'مراقبة التعليم - Education Monitoring',
     classroom: '',
     duration: '2 Hours',
@@ -107,11 +106,6 @@ export default function ExamBuilderPage() {
         difficulty: (filterDifficulty || undefined) as DifficultyLevel | undefined,
         search: filterSearch || undefined,
       }).then(r => r.data ?? [])
-  )
-
-  const { data: pdfSettings } = useSWR(
-    schoolId ? ['pdf-settings-eb', campusId] : null,
-    () => getPdfHeaderFooter(campusId).then(r => r.data ?? null)
   )
 
   // ── Calculations ──
@@ -182,8 +176,10 @@ export default function ExamBuilderPage() {
     }
 
     const modeToUse = overrideMode || printMode
-    const schoolLogo = selectedCampus?.logo_url || pdfSettings?.header_logo_url || null
-    const ministryLogo = pdfSettings?.footer_logo_url || null
+    // The PDF header/footer settings carry no logo fields (HTML only), so the school logo
+    // is the campus logo and there is no ministry logo source.
+    const schoolLogo = selectedCampus?.logo_url || null
+    const ministryLogo = null
 
     generateAndPrintExam({
       headerConfig,
@@ -192,7 +188,7 @@ export default function ExamBuilderPage() {
       schoolLogoUrl: schoolLogo,
       ministryLogoUrl: ministryLogo,
     })
-  }, [editableItems, printMode, headerConfig, selectedCampus, pdfSettings])
+  }, [editableItems, printMode, headerConfig, selectedCampus])
 
   return (
     <div className="p-4 sm:p-6 space-y-6 max-w-[1500px] mx-auto">

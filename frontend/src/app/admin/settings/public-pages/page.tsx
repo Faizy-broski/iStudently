@@ -134,9 +134,9 @@ export default function PublicPagesSettingsPage() {
         <Info className="h-4 w-4 mt-0.5 shrink-0" />
         <div>
           {t.rich('activation_notice.text', {
-            link: (
+            link: (chunks) => (
               <Link href="/admin/settings/plugins" className="font-semibold underline underline-offset-2">
-                {t('activation_notice.link_text')}
+                {chunks}
               </Link>
             ),
             bold: (chunks) => <strong>{chunks}</strong>

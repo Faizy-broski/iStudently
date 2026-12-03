@@ -302,7 +302,7 @@ function EditorToolbar({ editor }: { editor: Editor }) {
     if (!showSource) {
       setSourceHtml(editor.getHTML())
     } else {
-      editor.commands.setContent(sourceHtml, false)
+      editor.commands.setContent(sourceHtml, { emitUpdate: false })
     }
     setShowSource((v) => !v)
   }
@@ -319,7 +319,7 @@ function EditorToolbar({ editor }: { editor: Editor }) {
           className="w-full p-3 font-mono text-xs bg-transparent outline-none resize-none min-h-35"
           value={sourceHtml}
           onChange={(e) => setSourceHtml(e.target.value)}
-          onBlur={() => editor.commands.setContent(sourceHtml, false)}
+          onBlur={() => editor.commands.setContent(sourceHtml, { emitUpdate: false })}
         />
       </div>
     )
@@ -531,8 +531,8 @@ export default function PdfHeaderFooterPage() {
       const data = res.success && res.data ? res.data : DEFAULT
       setForm(data)
       setApiData(data)
-      headerEditor?.commands.setContent(data.pdf_header_html || "", false)
-      footerEditor?.commands.setContent(data.pdf_footer_html || "", false)
+      headerEditor?.commands.setContent(data.pdf_header_html || "", { emitUpdate: false })
+      footerEditor?.commands.setContent(data.pdf_footer_html || "", { emitUpdate: false })
     }).finally(() => setLoading(false))
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [campusId])
@@ -543,10 +543,10 @@ export default function PdfHeaderFooterPage() {
   // data change — fixing the race where editors mount before the API resolves.
   const syncEditors = useCallback(() => {
     if (headerEditor && apiData) {
-      headerEditor.commands.setContent(apiData.pdf_header_html || "", false)
+      headerEditor.commands.setContent(apiData.pdf_header_html || "", { emitUpdate: false })
     }
     if (footerEditor && apiData) {
-      footerEditor.commands.setContent(apiData.pdf_footer_html || "", false)
+      footerEditor.commands.setContent(apiData.pdf_footer_html || "", { emitUpdate: false })
     }
   }, [headerEditor, footerEditor, apiData])
 

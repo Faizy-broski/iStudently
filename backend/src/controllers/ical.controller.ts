@@ -59,7 +59,8 @@ export async function getLink(req: Request, res: Response): Promise<void> {
       res.status(403).json({ error: 'PLUGIN_INACTIVE' })
       return
     }
-    res.status(500).json({ error: err.message || 'Internal server error' })
+    console.error('[ical] request failed:', err?.message)
+    res.status(500).json({ error: 'Internal server error' })
   }
 }
 
@@ -82,6 +83,7 @@ export async function subscribe(req: Request, res: Response): Promise<void> {
       res.status(403).json({ error: 'Invalid or expired link' })
       return
     }
-    res.status(500).json({ error: err.message || 'Internal server error' })
+    console.error('[ical] request failed:', err?.message)
+    res.status(500).json({ error: 'Internal server error' })
   }
 }

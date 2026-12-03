@@ -29,15 +29,6 @@ export default function TimetablePage() {
   const campusContext = useCampus()
   const selectedCampus = campusContext?.selectedCampus
   
-  // Don't render until campus context is available
-  if (!campusContext) {
-    return (
-      <div className="flex items-center justify-center py-20">
-        <Loader2 className="h-8 w-8 animate-spin text-muted-foreground" />
-      </div>
-    )
-  }
-
   // Campus-specific data using hooks
   const { gradeLevels, loading: gradeLevelsLoading } = useGradeLevels()
   const { sections, loading: sectionsLoading, refresh: refreshSections } = useSections()
@@ -73,7 +64,7 @@ export default function TimetablePage() {
     sectionId: string;
     sectionName: string;
     day: string;
-    period: teachersApi.Period;
+    period: teachersApi.GlobalPeriod;
     existingEntry?: TimetableEntry;
   } | null>(null)
 
@@ -167,7 +158,7 @@ export default function TimetablePage() {
     }
   }
 
-  const handleSlotClick = useCallback((sectionId: string, day: string, period: teachersApi.Period) => {
+  const handleSlotClick = useCallback((sectionId: string, day: string, period: teachersApi.GlobalPeriod) => {
     if (period.is_break) {
       toast.info(t('err_break_assignment'))
       return
@@ -189,6 +180,15 @@ export default function TimetablePage() {
     setDialogOpen(true)
   }, [sections, sectionEntries, t])
 
+  // Don't render (after all hooks, so hook order never changes) until campus context is available
+  if (!campusContext) {
+    return (
+      <div className="flex items-center justify-center py-20">
+        <Loader2 className="h-8 w-8 animate-spin text-muted-foreground" />
+      </div>
+    )
+  }
+
   const handleDeleteEntry = async (entryId: string) => {
     if (!confirm(t('confirm_remove'))) return
 
@@ -206,7 +206,7 @@ export default function TimetablePage() {
     return map[day] || 0
   }
 
-  const selectedGradeName = gradeLevels.find(g => g.id === selectedGrade)?.name
+  const selectedGradeName = gradeLevels.find(g => g.id === selectedGrade)?.name ?? ''
 
   const handleDownloadCSV = () => {
     if (!selectedGrade || filteredSections.length === 0) {
@@ -296,7 +296,7 @@ export default function TimetablePage() {
     pdf.setTextColor(2, 33, 114)
     const title = viewMode === 'grid' 
       ? t('pdf_title_all', { grade: selectedGradeName })
-      : t('pdf_title_single', { grade: selectedGradeName, section: sectionsToExport[0]?.name })
+      : t('pdf_title_single', { grade: selectedGradeName, section: sectionsToExport[0]?.name ?? '' })
     pdf.text(title, pdfWidth / 2, yPos, { align: 'center' })
     yPos += 5
 

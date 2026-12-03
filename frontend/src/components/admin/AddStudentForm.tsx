@@ -668,10 +668,10 @@ customFields.forEach((field) => {
       const response = await createStudent({
         student_number: validatedData.studentId,
         username: formData.username || undefined,
-        first_name: validatedData.firstName,
+        first_name: validatedData.firstName ?? '', // schema marks names optional; required-ness comes from the field config
         father_name: validatedData.fatherName,
         grandfather_name: formData.grandfatherName || undefined,
-        last_name: validatedData.lastName,
+        last_name: validatedData.lastName ?? '',
         email: validatedData.email || undefined,
         phone: validatedData.phoneNumber || undefined,
         password: formData.password || undefined,
@@ -2023,7 +2023,7 @@ customFields.forEach((field) => {
               {/* Custom fields for Family category — interleaved via new rendering path */}
               {customFields.some(f => f.category_id === 'family') && (
                 <div className="grid grid-cols-1 md:grid-cols-2 gap-4 pt-4 mt-2 border-t">
-                  {getMergedFields(['family']).filter(f => f.isCustom).map(renderField)}
+                  {getMergedFields(['family']).filter(f => 'isCustom' in f && f.isCustom).map(renderField)}
                 </div>
               )}
             </CardContent>

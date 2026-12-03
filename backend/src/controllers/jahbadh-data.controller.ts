@@ -1,3 +1,4 @@
+import { looksLikeText, looksLikeZip } from '../utils/file-signature'
 import { Response } from 'express'
 
 import { supabase } from '../config/supabase'
@@ -54,6 +55,10 @@ const importInput = (req: AuthRequest): imp.JgImportInput => {
   let mapping = req.body?.mapping
   if (typeof mapping === 'string') {
     try { mapping = JSON.parse(mapping) } catch { throw new jg.JgError(400, 'mapping must be JSON', 'bad_mapping') }
+  }
+  // An uploaded list must really be an .xlsx (ZIP) or a text/csv file, whatever its name says.
+  if (file && !(looksLikeZip(file.buffer) || looksLikeText(file.buffer))) {
+    throw new jg.JgError(415, 'Upload an .xlsx or .csv file', 'bad_file')
   }
   const hasHeader = req.body?.has_header
   return {

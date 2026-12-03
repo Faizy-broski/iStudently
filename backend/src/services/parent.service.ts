@@ -373,7 +373,7 @@ export class ParentService {
           profile_photo_url: parentData.profile_photo_url || null,
           is_active: true
         })
-        .select()
+        .select('id')
         .single()
 
       if (profileError) {
@@ -817,6 +817,7 @@ export class ParentService {
         profile:profiles(
           id,
           first_name,
+          father_name,
           last_name,
           email,
           phone

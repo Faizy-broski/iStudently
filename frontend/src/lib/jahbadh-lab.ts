@@ -1,6 +1,7 @@
 import type { LabCatalog, LabExperiment, LabLang } from '@/types'
 import { API_URL } from '@/config/api'
 import { getAuthToken } from '@/lib/api/schools'
+import { getDeviceId } from '@/lib/device-id'
 
 /**
  * Jahbadh Lab: ~1,800 self-contained HTML experiments served as static files from the server
@@ -36,18 +37,49 @@ export class LabBetaError extends Error {
   }
 }
 
+export interface LabDevice {
+  id: string
+  label: string | null
+  platform: string | null
+  first_seen_at: string
+  last_seen_at: string
+  is_current?: boolean
+}
+
+export interface LabDeviceLimitData {
+  limit: number | null
+  devices: LabDevice[]
+}
+
+/** This account already uses the lab on the maximum number of devices (super admin sets the limit per school). */
+export class LabDeviceLimitError extends Error {
+  data: LabDeviceLimitData
+  constructor(data: LabDeviceLimitData) {
+    super('Jahbadh Lab device limit reached')
+    this.name = 'LabDeviceLimitError'
+    this.data = data
+  }
+}
+
 /**
  * Files are only served with a link the backend signs (5 minutes, tied to the file): there is no
- * public or shareable address, and nothing here offers a download.
+ * public or shareable address, and nothing here offers a download. Opening an experiment registers
+ * this browser (`X-Device-Id`) against the school's device limit.
  */
 export async function fetchLabLink(file: string, lang?: LabLang): Promise<string> {
   const token = await getAuthToken()
   if (!token) throw new Error('Authentication required')
   const q = new URLSearchParams({ file })
   if (lang) q.set('lang', lang)
-  const res = await fetch(`${API_URL}/jahbadh-lab/link?${q.toString()}`, { headers: { Authorization: `Bearer ${token}` } })
+  const headers: Record<string, string> = { Authorization: `Bearer ${token}` }
+  const deviceId = getDeviceId()
+  if (deviceId) headers['X-Device-Id'] = deviceId
+  const res = await fetch(`${API_URL}/jahbadh-lab/link?${q.toString()}`, { headers })
   if (res.status === 403) throw new LabBetaError()
   const body = await res.json().catch(() => null)
+  if (res.status === 409 && (body?.code === 'LAB_DEVICE_LIMIT' || body?.code === 'LAB_DEVICE_ID_REQUIRED')) {
+    throw new LabDeviceLimitError({ limit: body?.data?.limit ?? null, devices: body?.data?.devices ?? [] })
+  }
   if (!res.ok || !body?.data?.url) throw new Error(body?.error || `Lab link request failed (${res.status})`)
   return body.data.url as string
 }
@@ -201,3 +233,43 @@ export async function setLabSchoolAccess(schoolId: string, enabled: boolean): Pr
   if (!res.ok) return { ok: false, code: body?.code, error: body?.error || `Request failed (${res.status})` }
   return { ok: true }
 }
+
+// ---- devices: the user's own and the super admin's per-school view -------------------------------------
+
+export interface LabSchoolDevice {
+  id: string
+  profile_id: string
+  user_name: string | null
+  role: string | null
+  label: string | null
+  platform: string | null
+  first_seen_at: string
+  last_seen_at: string
+}
+
+interface LabResult<T> { ok: boolean; data?: T; code?: string; error?: string }
+
+async function labRequest<T>(path: string, init: RequestInit = {}): Promise<LabResult<T>> {
+  const token = await getAuthToken()
+  if (!token) return { ok: false, error: 'Authentication required' }
+  const headers: Record<string, string> = { Authorization: `Bearer ${token}`, ...(init.body ? { 'Content-Type': 'application/json' } : {}) }
+  const deviceId = getDeviceId()
+  if (deviceId) headers['X-Device-Id'] = deviceId
+  try {
+    const res = await fetch(`${API_URL}/jahbadh-lab${path}`, { ...init, headers })
+    const body = await res.json().catch(() => null)
+    if (!res.ok) return { ok: false, code: body?.code, error: body?.error || `Request failed (${res.status})` }
+    return { ok: true, data: body?.data as T }
+  } catch {
+    return { ok: false, error: 'Network error. Please check your connection.' }
+  }
+}
+
+export const releaseMyLabDevice = (id: string) => labRequest<void>(`/my-devices/${encodeURIComponent(id)}`, { method: 'DELETE' })
+export const getLabDeviceLimit = (schoolId: string) => labRequest<{ school_id: string; limit: number | null }>(`/device-limit?school_id=${encodeURIComponent(schoolId)}`)
+export const setLabDeviceLimit = (schoolId: string, limit: number | null) =>
+  labRequest<{ school_id: string; limit: number | null }>('/device-limit', { method: 'PUT', body: JSON.stringify({ school_id: schoolId, limit }) })
+export const getLabSchoolDevices = (schoolId: string) => labRequest<LabSchoolDevice[]>(`/devices?school_id=${encodeURIComponent(schoolId)}`)
+export const removeLabSchoolDevice = (id: string) => labRequest<void>(`/devices/${encodeURIComponent(id)}`, { method: 'DELETE' })
+export const resetLabUserDevices = (profileId: string, schoolId: string) =>
+  labRequest<{ deleted: number }>(`/devices/user/${encodeURIComponent(profileId)}?school_id=${encodeURIComponent(schoolId)}`, { method: 'DELETE' })

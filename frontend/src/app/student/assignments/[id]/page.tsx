@@ -176,7 +176,7 @@ export default function AssignmentDetailPage() {
                 <td className="px-6 py-3">
                   {isGraded ? (
                     <span className="text-green-600 font-medium">
-                      Graded — {assignment.submission.marks_obtained}/{assignment.max_score}
+                      Graded — {assignment.submission?.marks_obtained}/{assignment.max_score}
                     </span>
                   ) : isSubmitted ? (
                     <span className="text-blue-600 font-medium flex items-center gap-1">
@@ -254,10 +254,10 @@ export default function AssignmentDetailPage() {
               )}
 
               {/* Show previously submitted files */}
-              {isSubmitted && assignment.submission?.attachments?.length > 0 && (
+              {isSubmitted && (assignment.submission?.attachments?.length ?? 0) > 0 && (
                 <div className="mt-3">
                   <p className="text-xs text-gray-400 mb-1">Previously submitted files:</p>
-                  {assignment.submission.attachments.map((att: any, i: number) => (
+                  {assignment.submission?.attachments?.map((att: any, i: number) => (
                     <div key={i} className="flex items-center gap-2 text-xs text-gray-600">
                       <FileText className="h-3 w-3 text-[#4A90E2]" />
                       <a href={att.url} target="_blank" rel="noopener noreferrer" className="text-[#4A90E2] hover:underline">

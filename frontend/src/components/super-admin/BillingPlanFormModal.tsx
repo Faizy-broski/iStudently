@@ -32,6 +32,7 @@ const billingPlanSchema = z.object({
 });
 
 type BillingPlanFormData = z.infer<typeof billingPlanSchema>;
+type BillingPlanFormInput = z.input<typeof billingPlanSchema>; // z.coerce fields are `unknown` on input
 
 interface BillingPlanFormModalProps {
   open: boolean;
@@ -55,7 +56,7 @@ export default function BillingPlanFormModal({
     reset,
     setValue,
     watch,
-  } = useForm<BillingPlanFormData>({
+  } = useForm<BillingPlanFormInput, unknown, BillingPlanFormData>({
     resolver: zodResolver(billingPlanSchema),
     defaultValues: {
       name: "",

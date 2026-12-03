@@ -165,3 +165,17 @@ export async function requestReaccept(email: string): Promise<ApiResponse<{ mess
     return { success: false, error: message }
   }
 }
+
+export async function confirmReaccept(token: string): Promise<ApiResponse<{ message: string }>> {
+  try {
+    const response = await fetch(`${API_URL}/user-agreements/confirm-reaccept`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ token }),
+    })
+    return response.json()
+  } catch (error: unknown) {
+    const message = error instanceof Error ? error.message : 'Network error occurred'
+    return { success: false, error: message }
+  }
+}

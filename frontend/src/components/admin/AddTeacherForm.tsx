@@ -116,7 +116,8 @@ export function AddTeacherForm({ onSuccess, editingTeacher }: AddTeacherFormProp
     setTimeout(() => setCopiedField(null), 2000);
   };
 
-  const [formData, setFormData] = useState<teachersApi.CreateStaffDTO>({
+  // The form also carries the account role (sent on update) and an active/inactive flag
+  const [formData, setFormData] = useState<teachersApi.CreateStaffDTO & { role: string; status: 'active' | 'inactive' }>({
     employee_number: "",
     title: "",
     department: "",
@@ -324,7 +325,7 @@ export function AddTeacherForm({ onSuccess, editingTeacher }: AddTeacherFormProp
         isCustom: true,
         id: f.field_key,
         category: f.category_id,
-        width: (f.type === 'long-text' || f.type === 'textarea') ? 'full' : 'half' as 'full' | 'half',
+        width: f.type === 'long-text' ? 'full' : 'half' as 'full' | 'half',
         sort_order: f.sort_order ?? 1000
       }));
 

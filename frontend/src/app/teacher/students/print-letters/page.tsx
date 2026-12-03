@@ -170,16 +170,16 @@ export default function TeacherPrintLettersPage() {
   };
 
   const replacePlaceholders = (content: string, student: Student): string => {
-    const profile = student.profile || {};
+    const profile = student.profile;
     const s = student as any;
     return content
-      .replace(/__FIRST_NAME__/g, profile.first_name || '')
-      .replace(/__FATHER_NAME__/g, profile.father_name || '')
-      .replace(/__GRANDFATHER_NAME__/g, profile.grandfather_name || '')
-      .replace(/__LAST_NAME__/g, profile.last_name || '')
+      .replace(/__FIRST_NAME__/g, profile?.first_name || '')
+      .replace(/__FATHER_NAME__/g, profile?.father_name || '')
+      .replace(/__GRANDFATHER_NAME__/g, profile?.grandfather_name || '')
+      .replace(/__LAST_NAME__/g, profile?.last_name || '')
       .replace(/__FULL_NAME__/g, getFullName(student))
-      .replace(/__EMAIL__/g, profile.email || '')
-      .replace(/__PHONE__/g, profile.phone || '')
+      .replace(/__EMAIL__/g, profile?.email || '')
+      .replace(/__PHONE__/g, profile?.phone || '')
       .replace(/__STUDENT_ID__/g, student.student_number || '')
       .replace(/__GRADE_LEVEL__/g, s.grade_level_name || s.grade_level || '')
       .replace(/__SECTION__/g, s.section_name || '')

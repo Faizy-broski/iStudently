@@ -162,45 +162,67 @@ describe('seedDefaultRoles – reconcile mode', () => {
 })
 
 describe('seedDefaultRoles – reset mode', () => {
+  type Row = Record<string, any>
+
+  /** Minimal in-memory supabase fake: select/insert/update/delete + eq/in filters + maybeSingle/single. */
+  function makeFakeDb(seed: Record<string, Row[]>) {
+    const tables: Record<string, Row[]> = {}
+    for (const [k, v] of Object.entries(seed)) tables[k] = v.map((r) => ({ ...r }))
+    let nextId = 1
+    const ops = { deletes: [] as Array<{ table: string; ids: string[] }>, inserts: [] as Array<{ table: string; rows: Row[] }> }
+
+    function from(table: string) {
+      tables[table] = tables[table] ?? []
+      const filters: Array<(r: Row) => boolean> = []
+      let action: 'select' | 'insert' | 'update' | 'delete' = 'select'
+      let payload: any = null
+      let wantOne = false
+
+      const run = () => {
+        const rows = tables[table]
+        const matched = rows.filter((r) => filters.every((f) => f(r)))
+        if (action === 'insert') {
+          const list = (Array.isArray(payload) ? payload : [payload]).map((r: Row) => ({ id: `${table}-${nextId++}`, ...r }))
+          rows.push(...list)
+          ops.inserts.push({ table, rows: list })
+          return wantOne ? { data: list[0], error: null } : { data: list, error: null }
+        }
+        if (action === 'update') {
+          matched.forEach((r) => Object.assign(r, payload))
+          return { data: matched, error: null }
+        }
+        if (action === 'delete') {
+          ops.deletes.push({ table, ids: matched.map((r) => r.id) })
+          tables[table] = rows.filter((r) => !matched.includes(r))
+          return { data: null, error: null }
+        }
+        return wantOne ? { data: matched[0] ?? null, error: null } : { data: matched, error: null }
+      }
+
+      const q: any = {
+        select: () => q,
+        insert: (p: any) => { action = 'insert'; payload = p; return q },
+        update: (p: any) => { action = 'update'; payload = p; return q },
+        delete: () => { action = 'delete'; return q },
+        eq: (col: string, val: any) => { filters.push((r) => r[col] === val); return q },
+        in: (col: string, vals: any[]) => { filters.push((r) => vals.includes(r[col])); return q },
+        maybeSingle: () => { wantOne = true; return Promise.resolve(run()) },
+        single: () => { wantOne = true; return Promise.resolve(run()) },
+        // awaiting the builder directly (no terminal call) runs the query
+        then: (resolve: (v: any) => any, reject?: (e: any) => any) => Promise.resolve(run()).then(resolve, reject),
+      }
+      return q
+    }
+    return { from, tables, ops }
+  }
+
   it('replaces all permissions regardless of existing data', async () => {
-    const deletedCalls: string[] = []
-    const insertedRows: any[] = []
-
-    const makeMocks = (profileId: string, hrefs: string[]) => [
-      // Profile lookup
-      chainMock({
-        select: jest.fn(() => ({
-          eq: jest.fn(() => ({
-            eq: jest.fn(() => ({
-              eq: jest.fn(() => ({
-                maybeSingle: jest.fn(() => Promise.resolve({ data: { id: profileId }, error: null }))
-              }))
-            }))
-          }))
-        }))
-      }),
-      // Profile update (is_system)
-      chainMock({ update: jest.fn(() => ({ eq: jest.fn(() => Promise.resolve({ error: null })) })) }),
-      // Perm select (existing)
-      chainMock({
-        select: jest.fn(() => ({ eq: jest.fn(() => Promise.resolve({ data: [{ id: 'old', module_key: '/old' }], error: null })) }))
-      }),
-      // Perm delete (all)
-      chainMock({
-        delete: jest.fn(() => ({ eq: jest.fn((_, id) => { deletedCalls.push(id); return Promise.resolve({ error: null }) }) }))
-      }),
-      // Perm insert (full)
-      chainMock({
-        insert: jest.fn((rows) => { insertedRows.push(...rows); return Promise.resolve({ error: null }) })
-      }),
-    ]
-
-    const mocks = [
-      ...makeMocks('p1', ['/teacher/dashboard']),
-      ...makeMocks('p2', ['/admin/dashboard']),
-      ...makeMocks('p3', ['/library/dashboard']),
-    ]
-    mockFrom.mockImplementation(() => mocks.shift() ?? chainMock())
+    // Teacher role already exists with a stale permission; staff + librarian do not exist yet.
+    const db = makeFakeDb({
+      user_profiles: [{ id: 'p-teacher', school_id: 'school1', name: 'Default Teacher', base_role: 'teacher' }],
+      user_profile_permissions: [{ id: 'old', profile_id: 'p-teacher', module_key: '/old' }],
+    })
+    mockFrom.mockImplementation((table: string) => db.from(table))
 
     const svc = new UserProfilesService()
     const result = await svc.seedDefaultRoles(
@@ -209,8 +231,21 @@ describe('seedDefaultRoles – reset mode', () => {
       'reset'
     )
 
+    expect(result.errors).toEqual([])
     expect(result.seeded).toBe(3)
-    expect(deletedCalls.length).toBe(3) // one delete per role
-    expect(insertedRows.every((r: any) => r.can_use === true && r.can_edit === true)).toBe(true)
+    expect(result.added).toBe(3)
+
+    // Three system roles exist (one reused, two created)
+    const roles = db.tables.user_profiles
+    expect(roles.map((r) => r.name).sort()).toEqual(['Default Librarian', 'Default Staff', 'Default Teacher'])
+    expect(roles.every((r) => r.is_system === true)).toBe(true)
+
+    // The stale permission was replaced; each role now has exactly its catalog hrefs.
+    const perms = db.tables.user_profile_permissions
+    expect(perms.find((r) => r.module_key === '/old')).toBeUndefined()
+    expect(perms.map((r) => r.module_key).sort()).toEqual(['/admin/dashboard', '/library/dashboard', '/teacher/dashboard'])
+    expect(perms.every((r) => r.can_use === true && r.can_edit === true)).toBe(true)
+    // One delete per role (reset deletes everything for the profile first)
+    expect(db.ops.deletes.filter((d) => d.table === 'user_profile_permissions')).toHaveLength(3)
   })
 })

@@ -53,8 +53,8 @@ export function DateTimePicker({
     if (!time || !dateValue) return
     const [hours, minutes] = time.split(':')
     const newDate = new Date(dateValue)
-    newDate.setHours(parseInt(hours, 10, 10))
-    newDate.setMinutes(parseInt(minutes, 10, 10))
+    newDate.setHours(parseInt(hours, 10))
+    newDate.setMinutes(parseInt(minutes, 10))
     emitChange(newDate)
   }
 
@@ -96,7 +96,7 @@ export function DateTimePicker({
           mode="single"
           selected={dateValue}
           onSelect={handleDateSelect}
-          initialFocus
+          autoFocus
           className="min-w-[280px]"
         />
         <div className="p-3 border-t border-border bg-muted/20">

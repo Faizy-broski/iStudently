@@ -5,7 +5,7 @@ export function useStaff(
     page = 1,
     limit = 10,
     search?: string,
-    role: 'staff' | 'librarian' | 'all' = 'all',
+    role: NonNullable<Parameters<typeof getAllStaff>[3]> = 'all',
     campusId?: string
 ) {
     // Include campusId in cache key to auto-refresh when campus changes

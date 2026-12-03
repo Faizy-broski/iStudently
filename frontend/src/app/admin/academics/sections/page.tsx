@@ -157,13 +157,9 @@ export default function SectionsPage() {
     setSaving(true)
     try {
       // Include campus_id for new sections
-      const submitData = editingSection
-        ? { name: formData.name, capacity: formData.capacity }
-        : { ...formData, campus_id: selectedCampus?.id }
-
       const result = editingSection
-        ? await academicsApi.updateSection(editingSection.id, submitData)
-        : await academicsApi.createSection(submitData)
+        ? await academicsApi.updateSection(editingSection.id, { name: formData.name, capacity: formData.capacity })
+        : await academicsApi.createSection({ ...formData, campus_id: selectedCampus?.id })
 
       if (result.success) {
         toast.success(t(editingSection ? 'update_success' : 'create_success'))
@@ -285,7 +281,7 @@ export default function SectionsPage() {
                             : 'default'
                         }
                       >
-                        {t('seats', { count: section.available_seats })}
+                        {t('seats', { count: section.available_seats ?? 0 })}
                       </Badge>
                     </TableCell>
                     <TableCell>

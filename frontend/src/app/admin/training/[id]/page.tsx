@@ -69,6 +69,7 @@ const editSchema = z
     path: ['end_date'],
   })
 type EditFormData = z.infer<typeof editSchema>
+type EditFormInput = z.input<typeof editSchema> // z.coerce fields are `unknown` on input
 
 const PAYMENT_OPTIONS: { value: TrainingPaymentStatus; label: string }[] = [
   { value: 'unpaid', label: 'Unpaid' },
@@ -132,7 +133,7 @@ export default function TrainingDetailPage() {
   }
 
   // Edit form
-  const { register, handleSubmit, reset, setValue, formState: { errors } } = useForm<EditFormData>({
+  const { register, handleSubmit, reset, setValue, formState: { errors } } = useForm<EditFormInput, unknown, EditFormData>({
     resolver: zodResolver(editSchema),
   })
 

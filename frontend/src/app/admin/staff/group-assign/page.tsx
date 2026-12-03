@@ -23,7 +23,7 @@ import { useStaff } from "@/hooks/useStaff";
 import { UniversalFilter, type FilterState } from "@/components/filters/UniversalFilter";
 import { CustomFieldsRenderer } from "@/components/admin/CustomFieldsRenderer";
 import { getFieldDefinitions, type CustomFieldDefinition } from "@/lib/api/custom-fields";
-import { groupAssignStaff } from "@/lib/api/staff";
+import { groupAssignStaff, type Staff } from "@/lib/api/staff";
 import { useLocale } from "next-intl";
 
 const DONT_CHANGE = "__dont_change__";
@@ -37,15 +37,20 @@ export default function GroupAssignStaffPage() {
   const [filters, setFilters] = useState<FilterState>({});
   const [showInactive, setShowInactive] = useState(false);
   
-  const queryResult = useStaff({
-    limit: 1000,
-    search: filters.search || undefined,
-    is_active: showInactive ? undefined : true,
-  });
-  
-  const staffList = queryResult.staff || queryResult.data || [];
-  const loading = queryResult.loading;
-  const refresh = queryResult.refresh || (() => {});
+  const queryResult = useStaff(
+    1,
+    1000,
+    filters.search || undefined,
+    "all",
+    campusCtx?.selectedCampus?.id,
+  );
+
+  // The staff endpoint has no active filter, so hide inactive staff here.
+  const staffList = showInactive
+    ? queryResult.staff
+    : queryResult.staff.filter((s: Staff) => s.is_active !== false);
+  const loading = queryResult.isLoading;
+  const refresh = queryResult.mutate;
 
   const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set());
 
