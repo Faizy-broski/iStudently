@@ -176,7 +176,7 @@ export async function getPublicCustomPage(slug: string) {
 
 export async function getPublicPagesSettings(campusId?: string | null) {
   const query = campusId ? `?campus_id=${encodeURIComponent(campusId)}` : ''
-  return authFetch<{ config: PublicPagesConfig; available_pages: { id: PublicPageId; label: string }[] }>(
+  return authFetch<{ config: PublicPagesConfig; available_pages: { id: PublicPageId; label: string }[]; slug?: string | null }>(
     `/public/config/settings${query}`
   )
 }

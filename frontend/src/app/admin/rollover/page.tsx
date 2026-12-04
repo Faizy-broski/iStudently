@@ -182,10 +182,10 @@ export default function RolloverPage() {
       // Find current and next year
       const current = sortedYears.find((y) => y.is_current);
       // Prefer explicit is_next flag, fall back to chronological next after current
-      const explicit = sortedYears.find((y) => y.is_next);
+      const explicit = sortedYears.find((y) => y.is_next && y.id !== current?.id);
       const currentIndex = sortedYears.findIndex((y) => y.is_current);
       const chronoNext = currentIndex >= 0 && currentIndex < sortedYears.length - 1 ? sortedYears[currentIndex + 1] : null;
-      const next = explicit || chronoNext;
+      const next = explicit || chronoNext; // never the current year itself (rolling a year into itself overwrites it)
 
       setCurrentYear(current || null);
       setNextYear(next || null);
@@ -223,7 +223,7 @@ export default function RolloverPage() {
   }
 
   async function handleExecuteRollover() {
-    if (!currentYear || !nextYear || !prerequisiteCheck?.is_valid) return;
+    if (!currentYear || !nextYear || currentYear.id === nextYear.id || !prerequisiteCheck?.is_valid) return;
 
     try {
       setExecuting(true);
@@ -608,7 +608,7 @@ export default function RolloverPage() {
           </Button>
           <Button
             onClick={() => setShowConfirmDialog(true)}
-            disabled={!prerequisiteCheck?.is_valid || executing || previewing}
+            disabled={!prerequisiteCheck?.is_valid || executing || previewing || currentYear?.id === nextYear?.id}
           >
             {executing ? (
               <>

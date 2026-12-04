@@ -630,6 +630,9 @@ export const jgPdfPath = {
   secondRound: (sectionId: string, campusId?: string | null) => `/jahbadh-grades/sections/${encodeURIComponent(sectionId)}/second-round.pdf${qs({ campus_id: campusId ?? undefined })}`,
   reportCards: (sectionId: string, scope: JgScope, range: { from?: number; to?: number; studentId?: string } = {}, campusId?: string | null) =>
     `/jahbadh-grades/sections/${encodeURIComponent(sectionId)}/report-cards.pdf${qs({ scope, from: range.from, to: range.to, student_id: range.studentId, campus_id: campusId ?? undefined })}`,
+  /** Every section of a grade level in one PDF (ranks stay per class). */
+  gradeReportCards: (gradeLevelId: string, scope: JgScope, campusId?: string | null) =>
+    `/jahbadh-grades/grade-levels/${encodeURIComponent(gradeLevelId)}/report-cards.pdf${qs({ scope, campus_id: campusId ?? undefined })}`,
   studentProfile: (sectionId: string, studentId: string, campusId?: string | null) =>
     `/jahbadh-grades/sections/${encodeURIComponent(sectionId)}/students/${encodeURIComponent(studentId)}/profile/pdf${qs({ campus_id: campusId ?? undefined })}`,
   subjectAnalysis: (sectionId: string, q: { subject?: string; measure?: string; compare?: string; pass?: number }, campusId?: string | null) =>

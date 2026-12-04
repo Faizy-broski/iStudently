@@ -47,9 +47,14 @@ export function requireBodyRowsInSchoolFamily(table: string, field: string | ((b
     const ids = [...new Set((Array.isArray(raw) ? raw : [raw]).filter((v): v is string => typeof v === 'string' && v.length > 0))]
     if (!ids.length) return next()
     try {
-      const { data, error } = await supabase.from(table).select(`id, ${column}`).in('id', ids)
-      if (error) throw error
-      const rows = ((data ?? []) as unknown as Record<string, string | null>[]).map((r) => ({ id: r.id, school_id: r[column] }))
+      // Chunked: hundreds of uuids in one .in() make the PostgREST URL too long ("fetch failed").
+      const found: Record<string, string | null>[] = []
+      for (let i = 0; i < ids.length; i += 100) {
+        const { data, error } = await supabase.from(table).select(`id, ${column}`).in('id', ids.slice(i, i + 100))
+        if (error) throw error
+        found.push(...((data ?? []) as unknown as Record<string, string | null>[]))
+      }
+      const rows = found.map((r) => ({ id: r.id, school_id: r[column] }))
       const schools = [...new Set(rows.map((r) => r.school_id).filter((s): s is string => !!s))]
       if (rows.length !== ids.length || rows.some((r) => !r.school_id) || !(await campusIdsAllowed(req.profile?.school_id, schools))) {
         return res.status(404).json({ success: false, error: 'Not found' })

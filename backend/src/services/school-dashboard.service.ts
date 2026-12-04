@@ -1,4 +1,5 @@
 import { supabase } from '../config/supabase'
+import { schoolScopeIds } from '../utils/campus-validation'
 
 interface SchoolDashboardStats {
   totalStudents: number
@@ -206,21 +207,24 @@ export class SchoolDashboardService {
         eligibleStudentIds !== null
           ? (eligibleStudentIds.length === 0
               ? Promise.resolve({ data: [] as { custom_fields: any }[], error: null as unknown })
-              : supabase.from('students').select('custom_fields').in('id', eligibleStudentIds))
+              : supabase.from('students').select('custom_fields, profile:profiles(gender)').in('id', eligibleStudentIds))
           : supabase
               .from('students')
-              .select('custom_fields, profile:profiles!inner(is_active)')
+              .select('custom_fields, profile:profiles!inner(is_active, gender)')
               .eq('school_id', effectiveId)
               .eq('profile.is_active', true),
         supabase
           .from('staff')
           .select('custom_fields, profile:profiles!staff_profile_id_fkey(gender)')
           .eq('school_id', effectiveId),
-        // Parents belong to the main school, so we count all registered parents (schoolId, not effectiveId)
-        supabase
-          .from('parents')
-          .select('*', { count: 'exact', head: true })
-          .eq('school_id', schoolId),
+        // Parents are shared by the whole school family: they are stored under whichever campus created
+        // them (not only the main school), so count every parent of the main school and its campuses.
+        schoolScopeIds(schoolId).then((scope) =>
+          supabase
+            .from('parents')
+            .select('*', { count: 'exact', head: true })
+            .in('school_id', scope),
+        ),
       ])
 
       if (studentsRes.error) console.error('Students query error:', studentsRes.error)
@@ -259,9 +263,15 @@ export class SchoolDashboardService {
 
       // Student gender breakdown — same eligible-student set as totalStudents
       // above (see the grandfathering note there).
-      const studentCustomFields = (studentGenderRes as any).data as { custom_fields: any }[] | null
-      const maleStudents = studentCustomFields?.filter((s: any) => s.custom_fields?.personal?.gender === 'male').length || 0
-      const femaleStudents = studentCustomFields?.filter((s: any) => s.custom_fields?.personal?.gender === 'female').length || 0
+      // Gender lives on the profile for students created through the API and in custom_fields for the
+      // add-student form of older rows: read both (profile first, like the staff breakdown below).
+      const studentCustomFields = (studentGenderRes as any).data as { custom_fields: any; profile?: { gender?: string | null } | { gender?: string | null }[] | null }[] | null
+      const genderOf = (s: any): string | undefined => {
+        const pr = Array.isArray(s.profile) ? s.profile[0] : s.profile
+        return pr?.gender || s.custom_fields?.personal?.gender || undefined
+      }
+      const maleStudents = studentCustomFields?.filter((s: any) => genderOf(s) === 'male').length || 0
+      const femaleStudents = studentCustomFields?.filter((s: any) => genderOf(s) === 'female').length || 0
 
       // Staff gender breakdown
       const staffProfiles = (staffGenderRes as any).data as { custom_fields: any; profile: { gender: string } | null }[] | null

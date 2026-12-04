@@ -1,3 +1,4 @@
+import { randomBytes } from 'crypto'
 import { Request, Response } from 'express'
 
 import { createClient } from '@supabase/supabase-js'
@@ -116,7 +117,7 @@ export const createStaff = async (req: Request, res: Response) => {
 
         const { data: authUser, error: authError } = await supabaseAdmin.auth.admin.createUser({
             email: emailForAuth,
-            password: data.password || 'TempPass123!', // Should be provided or generated
+            password: data.password || randomBytes(9).toString('base64url') + 'aA1!', // never a fixed default
             email_confirm: true,
             user_metadata: {
                 first_name: data.first_name,
@@ -137,12 +138,20 @@ export const createStaff = async (req: Request, res: Response) => {
         }
 
         // 3. Create Staff Record via Service
-        const newStaff = await StaffService.createStaffRecord(
-            effectiveSchoolId,
-            authUser.user.id,
-            { ...data, email: emailForAuth },
-            creatorId
-        )
+        let newStaff
+        try {
+            newStaff = await StaffService.createStaffRecord(
+                effectiveSchoolId,
+                authUser.user.id,
+                { ...data, email: emailForAuth },
+                creatorId
+            )
+        } catch (createErr: any) {
+            // Roll back: otherwise the auth user stays behind and a retry says "email already registered".
+            const { error: rollbackErr } = await supabaseAdmin.auth.admin.deleteUser(authUser.user.id)
+            if (rollbackErr) console.error('❌ Could not roll back auth user after failed staff creation:', rollbackErr)
+            throw createErr
+        }
 
         return res.status(201).json({ success: true, data: newStaff })
 

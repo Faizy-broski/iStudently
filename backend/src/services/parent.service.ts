@@ -9,7 +9,7 @@ import {
   StudentWithRelationship
 } from '../types'
 import { generatePlaceholderEmail, redactPlaceholderEmail, withRedactedEmail } from '../utils/email.util'
-import { applyCredentialUpdate, generateCredentials } from './username.service'
+import { applyCredentialUpdate, generateCredentials, writeProfileWithUsername } from './username.service'
 
 // Loosely typed (matches this file's existing `any` casts around nested
 // `profile` joins) since Supabase's generated types sometimes infer a
@@ -359,22 +359,23 @@ export class ParentService {
       const baseUsername = `${parentData.first_name.toLowerCase().replace(/\s+/g, '')}.${parentData.last_name.toLowerCase().replace(/\s+/g, '')}`
 
       // Now create/update the profile with the auth user's ID
-      const { data: newProfile, error: profileError } = await supabase
+      const createdProfileId = profileId
+      const { data: newProfile, error: profileError } = await writeProfileWithUsername(parentData.username || baseUsername, (uname) => supabase
         .from('profiles')
         .upsert({
-          id: profileId,
+          id: createdProfileId,
           school_id: parentData.school_id,
           role: 'parent',
           first_name: parentData.first_name,
           last_name: parentData.last_name,
           email: parentData.email || tempEmail,
           phone: parentData.phone,
-          username: parentData.username || baseUsername,
+          username: uname,
           profile_photo_url: parentData.profile_photo_url || null,
           is_active: true
         })
         .select('id')
-        .single()
+        .single())
 
       if (profileError) {
         // If profile creation fails, try to clean up the auth user

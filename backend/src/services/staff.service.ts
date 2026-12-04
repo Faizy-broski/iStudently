@@ -8,7 +8,7 @@ import {
     UserRole
 } from '../types'
 import { generatePlaceholderEmail, withRedactedEmail } from '../utils/email.util'
-import { applyCredentialUpdate, generateCredentials } from './username.service'
+import { applyCredentialUpdate, generateCredentials, writeProfileWithUsername } from './username.service'
 
 // Redacts profile.email on nested { profile: { email } } shapes (staff records
 // joined with their profile) before returning to the API layer.
@@ -347,7 +347,7 @@ export const createStaffRecord = async (
     const baseUsername = data.username ||
         `${(data.first_name || '').toLowerCase().replace(/\s+/g, '')}.${(data.last_name || '').toLowerCase().replace(/\s+/g, '')}`
 
-    const { error: profileError } = await supabase
+    const { error: profileError } = await writeProfileWithUsername(baseUsername || null, (uname) => supabase
         .from('profiles')
         .update({
             school_id: schoolId,
@@ -356,11 +356,11 @@ export const createStaffRecord = async (
             last_name: data.last_name,
             phone: data.phone || null,
             profile_photo_url: data.profile_photo_url || null,
-            username: baseUsername || null,
+            username: uname,
             gender: data.gender || null,
             date_of_birth: data.date_of_birth || null,
         })
-        .eq('id', profileId)
+        .eq('id', profileId))
 
     if (profileError) {
         console.error('❌ Failed to update profile:', profileError)

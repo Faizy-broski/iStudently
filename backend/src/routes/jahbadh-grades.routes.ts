@@ -70,6 +70,8 @@ router.get('/sections/:sectionId/report-card-settings', adminOrTeacher, c.report
 router.put('/sections/:sectionId/report-card-settings', adminOrTeacher, c.saveReportCardSettings)
 router.get('/sections/:sectionId/report-cards', adminOrTeacher, c.reportCards)
 router.get('/sections/:sectionId/report-cards.pdf', adminOrTeacher, c.reportCardsPdf)
+// A whole grade level (every section the caller may open)
+router.get('/grade-levels/:gradeLevelId/report-cards.pdf', adminOrTeacher, c.gradeReportCardsPdf)
 router.get('/sections/:sectionId/publications', adminOrTeacher, c.publications)
 router.post('/sections/:sectionId/publications', admin, c.publish)
 router.delete('/sections/:sectionId/publications/:publicationId', admin, c.unpublish)
@@ -138,6 +140,7 @@ router.get('/sections/:sectionId/monthly-curve.pdf', adminOrTeacher, o.monthlyCu
 router.get('/sections/:sectionId/marking-sheets', adminOrTeacher, o.markingSheets)
 router.get('/sections/:sectionId/marking-sheets.pdf', adminOrTeacher, o.markingSheetsPdf)
 router.get('/sections/:sectionId/report-cards.zip', adminOrTeacher, o.reportCardsBundle)
+router.get('/grade-levels/:gradeLevelId/report-cards.zip', adminOrTeacher, o.gradeReportCardsBundle)
 
 // Students and parents: released report cards of their own students
 const family = requireRole('student', 'parent')

@@ -3,6 +3,7 @@
 import { useEffect, useState, useMemo, useCallback } from "react";
 import { useTranslations } from "next-intl";
 import { useAuth } from "@/context/AuthContext";
+import { useCampus } from "@/context/CampusContext";
 import { Card, CardContent } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -88,6 +89,8 @@ export default function AddRecordsPage() {
   const t = useTranslations("school.entry_exit.dashboard");
   const { profile } = useAuth();
   const schoolId = profile?.school_id || "";
+  // Students are stored on the campus: without the selected campus the list stays empty.
+  const campusId = useCampus()?.selectedCampus?.id || undefined;
 
   // ── Form state ────────────────────────────────────────────────────────────
   const [checkpoints, setCheckpoints] = useState<Checkpoint[]>([]);
@@ -126,7 +129,7 @@ export default function AddRecordsPage() {
     if (!schoolId) return;
     setLoadingStudents(true);
     try {
-      const data = await searchStudents(schoolId, searchQuery || undefined) as StudentRecord[];
+      const data = await searchStudents(schoolId, searchQuery || undefined, campusId) as StudentRecord[];
       setStudents(data);
       setSelected(new Set());
     } catch {
@@ -134,7 +137,7 @@ export default function AddRecordsPage() {
     } finally {
       setLoadingStudents(false);
     }
-  }, [schoolId, searchQuery, t]);
+  }, [schoolId, searchQuery, campusId, t]);
 
   useEffect(() => {
     const t = setTimeout(() => void loadStudents(), 300);

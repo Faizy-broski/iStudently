@@ -211,6 +211,18 @@ export const jahbadhGradesController = {
     if (!cards.length) throw new jg.JgError(404, 'No report cards in this range')
     sendPdf(res, await renderReportCardsPdf(cards, options), `report-cards-${ctx.gradeLevelName}-${ctx.section.name}-${scope}.pdf`)
   }),
+  // Every section of a grade level in one PDF (ranks stay per class).
+  gradeReportCardsPdf: handle(async (req, res) => {
+    const ctxs = await rc.gradeSectionContexts(req.params.gradeLevelId, campusOf(req), req.profile?.school_id, actorOf(req), (req.query.academic_year_id as string) || null)
+    const scope = rc.parseScope(ctxs[0], req.query.scope)
+    const parts = await rc.buildGradeReportCards(ctxs, scope)
+    if (!parts.length) throw new jg.JgError(404, 'No report cards in this grade')
+    // One PDF takes one set of print options; sections that chose different ones go in the ZIP instead.
+    if (new Set(parts.map((p) => JSON.stringify(p.options))).size > 1) {
+      throw new jg.JgError(409, 'These sections use different report-card options: download the ZIP instead', 'options_differ')
+    }
+    sendPdf(res, await renderReportCardsPdf(parts.flatMap((p) => p.cards), parts[0].options), `report-cards-${ctxs[0].gradeLevelName}-${scope}.pdf`)
+  }),
   publications: handle(async (req) => rc.listPublications(await ctxOf(req))),
   publish: handle(async (req) => {
     const ctx = await ctxOf(req)

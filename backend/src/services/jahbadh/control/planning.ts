@@ -62,7 +62,7 @@ export async function saveDays(ctx: JcContext, list: Partial<JcDay>[]) {
 export async function listInvigilators(ctx: JcContext) {
   const { data, error } = await supabase
     .from('jc_invigilators')
-    .select('staff_id, specialization, available, unavailable_days, staff:staff(id, profile:profiles(first_name, last_name))')
+    .select('staff_id, specialization, available, unavailable_days, staff:staff(id, profile:profiles!staff_profile_id_fkey(first_name, last_name))')
     .eq('session_id', ctx.session.id)
   if (error) throw error
   return (data ?? []).map((r: any) => {
@@ -88,7 +88,7 @@ export async function saveInvigilators(ctx: JcContext, list: { staff_id: string;
 
 /** Teachers of the school with their main subject (for adding invigilators). */
 export async function staffChoices(ctx: JcContext) {
-  let q = supabase.from('staff').select('id, profile_id, school_id, profile:profiles(first_name, last_name, role, is_active)')
+  let q = supabase.from('staff').select('id, profile_id, school_id, profile:profiles!staff_profile_id_fkey(first_name, last_name, role, is_active)')
   const { data: campuses } = await supabase.from('schools').select('id').or(`id.eq.${ctx.rootId},parent_school_id.eq.${ctx.rootId}`)
   q = q.in('school_id', (campuses ?? []).map((c: any) => c.id))
   const { data, error } = await q

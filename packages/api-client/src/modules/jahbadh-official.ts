@@ -179,6 +179,8 @@ export const jgOfficialPdfPath = {
   markingSheets: (sectionId: string, stage: number, subject: string = 'all', campusId?: string | null) =>
     `${sec(sectionId)}/marking-sheets.pdf${qs({ stage, subject, campus_id: cid(campusId) })}`,
   /** ZIP: «PDF/NN - name.pdf» per student plus the merged PDF (B6-47). */
+  gradeReportCardsZip: (gradeLevelId: string, scope: JgScope, campusId?: string | null) =>
+    `/jahbadh-grades/grade-levels/${encodeURIComponent(gradeLevelId)}/report-cards.zip${qs({ scope, campus_id: cid(campusId) })}`,
   reportCardsZip: (sectionId: string, scope: JgScope, range: Range = {}, campusId?: string | null) =>
     `${sec(sectionId)}/report-cards.zip${qs({ scope, from: range.from, to: range.to, student_id: range.studentId, campus_id: cid(campusId) })}`,
 }

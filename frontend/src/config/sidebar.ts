@@ -400,9 +400,9 @@ const adminMenuItems: SidebarMenuItem[] = [
       { title: "honor_roll", href: "/admin/grades/honor-roll", icon: Award },
       { title: "gpa_class_ranks", href: "/admin/grades/class-ranks", icon: TrendingUp },
       { title: "email_students", href: "#", icon: Mail, isLabel: true },
-      { title: "send_report_cards", href: "/admin/grades/email-students", icon: Mail },
+      { title: "send_report_cards_students", href: "/admin/grades/email-students", icon: Mail },
       { title: "email_parents", href: "#", icon: Mail, isLabel: true },
-      { title: "send_report_cards", href: "/admin/grades/email-parents", icon: Mail },
+      { title: "send_report_cards_parents", href: "/admin/grades/email-parents", icon: Mail },
     ],
   },
   {
@@ -458,9 +458,9 @@ const adminMenuItems: SidebarMenuItem[] = [
       { title: "daily_transactions", href: "/admin/billing-elements/daily-transactions", icon: Receipt },
       { title: "settings", href: "/admin/fees/settings", icon: Settings },
       { title: "email_students", href: "#", icon: Mail, isLabel: true },
-      { title: "send_balances", href: "/admin/fees/email-students", icon: Mail },
+      { title: "send_balances_students", href: "/admin/fees/email-students", icon: Mail },
       { title: "email_parents", href: "#", icon: Mail, isLabel: true },
-      { title: "send_balances", href: "/admin/fees/email-parents", icon: Mail },
+      { title: "send_balances_parents", href: "/admin/fees/email-parents", icon: Mail },
     ],
   },
   {

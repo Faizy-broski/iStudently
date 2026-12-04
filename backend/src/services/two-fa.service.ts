@@ -481,12 +481,12 @@ class TwoFAService {
   ): Promise<TwoFAUserRow[]> {
     let query = supabase
       .from('profiles')
-      .select('id, first_name, last_name, email, role, totp_enabled, totp_enabled_at, campus_id')
-      .eq('school_id', schoolId)
+      .select('id, first_name, last_name, email, role, totp_enabled, totp_enabled_at, school_id')
+      // profiles has no campus_id column: a campus is a school row, so the selected campus is just
+      // the school to list (the request's campus_id is checked against the caller's family upstream).
+      .eq('school_id', campusId || schoolId)
       .not('role', 'in', '(super_admin)')
       .order('last_name', { ascending: true })
-
-    if (campusId) query = query.eq('campus_id', campusId)
 
     const { data, error } = await query
     if (error) throw error
@@ -498,7 +498,7 @@ class TwoFAService {
       role: p.role,
       totp_enabled: p.totp_enabled ?? false,
       totp_enabled_at: p.totp_enabled_at ?? null,
-      campus_id: p.campus_id ?? null,
+      campus_id: p.school_id ?? null,
     }))
   }
 

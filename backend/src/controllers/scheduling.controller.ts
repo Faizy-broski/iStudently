@@ -261,3 +261,18 @@ export const setCoursePeriodSchoolPeriods = async (req: Request, res: Response) 
     res.status(500).json({ success: false, error: error.message })
   }
 }
+
+export const getActivePeriodsForStudents = async (req: Request, res: Response) => {
+  try {
+    const { student_ids, academic_year_id } = req.body || {}
+    if (!Array.isArray(student_ids) || !academic_year_id) {
+      return res.status(400).json({ success: false, error: 'student_ids and academic_year_id required' })
+    }
+    if (student_ids.length > 2000) return res.status(400).json({ success: false, error: 'Too many students' })
+    const result = await schedulingService.getActivePeriodsForStudents(student_ids, String(academic_year_id))
+    if (!result.success) return res.status(400).json(result)
+    res.json(result)
+  } catch (error: any) {
+    res.status(500).json({ success: false, error: error.message })
+  }
+}

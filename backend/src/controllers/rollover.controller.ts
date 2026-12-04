@@ -50,6 +50,17 @@ function resolveSchoolId(req: Request): string | undefined {
   return profile?.school_id ?? undefined;
 }
 
+/** Rolling a year into itself would overwrite its own data: refuse it everywhere. */
+function sameYearGuard(res: Response, currentYearId: string, nextYearId: string): boolean {
+  if (currentYearId !== nextYearId) return false;
+  res.status(400).json({
+    success: false,
+    error: 'The next academic year must be different from the current one. Create the next academic year first.',
+    code: 'ROLLOVER_SAME_YEAR',
+  });
+  return true;
+}
+
 /**
  * Preview rollover operation (dry-run)
  * POST /api/rollover/preview
@@ -65,6 +76,7 @@ export async function previewRollover(req: Request, res: Response): Promise<void
       });
       return;
     }
+    if (sameYearGuard(res, current_year_id, next_year_id)) return;
 
     // Call the preview_rollover PostgreSQL function
     const { data, error } = await supabase.rpc('preview_rollover', {
@@ -102,6 +114,7 @@ export async function checkPrerequisites(req: Request, res: Response): Promise<v
       });
       return;
     }
+    if (sameYearGuard(res, current_year_id, next_year_id)) return;
 
     // Call the check_rollover_prerequisites function
     const { data, error } = await supabase.rpc('check_rollover_prerequisites', {
@@ -213,6 +226,7 @@ export async function executeRollover(req: Request, res: Response): Promise<void
       });
       return;
     }
+    if (sameYearGuard(res, current_year_id, next_year_id)) return;
 
     // First check prerequisites
     const { data: checkData, error: checkError } = await supabase.rpc(

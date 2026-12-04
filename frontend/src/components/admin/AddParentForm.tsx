@@ -25,6 +25,7 @@ import { getFieldDefinitions, CustomFieldDefinition } from "@/lib/api/custom-fie
 import { getFieldOrders, getEffectiveFieldOrder, DefaultFieldOrder } from '@/lib/utils/field-ordering';
 import { useTranslations } from 'next-intl';
 import { PermissionsSelect, applyPermissionProfile } from '@/components/shared/PermissionsSelect';
+import { randomDigits, generatePassword } from "@/lib/credentials";
 
 // Zod validation schema
 const parentSchema = z.object({
@@ -55,10 +56,10 @@ const STANDARD_FIELDS = [
   // PRIMARY INFO (Category: personal / professional)
   { id: 'primaryFirstName', label: 'First Name', type: 'text', category: 'personal', sort_order: 1, required: true, width: 'half' },
   { id: 'primaryLastName', label: 'Last Name', type: 'text', category: 'personal', sort_order: 2, required: true, width: 'half' },
-  { id: 'primaryCNIC', label: 'CNIC / ID Number', type: 'text', category: 'personal', sort_order: 3, required: true, width: 'half', placeholder: 'XXXXX-XXXXXXX-X' },
-  { id: 'primaryPhone', label: 'Phone Number', type: 'tel', category: 'personal', sort_order: 4, required: true, width: 'half', placeholder: '+92 XXX XXXXXXX' },
+  { id: 'primaryCNIC', label: 'National ID Number', type: 'text', category: 'personal', sort_order: 3, required: false, width: 'half', placeholder: '' },
+  { id: 'primaryPhone', label: 'Phone Number', type: 'tel', category: 'personal', sort_order: 4, required: true, width: 'half', placeholder: '+218 9X XXXXXXX' },
   { id: 'primaryEmail', label: 'Email Address', type: 'email', category: 'personal', sort_order: 5, required: false, width: 'half', placeholder: 'email@example.com' },
-  { id: 'primaryOccupation', label: 'Occupation', type: 'text', category: 'professional', sort_order: 1, required: true, width: 'half', placeholder: 'e.g., Teacher' },
+  { id: 'primaryOccupation', label: 'Occupation', type: 'text', category: 'professional', sort_order: 1, required: false, width: 'half', placeholder: 'e.g., Teacher' },
   { id: 'primaryWorkplace', label: 'Workplace', type: 'text', category: 'professional', sort_order: 2, required: false, width: 'half' },
   { id: 'primaryIncome', label: 'Monthly Income', type: 'number', category: 'professional', sort_order: 3, required: false, width: 'half' },
 
@@ -67,7 +68,7 @@ const STANDARD_FIELDS = [
   { id: 'city', label: 'City', type: 'text', category: 'contact', sort_order: 2, required: false, width: 'half' },
   { id: 'state', label: 'State/Province', type: 'text', category: 'contact', sort_order: 3, required: false, width: 'half' },
   { id: 'zipCode', label: 'ZIP/Postal Code', type: 'text', category: 'contact', sort_order: 4, required: false, width: 'half' },
-  { id: 'country', label: 'Country', type: 'text', category: 'contact', sort_order: 5, required: false, width: 'half', defaultValue: 'Pakistan' },
+  { id: 'country', label: 'Country', type: 'text', category: 'contact', sort_order: 5, required: false, width: 'half', defaultValue: 'Libya' },
   // Emergency
   { id: 'emergencyContactName', label: 'Emergency Contact Name', type: 'text', category: 'emergency', sort_order: 1, required: false, width: 'third' },
   { id: 'emergencyContactRelation', label: 'Relationship', type: 'text', category: 'emergency', sort_order: 2, required: false, width: 'third' },
@@ -97,7 +98,7 @@ export function AddParentForm({ onSuccess }: AddParentFormProps) {
   const activeSchoolId = campusContext?.selectedCampus?.id || impersonatedSchoolId || user?.school_id || '';
   const [profilePhotoUrl, setProfilePhotoUrl] = useState<string>('');
   const [permissionProfileId, setPermissionProfileId] = useState('');
-  const [uniqueUserNum] = useState(() => Math.floor(1000 + Math.random() * 9000));
+  const [uniqueUserNum] = useState(() => randomDigits(6));
   const [activeTab, setActiveTab] = useState<string>("relationship");
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [formErrors, setFormErrors] = useState<Record<string, string>>({});
@@ -132,14 +133,14 @@ export function AddParentForm({ onSuccess }: AddParentFormProps) {
     city: "",
     state: "",
     zipCode: "",
-    country: "Pakistan",
+    country: "Libya",
 
     emergencyContactName: "",
     emergencyContactRelation: "",
     emergencyContactPhone: "",
 
     username: "",
-    password: Math.floor(10000000 + Math.random() * 90000000).toString(),
+    password: generatePassword(),
     status: "active",
     notes: "",
 

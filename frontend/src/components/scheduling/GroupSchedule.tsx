@@ -64,6 +64,8 @@ export function GroupSchedule() {
   const { data, isLoading } = useSWR(cacheKey, async () => {
     const response = await studentsApi.getStudents({
       limit: 1000,
+      // Only active students can be enrolled; inactive ones inflated the count (599 vs 546).
+      is_active: true,
       campus_id: campusContext?.selectedCampus?.id,
     })
     if (!response.success) throw new Error(response.error || "Failed to fetch students")
@@ -124,6 +126,9 @@ export function GroupSchedule() {
     }
 
     setEnrolling(true)
+    // Enrolling hundreds of students takes a while: keep a visible "working" toast and
+    // replace it with the outcome so the user always gets a confirmation.
+    const toastId = toast.loading(tCommon("loading"))
     try {
       const result = await massEnroll({
         student_ids: Array.from(selectedStudentIds),
@@ -134,13 +139,19 @@ export function GroupSchedule() {
         start_date: startDate,
         campus_id: campusContext?.selectedCampus?.id,
       })
-      toast.success(t("msg_enrolled_success", { count: result.enrolled }))
-      if (result.errors.length > 0) {
-        toast.warning(t("msg_errors", { count: result.errors.length, errors: result.errors.slice(0, 3).join(", ") }))
+      const errorText = result.errors.length > 0
+        ? t("msg_errors", { count: result.errors.length, errors: result.errors.slice(0, 3).join(", ") })
+        : undefined
+      if (result.enrolled > 0) {
+        toast.success(t("msg_enrolled_success", { count: result.enrolled }), { id: toastId })
+        if (errorText) toast.warning(errorText, { duration: 10000 })
+      } else {
+        // Nothing enrolled (e.g. everyone was already enrolled): say why instead of a success.
+        toast.warning(errorText ?? t("msg_enrolled_success", { count: 0 }), { id: toastId, duration: 10000 })
       }
       setSelectedStudentIds(new Set())
     } catch (err: unknown) {
-      toast.error(err instanceof Error ? err.message : tCommon("error"))
+      toast.error(err instanceof Error ? err.message : tCommon("error"), { id: toastId })
     } finally {
       setEnrolling(false)
     }

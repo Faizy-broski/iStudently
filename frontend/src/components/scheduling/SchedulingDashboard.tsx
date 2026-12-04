@@ -4,6 +4,7 @@ import { useMemo } from "react"
 import useSWR from "swr"
 import { useAuth } from "@/context/AuthContext"
 import { useAcademic } from "@/context/AcademicContext"
+import { useCampus } from "@/context/CampusContext"
 import { getSchedulingDashboardStats } from "@/lib/api/scheduling"
 import { getMarkingPeriods, type MarkingPeriodOption } from "@/lib/api/grades"
 import {
@@ -21,6 +22,7 @@ export function SchedulingDashboard() {
   const { user } = useAuth()
   const { selectedAcademicYear } = useAcademic()
   const academicYearId = selectedAcademicYear
+  const campusId = useCampus()?.selectedCampus?.id
   const t = useTranslations("school.scheduling.dashboard")
 
   // Fetch dashboard stats
@@ -30,11 +32,12 @@ export function SchedulingDashboard() {
     { revalidateOnFocus: false }
   )
 
-  // Fetch marking periods for context
+  // Fetch marking periods for context. The argument is the campus id (sent as campus_id): passing the
+  // academic year id here made the campus guard answer 403 CAMPUS_FORBIDDEN.
   const { data: mps } = useSWR(
-    user && academicYearId ? ["scheduling-dashboard-mps", academicYearId] : null,
+    user && academicYearId ? ["scheduling-dashboard-mps", academicYearId, campusId] : null,
     async () => {
-      const res = await getMarkingPeriods(academicYearId!)
+      const res = await getMarkingPeriods(campusId)
       if (!res.success) throw new Error(res.error || "Failed")
       return (res.data || []) as MarkingPeriodOption[]
     },

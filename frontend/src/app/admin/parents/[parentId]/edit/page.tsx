@@ -295,7 +295,7 @@ export default function EditParentPage() {
                   <Input
                     id="country"
                     name="country"
-                    defaultValue={parent.country || 'Pakistan'}
+                    defaultValue={parent.country || 'Libya'}
                     placeholder={t("placeholders.country")}
                   />
                 </div>

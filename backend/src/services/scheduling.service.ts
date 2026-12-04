@@ -36,18 +36,22 @@ interface StudentNameRecord {
 const getStudentNamesByIds = async (studentIds: string[]): Promise<Map<string, string>> => {
   if (studentIds.length === 0) return new Map()
 
-  const { data, error } = await supabase
-    .from('students')
-    .select('id, profiles!students_profile_id_fkey(first_name, father_name, last_name)')
-    .in('id', studentIds)
-
-  if (error) {
-    console.error('Failed to fetch student names for mass enroll/drop:', error)
-    return new Map()
+  // Chunked so a large selection does not overflow the PostgREST URL.
+  const data: any[] = []
+  for (let i = 0; i < studentIds.length; i += 100) {
+    const { data: chunk, error } = await supabase
+      .from('students')
+      .select('id, profiles!students_profile_id_fkey(first_name, father_name, last_name)')
+      .in('id', studentIds.slice(i, i + 100))
+    if (error) {
+      console.error('Failed to fetch student names for mass enroll/drop:', error)
+      return new Map()
+    }
+    data.push(...(chunk || []))
   }
 
   const map = new Map<string, string>()
-  for (const student of data || []) {
+  for (const student of data) {
     const rawProfile = student.profiles
     const profile: StudentProfileRecord | undefined = Array.isArray(rawProfile)
       ? rawProfile[0]
@@ -299,6 +303,37 @@ export const getStudentSchedule = async (
 
     if (error) throw error
     return { success: true, data: (data || []) as StudentSchedule[] }
+  } catch (error: any) {
+    return { success: false, error: error.message }
+  }
+}
+
+/**
+ * Active course periods of many students at once (Incomplete Schedules used to call
+ * getStudentSchedule once per student: ~550 requests, the page never finished loading).
+ * Ids are queried in chunks so the PostgREST URL stays short.
+ */
+export const getActivePeriodsForStudents = async (
+  studentIds: string[],
+  academicYearId: string
+): Promise<ApiResponse<Array<{ student_id: string; period_id: string | null; short_name: string | null; days: string | null }>>> => {
+  try {
+    const rows: Array<{ student_id: string; period_id: string | null; short_name: string | null; days: string | null }> = []
+    const ids = Array.from(new Set(studentIds))
+    for (let i = 0; i < ids.length; i += 100) {
+      const { data, error } = await supabase
+        .from('student_schedules')
+        .select('student_id, course_period:course_periods(period_id, short_name, days)')
+        .in('student_id', ids.slice(i, i + 100))
+        .eq('academic_year_id', academicYearId)
+        .is('end_date', null)
+      if (error) throw error
+      for (const r of (data || []) as any[]) {
+        const cp = Array.isArray(r.course_period) ? r.course_period[0] : r.course_period
+        rows.push({ student_id: r.student_id, period_id: cp?.period_id ?? null, short_name: cp?.short_name ?? null, days: cp?.days ?? null })
+      }
+    }
+    return { success: true, data: rows }
   } catch (error: any) {
     return { success: false, error: error.message }
   }

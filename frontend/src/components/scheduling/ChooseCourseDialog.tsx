@@ -51,9 +51,11 @@ interface ChooseCourseDialogProps {
   selectedCoursePeriod?: SelectedCoursePeriod | null
 }
 
-import { useTranslations } from "next-intl"
+import { useTranslations, useLocale } from "next-intl"
+import { formatPeriodDays } from "@/lib/period-days"
 
 export function ChooseCourseDialog({ onSelect, selectedCoursePeriod }: ChooseCourseDialogProps) {
+  const locale = useLocale()
   const t = useTranslations("school.scheduling.add_course_dialog")
   const tCommon = useTranslations("common")
 
@@ -64,9 +66,10 @@ export function ChooseCourseDialog({ onSelect, selectedCoursePeriod }: ChooseCou
 
   // Fetch subjects
   const { data: subjectsData, isLoading: subjectsLoading } = useSWR(
-    ["subjects-for-group-scheduling"],
+    // Same campus as the Courses page; without it the subjects came from another school tree.
+    ["subjects-for-group-scheduling", campusContext?.selectedCampus?.id],
     async () => {
-      const response = await getSubjects()
+      const response = await getSubjects(undefined, campusContext?.selectedCampus?.id)
       if (!response.success) throw new Error(response.error || "Failed to fetch subjects")
       return response.data || []
     },
@@ -123,7 +126,7 @@ export function ChooseCourseDialog({ onSelect, selectedCoursePeriod }: ChooseCou
     const tFirst = teacher?.profile?.first_name || teacher?.first_name || ""
     const tLast = teacher?.profile?.last_name || teacher?.last_name || ""
     const teacherName = [tFirst, tLast].filter(Boolean).join(" ").trim()
-    const periodLabel = [cp.period?.period_name || cp.days, cp.short_name, teacherName].filter(Boolean).join(" - ")
+    const periodLabel = [cp.period?.period_name || formatPeriodDays(cp.days, locale), cp.short_name, teacherName].filter(Boolean).join(" - ")
     const availableSeats =
       cp.total_seats !== null && cp.total_seats !== undefined
         ? cp.total_seats - (cp.filled_seats || 0)
@@ -280,7 +283,7 @@ export function ChooseCourseDialog({ onSelect, selectedCoursePeriod }: ChooseCou
                     const tFirst = teacher?.profile?.first_name || teacher?.first_name || ""
                     const tLast = teacher?.profile?.last_name || teacher?.last_name || ""
                     const teacherName = [tFirst, tLast].filter(Boolean).join(" ").trim()
-                    const periodLabel = [cp.period?.period_name || cp.days, cp.short_name, teacherName].filter(Boolean).join(" - ")
+                    const periodLabel = [cp.period?.period_name || formatPeriodDays(cp.days, locale), cp.short_name, teacherName].filter(Boolean).join(" - ")
                     const availableSeats =
                       cp.total_seats !== null && cp.total_seats !== undefined
                         ? cp.total_seats - (cp.filled_seats || 0)

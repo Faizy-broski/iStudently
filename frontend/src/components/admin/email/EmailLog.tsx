@@ -206,9 +206,9 @@ export function EmailLog() {
       })
 
       if (res.success && res.data) {
-        setEntries(res.data.data)
-        setTotal(res.data.total)
-        setTotalPages(res.data.totalPages)
+        setEntries(res.data.data ?? [])
+        setTotal(res.data.total ?? 0)
+        setTotalPages(res.data.totalPages ?? 1)
       } else {
         toast.error(res.error || t("log_load_failed"))
       }

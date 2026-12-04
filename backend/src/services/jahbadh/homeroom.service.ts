@@ -51,7 +51,7 @@ const staffName = (p: any) => [p?.first_name, p?.father_name, p?.last_name].filt
 export async function getHomeroom(sectionId: string, academicYearId: string): Promise<JgHomeroom> {
   const { data, error } = await supabase
     .from('jg_homeroom_teachers')
-    .select(`staff_id, staff:staff(profile:profiles(${SAFE_PROFILE_COLUMNS}))`)
+    .select(`staff_id, staff:staff(profile:profiles!staff_profile_id_fkey(${SAFE_PROFILE_COLUMNS}))`)
     .eq('section_id', sectionId)
     .eq('academic_year_id', academicYearId)
     .maybeSingle()

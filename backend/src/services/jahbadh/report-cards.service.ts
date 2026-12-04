@@ -19,7 +19,9 @@ import {
   computeSection,
   engineComponents,
   JgError,
+  listSections,
   ruleInput,
+  sectionContext,
   sectionStudents,
   type JgActor,
   type JgLoadedSubject,
@@ -81,7 +83,28 @@ export async function loadActivities(ctx: JgSectionContext): Promise<(JgActivity
     .eq('section_id', ctx.section.id)
     .eq('academic_year_id', ctx.yearId)
   if (error) throw error
-  return data ?? []
+  const rows = (data ?? []) as (JgActivityRow & { stage: number })[]
+
+  // Absence the teacher has not typed comes from the daily attendance (main system's records).
+  try {
+    const { derivedAbsence } = await import('./attendance.service')
+    const d = await derivedAbsence(ctx)
+    for (const [studentId, stages] of d.byStudent) {
+      for (const [stageKey, v] of Object.entries(stages)) {
+        const stage = Number(stageKey)
+        const row = rows.find((r) => r.student_id === studentId && r.stage === stage)
+        if (row) {
+          if (row.excused_days === null || row.excused_days === undefined) row.excused_days = v.excused
+          if (row.unexcused_days === null || row.unexcused_days === undefined) row.unexcused_days = v.unexcused
+        } else {
+          rows.push({ student_id: studentId, stage, art: null, music: null, pe: null, excused_days: v.excused, unexcused_days: v.unexcused, teacher_note: null })
+        }
+      }
+    }
+  } catch {
+    // Attendance is optional (tables or calendar missing): keep the stored values only.
+  }
+  return rows
 }
 
 export async function loadSchoolDays(ctx: JgSectionContext): Promise<Record<number, number>> {
@@ -91,7 +114,15 @@ export async function loadSchoolDays(ctx: JgSectionContext): Promise<Record<numb
     .eq('section_id', ctx.section.id)
     .eq('academic_year_id', ctx.yearId)
   if (error) throw error
-  return Object.fromEntries((data ?? []).map((r: any) => [r.stage, r.days]))
+  const stored: Record<number, number> = Object.fromEntries((data ?? []).map((r: any) => [r.stage, r.days]))
+  // Stages without a typed number of school days take the calendar's count.
+  try {
+    const { derivedAbsence } = await import('./attendance.service')
+    const d = await derivedAbsence(ctx)
+    return { ...d.schoolDays, ...Object.fromEntries(Object.entries(stored).filter(([, v]) => v !== null && v !== undefined)) }
+  } catch {
+    return stored
+  }
 }
 
 export async function getActivities(ctx: JgSectionContext, stage: number) {
@@ -672,4 +703,31 @@ export async function myReportCards(role: string, profileId: string) {
         return { student_id: s.id, student_name: s.name, section_id: s.section_id, scope: p.scope as JgScope, published_at: p.published_at, academic_year: y?.name ?? null }
       }),
   )
+}
+
+
+// ---- a whole grade level at once ------------------------------------------------------------------
+
+/**
+ * Contexts of every section of a grade level that the actor may open (admins: all, teachers: only the
+ * sections they teach in or are homeroom teacher of), in class order. Used to print the report cards of
+ * a whole grade in one go; ranks and results stay per section.
+ */
+export async function gradeSectionContexts(
+  gradeLevelId: string, campusId: string, callerSchoolId: string, actor: JgActor, yearId?: string | null,
+): Promise<JgSectionContext[]> {
+  const list = await listSections(campusId, actor)
+  const ids = list.filter((s) => s.grade_level_id === gradeLevelId).map((s) => s.id)
+  if (!ids.length) throw new JgError(404, 'No sections of this grade level')
+  return Promise.all(ids.map((id) => sectionContext(id, callerSchoolId, actor, yearId ?? null)))
+}
+
+/** Report cards of each section of a grade, in section order. Sections without cards are left out. */
+export async function buildGradeReportCards(ctxs: JgSectionContext[], scope: JgScope) {
+  const out: { ctx: JgSectionContext; cards: JgReportCardData[]; options: JgReportCardOptions }[] = []
+  for (const ctx of ctxs) {
+    const { cards, options } = await buildReportCards(ctx, scope, {})
+    if (cards.length) out.push({ ctx, cards, options })
+  }
+  return out
 }

@@ -43,9 +43,16 @@ export function MessagingNotificationProvider({ children }: { children: React.Re
       return
     }
 
-    poll()
-    const interval = setInterval(poll, UNREAD_POLL_INTERVAL_MS)
-    return () => clearInterval(interval)
+    // Background tabs do not poll (several open tabs multiplied the requests); the tab polls
+    // again as soon as it becomes visible.
+    const tick = () => { if (document.visibilityState === 'visible') poll() }
+    tick()
+    const interval = setInterval(tick, UNREAD_POLL_INTERVAL_MS)
+    document.addEventListener('visibilitychange', tick)
+    return () => {
+      clearInterval(interval)
+      document.removeEventListener('visibilitychange', tick)
+    }
   }, [profile, poll])
 
   const value = React.useMemo(() => ({ unreadCount, refresh: poll }), [unreadCount, poll])

@@ -302,6 +302,11 @@ export default function StudentDetailsPage() {
     );
   };
 
+  // Core columns first (profiles / students), then the older custom_fields copy: students
+  // created through the API or imports only have the columns, so the page said "Not provided".
+  const dateOfBirth = currentStudent.profile?.date_of_birth || currentStudent.custom_fields?.personal?.date_of_birth;
+  const gender = currentStudent.profile?.gender || currentStudent.custom_fields?.personal?.gender;
+  const address = currentStudent.custom_fields?.personal?.address;
   const sectionName = currentStudent.custom_fields?.academic?.section_name;
   const campusName = currentStudent.custom_fields?.academic?.campus_name || campusContext?.selectedCampus?.name;
   const academicYearName = currentStudent.custom_fields?.academic?.academic_year_name;
@@ -393,9 +398,9 @@ export default function StudentDetailsPage() {
                   <Badge className={currentStudent.profile?.is_active ? "bg-green-100 text-green-800" : "bg-red-100 text-red-800"}>
                     {currentStudent.profile?.is_active ? t("active") : t("inactive")}
                   </Badge>
-                  {currentStudent.custom_fields?.personal?.gender && (
+                  {gender && (
                     <Badge variant="outline" className="capitalize">
-                      {currentStudent.custom_fields.personal.gender}
+                      {gender}
                     </Badge>
                   )}
                 </div>
@@ -490,20 +495,20 @@ export default function StudentDetailsPage() {
                 <InfoRow label={tFields("last_name")} value={currentStudent.profile?.last_name} />
                 <InfoRow
                   label={tFields("date_of_birth")}
-                  value={formatDate(currentStudent.custom_fields?.personal?.date_of_birth)}
+                  value={formatDate(dateOfBirth)}
                   icon={Calendar}
                 />
                 <InfoRow
                   label={t("age")}
-                  value={calculateAge(currentStudent.custom_fields?.personal?.date_of_birth)}
+                  value={calculateAge(dateOfBirth)}
                   icon={User}
                 />
                 <InfoRow
                   label={tFields("gender")}
                   value={
-                    currentStudent.custom_fields?.personal?.gender ? (
+                    gender ? (
                       <Badge variant="outline" className="capitalize">
-                        {currentStudent.custom_fields.personal.gender}
+                        {gender}
                       </Badge>
                     ) : null
                   }
@@ -511,8 +516,11 @@ export default function StudentDetailsPage() {
                 <InfoRow label={tFields("email")} value={currentStudent.profile?.email} icon={Mail} />
                 <InfoRow label={tFields("phone_number")} value={currentStudent.profile?.phone} icon={Phone} />
                 <div className="md:col-span-2 lg:col-span-3">
-                  <InfoRow label={tFields("address")} value={currentStudent.custom_fields?.personal?.address} icon={MapPin} />
+                  <InfoRow label={tFields("address")} value={address} icon={MapPin} />
                 </div>
+                {currentStudent.nationality && <InfoRow label={tFields("nationality")} value={currentStudent.nationality} />}
+                {currentStudent.place_of_birth && <InfoRow label={tFields("place_of_birth")} value={currentStudent.place_of_birth} />}
+                {currentStudent.mother_name && <InfoRow label={tFields("mother_name")} value={currentStudent.mother_name} />}
               </div>
               {renderCustomFieldsForCategory('personal')}
             </CardContent>
@@ -554,7 +562,7 @@ export default function StudentDetailsPage() {
                 <InfoRow label={t("campus")} value={campusName} icon={Building} />
                 <InfoRow
                   label={tFields("admission_date")}
-                  value={formatDate(currentStudent.custom_fields?.academic?.admission_date)}
+                  value={formatDate(currentStudent.admission_date || currentStudent.custom_fields?.academic?.admission_date)}
                   icon={Calendar}
                 />
                 <InfoRow label={t("academic_year")} value={academicYearName} />

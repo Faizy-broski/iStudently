@@ -93,6 +93,7 @@ export interface Student {
   campus_id?: string               // returned when a student is assigned to a campus
   student_number: string
   grade_level: string | null
+  admission_date?: string | null
   // Report-card fields (Jahbadh grades)
   nationality?: string | null
   mother_name?: string | null

@@ -44,13 +44,10 @@ import { useStaffDesignations } from '@/hooks/useStaffDesignations'
 import { useSchoolSettings } from '@/hooks/useSchoolSettings'
 import { getFieldDefinitions, CustomFieldDefinition } from '@/lib/api/custom-fields'
 import { getFieldOrders, DefaultFieldOrder } from '@/lib/utils/field-ordering'
+import { randomDigits, generatePassword } from "@/lib/credentials";
 
 // Standard categories — custom fields in these are appended to their matching cards
 const STAFF_STANDARD_CATEGORIES = ['personal', 'employment', 'system']
-
-function generatePassword(): string {
-    return Math.floor(10000000 + Math.random() * 90000000).toString()
-}
 
 export default function AddStaffPage() {
     const router = useRouter()
@@ -65,7 +62,7 @@ export default function AddStaffPage() {
     const [loading, setLoading] = useState(false)
     const [showPassword, setShowPassword] = useState(false)
     const [copied, setCopied] = useState(false)
-    const [uniqueUserNum] = useState(() => Math.floor(1000 + Math.random() * 9000))
+    const [uniqueUserNum] = useState(() => randomDigits(6))
 
     // Custom fields state
     const [customFields, setCustomFields] = useState<CustomFieldDefinition[]>([])
@@ -97,10 +94,12 @@ export default function AddStaffPage() {
 
     const { designations, isLoading: designationsLoading } = useStaffDesignations(selectedCampus?.id)
 
-    const hasLibrarian = designations.some(d => d.name.toLowerCase() === 'librarian')
+    // Librarian and Counselor map to their own login roles, so they are always offered even
+    // when the school's own designation list (Staff > Settings) does not include them.
+    const hasTitle = (name: string) => designations.some(d => d.name.toLowerCase() === name)
     const DESIGNATIONS = designations.length > 0
-        ? [...designations.map(d => d.name), ...(hasLibrarian ? [] : ['Librarian'])]
-        : ['Librarian', 'Accountant', 'Clerk', 'Driver', 'Security Guard', 'Nurse', 'Receptionist']
+        ? [...designations.map(d => d.name), ...(['Librarian', 'Counselor'].filter(n => !hasTitle(n.toLowerCase())))]
+        : ['Librarian', 'Accountant', 'Clerk', 'Driver', 'Security Guard', 'Nurse', 'Receptionist', 'Counselor']
 
     const isLibrarian = formData.title?.toLowerCase() === 'librarian'
 
@@ -467,7 +466,6 @@ export default function AddStaffPage() {
                                     <SelectContent>
                                         <SelectItem value="male">Male</SelectItem>
                                         <SelectItem value="female">Female</SelectItem>
-                                        <SelectItem value="other">Other</SelectItem>
                                     </SelectContent>
                                 </Select>
                             </div>

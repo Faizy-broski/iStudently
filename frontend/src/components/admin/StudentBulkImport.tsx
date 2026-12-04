@@ -92,11 +92,18 @@ const AUTO_DETECT_MAP: Record<string, keyof BulkImportRow> = {
   civil_id: "national_id", "civil id": "national_id", id_number: "national_id",
 }
 
+// Whole School columns (the template's grade_level / section headers).
+const AUTO_DETECT_PLACEMENT: Record<string, "grade_level" | "section"> = {
+  grade_level: "grade_level", grade: "grade_level", "grade level": "grade_level", "الصف": "grade_level",
+  section: "section", "الشعبة": "section",
+}
+
 function autoDetectMappings(csvColumns: string[]): Record<keyof BulkImportRow, string> {
-  const mapping: Partial<Record<keyof BulkImportRow, string>> = {}
+  const mapping: Partial<Record<string, string>> = {}
   for (const col of csvColumns) {
-    const normalized = col.toLowerCase().trim()
-    const fieldKey = AUTO_DETECT_MAP[normalized]
+    // Strip a UTF-8 BOM (the template has one so Excel opens Arabic correctly).
+    const normalized = col.replace(/^\uFEFF/, "").toLowerCase().trim()
+    const fieldKey: string | undefined = AUTO_DETECT_MAP[normalized] ?? AUTO_DETECT_PLACEMENT[normalized]
     if (fieldKey && !mapping[fieldKey]) {
       mapping[fieldKey] = col
     }

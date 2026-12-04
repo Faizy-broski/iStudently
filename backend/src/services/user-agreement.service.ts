@@ -529,51 +529,44 @@ export class UserAgreementService {
     role: AgreementRole,
     campusId?: string | null
   ): Promise<AgreementReportRow[]> {
-    let query = supabase
-      .from('profiles')
-      .select('id, first_name, last_name, email, agreement_status, is_active, updated_at')
-      .eq('school_id', schoolId)
-      .eq('role', role)
+    // Profile ids of the campus are filtered in memory: a `.in('id', ...)` with hundreds of ids makes the
+    // request URL too long ("fetch failed", HTTP 500).
+    let allowedIds: Set<string> | null = null
+    const pageAll = async (table: string, select: string, apply: (q: any) => any): Promise<any[]> => {
+      const out: any[] = []
+      for (let from = 0; ; from += 1000) {
+        const { data, error } = await apply(supabase.from(table).select(select)).range(from, from + 999)
+        if (error) throw error
+        out.push(...(data || []))
+        if (!data || data.length < 1000) break
+      }
+      return out
+    }
 
     if (campusId) {
       if (['teacher', 'staff', 'librarian', 'counselor'].includes(role)) {
-        const { data: staffData } = await supabase
-          .from('staff')
-          .select('profile_id')
-          .eq('school_id', campusId)
-        
-        if (staffData && staffData.length > 0) {
-          query = query.in('id', staffData.map(s => s.profile_id))
-        } else {
-          return []
-        }
+        const staffData = await pageAll('staff', 'profile_id', (q) => q.eq('school_id', campusId))
+        if (!staffData.length) return []
+        allowedIds = new Set(staffData.map((s) => s.profile_id))
       } else if (role === 'student') {
-        const { data: sectionsData } = await supabase
-          .from('sections')
-          .select('id')
-          .eq('campus_id', campusId)
-        
-        if (sectionsData && sectionsData.length > 0) {
-          const sectionIds = sectionsData.map(s => s.id)
-          const { data: studentData } = await supabase
-            .from('students')
-            .select('profile_id')
-            .in('section_id', sectionIds)
-          
-          if (studentData && studentData.length > 0) {
-            query = query.in('id', studentData.map(s => s.profile_id))
-          } else {
-            return []
-          }
-        } else {
-          return []
-        }
+        const sectionsData = await pageAll('sections', 'id', (q) => q.eq('campus_id', campusId))
+        if (!sectionsData.length) return []
+        const sectionIds = new Set(sectionsData.map((s) => s.id))
+        // students of those sections (section filter in memory; sections are few, students many)
+        const studentData = await pageAll('students', 'profile_id, section_id', (q) => q.not('section_id', 'is', null))
+        const ids = studentData.filter((s) => sectionIds.has(s.section_id)).map((s) => s.profile_id)
+        if (!ids.length) return []
+        allowedIds = new Set(ids)
       }
       // For parent role, ignore campus filter since they belong to the main school
     }
 
-    const { data, error } = await query.order('last_name', { ascending: true })
-    if (error) throw error
+    const profiles = await pageAll(
+      'profiles',
+      'id, first_name, last_name, email, agreement_status, is_active, updated_at',
+      (q) => q.eq('school_id', schoolId).eq('role', role).order('last_name', { ascending: true }).order('id'),
+    )
+    const data = allowedIds ? profiles.filter((p) => allowedIds!.has(p.id)) : profiles
 
     return (data || []).map((p: any) => ({
       id: p.id,

@@ -165,6 +165,11 @@ export function openReportCardsPdf(sectionId: string, scope: JgScope, range: { f
   return jgOpenPdfPath(`${sec(sectionId)}/report-cards.pdf${q({ scope, from: range.from, to: range.to, student_id: range.studentId, campus_id: campusId })}`);
 }
 
+/** Report cards of every section of a grade level as one PDF. */
+export function openGradeReportCardsPdf(gradeLevelId: string, scope: JgScope, campusId?: string | null) {
+  return jgOpenPdfPath(`${BASE}/grade-levels/${encodeURIComponent(gradeLevelId)}/report-cards.pdf${q({ scope, campus_id: campusId })}`);
+}
+
 /** A released report card (students and parents). */
 export function openMyReportCard(studentId: string, scope: JgScope) {
   return jgOpenPdfPath(`${BASE}/my/report-cards/${encodeURIComponent(studentId)}/${scope}`);

@@ -63,9 +63,15 @@ export const deleteCategory = async (req: Request, res: Response) => {
 
 export const getComments = async (req: Request, res: Response) => {
   try {
-    const schoolId = (req.query.school_id as string) || (req as AuthRequest).profile?.school_id
+    // The web sends the selected campus as campus_id; the campus guard already checked it belongs to the caller's school family.
+    const schoolId = (req.query.school_id as string) || (req.query.campus_id as string) || (req as AuthRequest).profile?.school_id
     if (!schoolId) return res.status(400).json({ success: false, error: 'school_id is required' })
-    const data = await reportCardsService.getComments(schoolId, req.query.category_id as string)
+    const categoryId = req.query.category_id as string | undefined
+    // A non-uuid category id ("undefined", "") would make Postgres fail with a 500: answer 400 instead.
+    if (categoryId && !/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(categoryId)) {
+      return res.status(400).json({ success: false, error: 'category_id must be a valid id' })
+    }
+    const data = await reportCardsService.getComments(schoolId, categoryId)
     res.json({ success: true, data })
   } catch (error: any) {
     console.error('Error in getComments:', error)

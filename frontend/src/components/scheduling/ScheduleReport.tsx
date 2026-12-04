@@ -101,10 +101,11 @@ export function ScheduleReport() {
   )
 
   // Fetch marking periods for MP column lookup
+  // The argument is the campus id (sent as campus_id), not the academic year (that was a 403).
   const { data: markingPeriodsData } = useSWR(
-    user && academicYearId ? ["schedule-report-mps", academicYearId] : null,
+    user && academicYearId ? ["schedule-report-mps", academicYearId, campusId] : null,
     async () => {
-      const res = await getMarkingPeriods(academicYearId!)
+      const res = await getMarkingPeriods(campusId)
       if (!res.success) throw new Error(res.error || "Failed")
       return (res.data || []) as MarkingPeriodOption[]
     },

@@ -16,6 +16,7 @@ jest.mock('./grades.service', () => ({ ...jest.requireActual('./grades.service')
 import { db, resetDb } from './jg-test-db'
 import * as jg from './grades.service'
 import * as att from './attendance.service'
+import { loadActivities, loadSchoolDays } from './report-cards.service'
 import * as imp from './import.service'
 import * as roll from './rollover.service'
 import { homeroomSectionIds, isHomeroomTeacher } from './homeroom.service'
@@ -172,6 +173,32 @@ describe('daily attendance (#26)', () => {
     expect(rec).toMatchObject({ art: 'ممتاز', excused_days: 1, unexcused_days: 0 })
     const r = await att.getDailyAttendance(makeCtx({ stages: [1, 2] }), 1)
     expect(r.rows.find((x) => x.student.id === 'st1')!.days['2026-09-07']).toEqual({ code: null, source: 'jahbadh' })
+  })
+
+  it('report cards take absence from the main system when the teacher typed none', async () => {
+    seed()
+    // st2 has a row (art level typed) but no absence numbers; st1 has typed absence that must win.
+    db.jg_activity_records = [
+      { student_id: 'st2', section_id: 'sec1', academic_year_id: 'y1', stage: 1, art: 'جيد', excused_days: null, unexcused_days: null },
+      { student_id: 'st1', section_id: 'sec1', academic_year_id: 'y1', stage: 2, excused_days: 5, unexcused_days: 3 },
+    ]
+    const rows = await loadActivities(makeCtx({ stages: [1, 2] }))
+    const at = (id: string, stage: number) => rows.find((r) => r.student_id === id && r.stage === stage)!
+    // st1 was absent on 2026-09-07 (stage 1) in the main system; nothing typed for stage 1
+    expect(at('st1', 1)).toMatchObject({ unexcused_days: 1, excused_days: 0 })
+    // typed numbers are never overwritten
+    expect(at('st1', 2)).toMatchObject({ unexcused_days: 3, excused_days: 5 })
+    // an existing row keeps its other fields and only gets the missing absence
+    expect(at('st2', 1)).toMatchObject({ art: 'جيد', unexcused_days: 0, excused_days: 0 })
+    // school days of each stage come from the calendar when none were typed
+    expect(await loadSchoolDays(makeCtx({ stages: [1, 2] }))).toEqual({ 1: 4, 2: 5 })
+  })
+
+  it('does not invent absence when the main system has no attendance at all', async () => {
+    seed()
+    db.attendance_records = []
+    db.jg_activity_records = []
+    expect(await loadActivities(makeCtx({ stages: [1, 2] }))).toEqual([])
   })
 
   it('rejects days outside the calendar', async () => {

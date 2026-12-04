@@ -480,10 +480,10 @@ export default function StaffPage() {
                             <Label>User Role</Label>
                             <Select value={selectedRoleId} onValueChange={setSelectedRoleId}>
                                 <SelectTrigger>
-                                    <SelectValue placeholder="Default (Full Access)" />
+                                    <SelectValue placeholder="Default (role features)" />
                                 </SelectTrigger>
                                 <SelectContent>
-                                    <SelectItem value="default">Default (Full Access)</SelectItem>
+                                    <SelectItem value="default">Default (role features)</SelectItem>
                                     {availableRoles.map((role) => (
                                         <SelectItem key={role.id} value={role.id}>
                                             {role.name}

@@ -22,6 +22,7 @@ import { useTranslations, useLocale } from "next-intl"
 import { PermissionsSelect, applyPermissionProfile } from "@/components/shared/PermissionsSelect"
 import { AccessRoleCard } from "@/components/shared/AccessRoleCard"
 import { useSchoolSettings } from '@/hooks/useSchoolSettings'
+import { randomDigits, generatePassword } from "@/lib/credentials";
 // Standard Field Definitions with Sort Orders for Teachers
 const STANDARD_FIELDS = [
   // PERSONAL INFO (Category: personal)
@@ -29,7 +30,7 @@ const STANDARD_FIELDS = [
   { id: 'last_name', label: 'Last Name', type: 'text', category: 'personal', sort_order: 2, required: true, width: 'half' },
   { id: 'email', label: 'Email', type: 'email', category: 'personal', sort_order: 3, required: false, width: 'half' },
   { id: 'phone', label: 'Phone', type: 'tel', category: 'personal', sort_order: 4, required: false, width: 'half' },
-  { id: 'gender', label: 'Gender', type: 'select', category: 'personal', sort_order: 5, required: false, width: 'half', options: ['male', 'female', 'other'] },
+  { id: 'gender', label: 'Gender', type: 'select', category: 'personal', sort_order: 5, required: false, width: 'half', options: ['male', 'female'] },
   { id: 'date_of_birth', label: 'Date of Birth', type: 'date', category: 'personal', sort_order: 6, required: false, width: 'half' },
 
   // PROFESSIONAL (Category: professional)
@@ -107,7 +108,7 @@ export function AddTeacherForm({ onSuccess, editingTeacher }: AddTeacherFormProp
   const [customFieldValues, setCustomFieldValues] = useState<Record<string, any>>({});
   const [showPassword, setShowPassword] = useState(false);
   const [copiedField, setCopiedField] = useState<string | null>(null);
-  const [uniqueUserNum] = useState(() => Math.floor(1000 + Math.random() * 9000));
+  const [uniqueUserNum] = useState(() => randomDigits(6));
 
   const handleCopy = (text: string, fieldName: string) => {
     navigator.clipboard.writeText(text);
@@ -134,7 +135,7 @@ export function AddTeacherForm({ onSuccess, editingTeacher }: AddTeacherFormProp
     gender: "",
     date_of_birth: "",
     username: "",
-    password: Math.floor(10000000 + Math.random() * 90000000).toString(),
+    password: generatePassword(),
     role: "teacher",
     status: "active",
     custom_fields: {}

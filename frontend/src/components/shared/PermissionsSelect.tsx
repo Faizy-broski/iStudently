@@ -43,10 +43,10 @@ export function PermissionsSelect({ baseRole, value, onChange, disabled }: Permi
   // A staff account with no profile gets an empty menu (see PermissionsContext), unlike
   // teachers/librarians/students/parents, where no profile means their normal full menu.
   const isStaff = baseRole === 'staff'
-  const defaultLabel = isStaff ? 'None (no module access)' : 'Default (full access)'
+  const defaultLabel = isStaff ? 'None (no module access)' : 'Default (role features)'
   const hint = isStaff
     ? 'Staff only see the modules their permission profile allows. Choose a profile so they can use the system. Manage profiles in Settings → User Profiles.'
-    : 'Default gives full access. Pick a permission profile to limit what this user can see and do. Manage profiles in Settings → User Profiles.'
+    : 'Default gives this user the normal features of their own role (a student sees the student portal, a parent the parent portal) and never admin access. Pick a permission profile to limit it further. Manage profiles in Settings → User Profiles.'
 
   return (
     <div className="space-y-1.5">

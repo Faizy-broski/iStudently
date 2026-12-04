@@ -29,6 +29,7 @@ import { useGradeLevels, useSections } from "@/hooks/useAcademics";
 import { generateFeeForNewStudent } from "@/lib/api/fees";
 import FeeChallanModal from "@/components/admin/FeeChallanModal";
 import * as servicesApi from "@/lib/api/services";
+import { useSchoolSettings } from "@/hooks/useSchoolSettings";
 import { getFieldDefinitions, getFieldLabel, getFieldOptions, CustomFieldDefinition } from "@/lib/api/custom-fields";
 import { getFieldOrders, getEffectiveFieldOrder, DefaultFieldOrder } from '@/lib/utils/field-ordering';
 import { useTranslations, useLocale } from "next-intl";
@@ -43,6 +44,7 @@ import {
   CustomField,
   CustomFieldType,
 } from "@/types";
+import { randomDigits, generatePassword } from "@/lib/credentials";
 
 // Zod Validation Schema
   // Validation Schema moved inside component to use translations
@@ -226,7 +228,7 @@ export function AddStudentForm({ onSuccess }: AddStudentFormProps) {
   const [formErrors, setFormErrors] = useState<Record<string, string>>({});
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [customFieldValues, setCustomFieldValues] = useState<Record<string, any>>({});
-  const [uniqueUserNum] = useState(() => Math.floor(1000 + Math.random() * 9000));
+  const [uniqueUserNum] = useState(() => randomDigits(6));
 
   // Keep for backward compatibility if needed
   const [customFieldTemplates, setCustomFieldTemplates] = useState<CustomFieldCategory[]>([]);
@@ -263,6 +265,7 @@ export function AddStudentForm({ onSuccess }: AddStudentFormProps) {
   });
 
   // Services State
+  const { formatCurrency } = useSchoolSettings();
   const [services, setServices] = useState<servicesApi.SchoolService[]>([]);
   const [selectedServices, setSelectedServices] = useState<string[]>([]);
 
@@ -460,7 +463,7 @@ export function AddStudentForm({ onSuccess }: AddStudentFormProps) {
     // System & Identity
     studentId: `JEHZ-${new Date().getFullYear()}-${String(Math.floor(Math.random() * 1000)).padStart(3, "0")}`,
     username: "",
-    password: Math.floor(10000000 + Math.random() * 90000000).toString(),
+    password: generatePassword(),
     status: "active",
 
     // Personal Information (4 Name Fields)
@@ -908,7 +911,7 @@ customFields.forEach((field) => {
         return (
           <div key={field.id} className={wrapperClass}>
             <Label htmlFor={field.id}>
-              {field.label} {field.required && <span className="text-red-500">*</span>}
+              {fieldDisplayLabel} {field.required && <span className="text-red-500">*</span>}
             </Label>
             <Select
               value={selectedGradeId}
@@ -940,7 +943,7 @@ customFields.forEach((field) => {
         return (
           <div key={field.id} className={wrapperClass}>
             <Label htmlFor={field.id}>
-              {field.label} {field.required && !gradeHasNoSections && <span className="text-red-500">*</span>}
+              {fieldDisplayLabel} {field.required && !gradeHasNoSections && <span className="text-red-500">*</span>}
             </Label>
             <Select
               value={formData.section_id || ""}
@@ -1632,7 +1635,7 @@ customFields.forEach((field) => {
                             <div className="text-sm text-muted-foreground capitalize">{tCommon("freq_" + service.charge_frequency)} {tCommon("charge")}</div>
                           </div>
                           <div className="text-right">
-                            <div className="font-bold text-[#022172] dark:text-blue-300">${amount.toFixed(2)}</div>
+                            <div className="font-bold text-[#022172] dark:text-blue-300">{formatCurrency(amount)}</div>
                             <Checkbox
                               checked={isSelected}
                               onCheckedChange={(checked) => {

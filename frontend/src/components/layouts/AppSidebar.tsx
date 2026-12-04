@@ -1365,7 +1365,7 @@ function DesktopSidebar({ menuItems, className }: AppSidebarProps) {
         )}>
           {!isCollapsed && (
             <p className="text-white/40 text-[10px]">
-              © 2026 istudents.ly
+              © 2026 istudent.ly
             </p>
           )}
         </div>

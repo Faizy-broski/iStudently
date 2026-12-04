@@ -62,6 +62,24 @@ export const openOfficialPdf = {
 };
 
 /** «تنزيل الصحائف منفصلة»: ZIP with one PDF per student plus the merged PDF (B6-47). */
+/** A ZIP with one folder per section of the grade level (a PDF per student plus the section's merged PDF). */
+export async function downloadGradeReportCardsZip(gradeLevelId: string, scope: JgScope, c?: string | null) {
+  const token = await getAuthToken();
+  const res = await fetch(`${API_URL}/jahbadh-grades/grade-levels/${encodeURIComponent(gradeLevelId)}/report-cards.zip${q({ scope, campus_id: c })}`, { headers: { Authorization: `Bearer ${token ?? ""}` } });
+  if (!res.ok) {
+    const body = await res.json().catch(() => ({}));
+    throw new Error(body.error || `HTTP ${res.status}`);
+  }
+  const url = URL.createObjectURL(await res.blob());
+  const a = document.createElement("a");
+  a.href = url;
+  a.download = `report-cards-grade-${scope}.zip`;
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 60_000);
+}
+
 export async function downloadReportCardsZip(s: string, scope: JgScope, r: Range = {}, c?: string | null) {
   const token = await getAuthToken();
   const res = await fetch(`${API_URL}${sec(s)}/report-cards.zip${q({ scope, ...range(r), campus_id: c })}`, { headers: { Authorization: `Bearer ${token ?? ""}` } });

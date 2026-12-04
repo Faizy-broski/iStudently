@@ -237,7 +237,7 @@ async function compute(ctx: JgSectionContext) {
   return { cal, stages, students, stored, platform }
 }
 
-function totalsOf(studentId: string, stages: JgStageDays[], stored: Map<string, string>, platform: Map<string, JgDayCode>) {
+export function totalsOf(studentId: string, stages: JgStageDays[], stored: Map<string, string>, platform: Map<string, JgDayCode>) {
   const totals: Record<number, Record<JgDayCode, number>> = {}
   for (const s of stages) {
     const t: Record<JgDayCode, number> = { 'غ': 0, 'ع': 0, 'ت': 0 }
@@ -340,4 +340,39 @@ export async function saveDailyAttendance(
     sectionId: ctx.section.id, after: { cells: entries.length, students: changed.length },
   })
   return { saved: entries.length }
+}
+
+export interface JgDerivedAbsence {
+  /** student id -> stage -> days */
+  byStudent: Map<string, Record<number, { excused: number; unexcused: number }>>
+  /** stage -> counted school days of the calendar */
+  schoolDays: Record<number, number>
+}
+
+const derivedCache = new WeakMap<object, Promise<JgDerivedAbsence>>()
+
+/**
+ * Absence per student and stage as the daily-attendance sheet shows it: Jahbadh codes first, the main
+ * system's attendance for every other day. Report cards use this wherever a teacher has not typed the
+ * absence by hand, so the main system's absences reach the Libyan reports without opening and saving
+ * the daily sheet. Empty when the school calendar is not configured or there is no attendance at all
+ * (then nothing is invented: the fields stay blank).
+ */
+export function derivedAbsence(ctx: JgSectionContext): Promise<JgDerivedAbsence> {
+  let p = derivedCache.get(ctx)
+  if (!p) {
+    p = (async () => {
+      const out: JgDerivedAbsence = { byStudent: new Map(), schoolDays: {} }
+      const { cal, stages, students, stored, platform } = await compute(ctx)
+      if (!cal.configured || (!stored.size && !platform.size)) return out
+      for (const s of stages) out.schoolDays[s.stage] = s.days.length
+      for (const st of students) {
+        const totals = totalsOf(st.id, stages, stored, platform)
+        out.byStudent.set(st.id, Object.fromEntries(stages.map((s) => [s.stage, { excused: totals[s.stage]['ع'], unexcused: totals[s.stage]['غ'] }])))
+      }
+      return out
+    })()
+    derivedCache.set(ctx, p)
+  }
+  return p
 }

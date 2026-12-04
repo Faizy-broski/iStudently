@@ -454,7 +454,17 @@
     "period": "الحصة",
     "room": "القاعة",
     "subjects": "المواد",
-    "teacher": "المعلم"
+    "teacher": "المعلم",
+    "courses": "المقررات",
+    "error_load_data": "تعذّر تحميل البيانات",
+    "freq_one_time": "مرة واحدة",
+    "is_required": "مطلوب",
+    "msg_saved": "تم حفظ {label}",
+    "password": "كلمة المرور",
+    "skipped": "تم التخطي",
+    "skipped_no_email": "تم التخطي — لا يوجد بريد إلكتروني مسجّل",
+    "student_schedule": "جدول الطالب",
+    "unknown": "غير معروف"
   },
   "topbar": {
     "searchPlaceholder": "ابحث في الصفحات...",
@@ -684,7 +694,7 @@
     "loan_directory": "دليل الإعارة",
     "fines": "الغرامات",
     "textbooks": "الكتب المدرسية",
-    "textbooks_overview": "نظرة عامة",
+    "textbooks_overview": "نظرة عامة على الكتب المدرسية",
     "textbooks_matrix": "مصفوفة التسليم",
     "textbooks_dashboard": "لوحة المعلومات",
     "textbooks_return_mode": "وضع الإرجاع",
@@ -702,6 +712,12 @@
     "automatic_records": "السجلات التلقائية",
     "exceptions": "الاستثناءات",
     "add_exceptions": "إضافة استثناءات",
+    "attendance_summary": "ملخص الحضور",
+    "print_attendance_sheets": "طباعة كشوف الحضور",
+    "take_missing_attendance": "تسجيل الحضور المفقود",
+    "send_days_absent": "إشعار أولياء الأمور بأيام الغياب",
+    "email_reminders": "تذكيرات البريد الإلكتروني",
+    "pending_alerts": "التنبيهات المعلّقة",
     "take_attendance": "تسجيل الحضور",
     "hostel": "السكن الداخلي",
     "buildings": "المباني",
@@ -873,7 +889,11 @@
     "jahbadh_marking_sheets": "كشف رصد المعلم",
     "jahbadh_infographics": "إنفوجرافيك جهبذ",
     "jahbadh_quiz_grading": "التصحيح الآلي",
-    "jahbadh_lab": "معمل جهبذ"
+    "jahbadh_lab": "معمل جهبذ",
+    "send_report_cards_students": "إرسال كشوف الدرجات للطلاب",
+    "send_report_cards_parents": "إرسال كشوف الدرجات لأولياء الأمور",
+    "send_balances_students": "إرسال الأرصدة للطلاب",
+    "send_balances_parents": "إرسال الأرصدة لأولياء الأمور"
   },
   "dashboard": {
     "welcome_back": "مرحباً بعودتك، {name}!",
@@ -2229,7 +2249,9 @@
         "th_room": "الغرفة",
         "th_assigned": "معين في",
         "th_status": "الحالة",
-        "th_actions": "الإجراءات"
+        "th_actions": "الإجراءات",
+        "confirm_release_student": "هل تريد إخلاء سكن هذا الطالب؟",
+        "msg_assign_error": "تعذّر تسكين الطالب"
       },
       "visits": {
         "header_title": "زيارات المسكن الجامعي",
@@ -2271,7 +2293,9 @@
         "th_status": "الحالة",
         "th_actions": "الإجراءات",
         "msg_checkout_success": "تم تسجيل خروج الزائر بنجاح",
-        "msg_checkout_error": "فشل في تسجيل خروج الزائر"
+        "msg_checkout_error": "فشل في تسجيل خروج الزائر",
+        "confirm_checkout": "هل تريد تسجيل خروج هذا الزائر؟",
+        "msg_create_error": "تعذّر تسجيل الزيارة"
       },
       "fees": {
         "header_title": "رسوم الإيجار",
@@ -2572,7 +2596,12 @@
       "mission_placeholder": "أدخل نص رسالة المدرسة...",
       "tab_reorder_desc": "قم بسحب أو تحريك التبويبات لتغيير ترتيب عرضها في صفحة تفاصيل المدرسة.",
       "vision_default": "أن نكون مؤسسة تعليمية رائدة تخرّج أجيالاً قادرة على الإبداع، التميز، والمساهمة الفعالة في بناء مجتمع متطور، مع الحفاظ على القيم الثقافية والدينية التي تُعزز الانتماء والمسؤولية.",
-      "mission_default": "تقديم تعليم متميز وتنمية مهارات الطلاب الأكاديمية والشخصية من خلال بيئة تعليمية محفزة وابتكارية ترتكز على أحدث المناهج والتقنيات التربوية."
+      "mission_default": "تقديم تعليم متميز وتنمية مهارات الطلاب الأكاديمية والشخصية من خلال بيئة تعليمية محفزة وابتكارية ترتكز على أحدث المناهج والتقنيات التربوية.",
+      "coordinates_hint": "انقر بزر الفأرة الأيمن على موقع المدرسة في خرائط جوجل وانسخ الإحداثيات الظاهرة أعلى القائمة.",
+      "latitude": "خط العرض",
+      "longitude": "خط الطول",
+      "location_on_map": "الموقع على الخريطة",
+      "open_in_google_maps": "فتح في خرائط جوجل"
     },
     "academic_years": {
       "title": "إعدادات المدرسة",
@@ -2680,7 +2709,8 @@
       "freq_monthly": "شهرياً",
       "freq_quarterly": "ربع سنوي",
       "freq_yearly": "سنوياً",
-      "freq_one_time": "مرة واحدة"
+      "freq_one_time": "مرة واحدة",
+      "btn_save_error": "تعذّر حفظ الخدمة"
     },
     "email_reminders": {
       "title": "تذكيرات البريد الإلكتروني",
@@ -3689,7 +3719,8 @@
         "type_subject": "مادة",
         "type_course": "دورة",
         "type_cp": "فترة دورة",
-        "hint_short_name_required": "تلميح: أدخل اسمًا مختصرًا فريدًا (مثل ara1، ara2) عند إضافة فترات متعددة لنفس المعلم."
+        "hint_short_name_required": "تلميح: أدخل اسمًا مختصرًا فريدًا (مثل ara1، ara2) عند إضافة فترات متعددة لنفس المعلم.",
+        "msg_save_error": "تعذّر حفظ المقرر"
       },
       "student_schedule": {
         "title": "جدول الطالب",
@@ -4397,7 +4428,7 @@
         "system_info": "معلومات النظام",
         "access_role_title": "دور الصلاحيات",
         "access_role_desc": "قصر تسجيل دخول هذا الطالب على صلاحيات دور محدد.",
-        "access_role_default": "افتراضي (وصول كامل)",
+        "access_role_default": "افتراضي (صلاحيات الدور)",
         "student_number": "رقم الطالب / رقم القيد",
         "grade_level": "المرحلة الدراسية",
         "section": "الفصل",
@@ -4478,7 +4509,8 @@
         "age": "العمر",
         "years": "سنة",
         "months": "شهر",
-        "days": "يوم"
+        "days": "يوم",
+        "select_section": "اختر الشعبة"
       },
       "bulk_import": {
         "title": "استيراد الطلاب مجمّعاً",
@@ -4839,6 +4871,9 @@
         "letter_editor": "محرر الرسائل",
         "letter_editor_desc": "اكتب رسالتك واستخدم المتغيرات للمحتوى الشخصي",
         "insert_field": "إدراج حقل:",
+        "select_placeholder": "اختر حقلاً لإدراجه",
+        "students_selected_summary": "تم اختيار {count} طالب: رسالة لكل طالب",
+        "download_pdf_count": "تنزيل PDF ({count})",
         "select_field": "اختر حقلاً للإدراج",
         "select_students": "اختيار الطلاب",
         "select_students_desc": "اختر الطلاب لاستلام الرسالة",
@@ -4942,7 +4977,16 @@
         "column": "العمود",
         "rows_count": "{count} صف",
         "points": "نقطة",
-        "row": "صف"
+        "row": "صف",
+        "add": "إضافة",
+        "course": "المقرر",
+        "error": "خطأ",
+        "error_occurred": "تعذّر تحميل تفاصيل دفتر الدرجات",
+        "na": "غير متاح",
+        "name": "الاسم",
+        "select_period_placeholder": "اختر الفترة",
+        "skipped": "تم التخطي",
+        "skipped_no_email": "تم التخطي — لا يوجد بريد إلكتروني مسجّل"
       },
       "import_grades": {
         "title": "استيراد درجات دفتر العلامات",
@@ -5168,7 +5212,8 @@
         "breakdown_label": "التوزيع",
         "th_title": "العنوان",
         "th_gpa_value": "قيمة المعدل",
-        "th_num_students": "عدد الطلاب"
+        "th_num_students": "عدد الطلاب",
+        "total": "المجموع"
       },
       "historical_grades": {
         "title": "الدرجات السابقة",
@@ -5311,7 +5356,8 @@
         "title_required": "العنوان مطلوب",
         "points_positive": "يجب أن تكون النقاط أكبر من الصفر",
         "select_type_error": "اختر نوع الواجب",
-        "select_period_error": "اختر فترة مادة واحدة على الأقل"
+        "select_period_error": "اختر فترة مادة واحدة على الأقل",
+        "points_placeholder": "الدرجة"
       },
       "grading_scales": {
         "title": "مقاييس التقدير",
@@ -5621,7 +5667,8 @@
         "delete_confirm_category": "هل أنت متأكد من رغبتك في حذف هذه الفئة؟",
         "msg_save_success": "تم حفظ الجرد بنجاح",
         "msg_save_error": "فشل حفظ الجرد",
-        "loading": "جاري التحميل..."
+        "loading": "جاري التحميل...",
+        "btn_cancel": "إلغاء"
       },
       "snapshots": {
         "title": "لقطات الجرد",
@@ -5703,7 +5750,7 @@
         "label_time": "الوقت",
         "label_comments": "التعليقات",
         "placeholder_comments": "ملاحظات إضافية...",
-        "option_unauthorized": "غير مصرح به",
+        "option_unauthorized": "تسجيل كدخول/خروج غير مصرّح به",
         "btn_submit_bulk": "إضافة سجلات للطلاب المحددين",
         "card_details_title": "تفاصيل السجل",
         "placeholder_checkpoint": "اختر نقطة التفتيش",
@@ -5735,7 +5782,11 @@
         "msg_no_records": "لا توجد سجلات أخيرة",
         "btn_view_all": "عرض الكل",
         "msg_records_appear_here": "ستظهر السجلات هنا عند مرور الأشخاص عبر نقاط التفتيش",
-        "btn_change": "تغيير"
+        "btn_change": "تغيير",
+        "common": {
+          "selectAll": "تحديد الكل"
+        },
+        "msg_error_load_students": "تعذّر تحميل الطلاب"
       },
       "checkpoints": {
         "page_title": "نقاط التفتيش",
@@ -5817,7 +5868,9 @@
         "msg_no_data": "لم يتم العثور على إذونات مسائية",
         "msg_save_success": "تم حفظ الإذن المسائي بنجاح",
         "msg_delete_confirm": "هل تريد حذف هذا الإذن المسائي؟",
-        "msg_error": "حدث خطأ ما"
+        "msg_error": "حدث خطأ ما",
+        "btn_change": "تغيير",
+        "msg_searching": "جارٍ البحث..."
       },
       "mass_evening_leaves": {
         "page_title": "إضافة إذونات مسائية جماعية",
@@ -5894,7 +5947,8 @@
         "table_col_action": "الإجراء",
         "btn_mark_collected": "تحديد كمستلم",
         "msg_loading": "جاري تحميل الحزم...",
-        "msg_no_data": "لم يتم العثور على حزم"
+        "msg_no_data": "لم يتم العثور على حزم",
+        "btn_change": "تغيير"
       },
       "automatic_records": {
         "page_title": "السجلات التلقائية",
@@ -6022,7 +6076,10 @@
         "label_reason": "السبب",
         "msg_error_load_students": "فشل تحميل الطلاب/المستخدمين",
         "label_from": "من",
-        "placeholder_reason": "السبب (اختياري)"
+        "placeholder_reason": "السبب (اختياري)",
+        "common": {
+          "all": "الكل"
+        }
       },
       "take_attendance": {
         "page_title": "برامج المعلمين – تسجيل الحضور",
@@ -6070,7 +6127,11 @@
         "status_present": "حاضر",
         "status_late": "متأخر",
         "msg_error_save": "تعذّر حفظ الحضور",
-        "placeholder_search_teacher": "ابحث عن معلم…"
+        "placeholder_search_teacher": "ابحث عن معلم…",
+        "common": {
+          "all": "الكل"
+        },
+        "table_col_employee_id": "الرقم الوظيفي"
       },
       "report": {
         "page_title": "سجلات الدخول والخروج",
@@ -6207,13 +6268,13 @@
       "delete_success": "تم حذف الدور",
       "delete_failed": "فشل حذف الدور",
       "system_protected": "لا يمكن حذف الأدوار النظامية.",
-      "no_profile": "افتراضي (وصول كامل)",
+      "no_profile": "افتراضي (صلاحيات الدور)",
       "no_profiles": "لا توجد أدوار بعد. أنشئ واحداً للبدء.",
       "select_profile_hint": "اختر دوراً لضبط صلاحياته",
       "check_all": "الكل",
       "assign_profile": "دور المستخدم",
       "user_role": "دور المستخدم",
-      "default_full_access": "افتراضي (وصول كامل)",
+      "default_full_access": "افتراضي (صلاحيات الدور)",
       "access_denied": "ليس لديك صلاحية للوصول إلى هذه الصفحة."
     }
   },
@@ -6621,7 +6682,8 @@
       "gradeLevel": "المرحلة الدراسية",
       "category": "الفئة",
       "period": "الفترة",
-      "actions": "الإجراءات"
+      "actions": "الإجراءات",
+      "failed": "فشلت العملية"
     },
     "services": {
       "title": "خدمات المدرسة",
@@ -6777,7 +6839,12 @@
       "familyFilter": "العائلة",
       "familyAll": "جميع الطلاب",
       "familyWithSiblings": "لديهم أشقاء فقط",
-      "familyWithoutSiblings": "بدون أشقاء فقط"
+      "familyWithoutSiblings": "بدون أشقاء فقط",
+      "failedPrintChallan": "تعذّرت طباعة القسيمة",
+      "istudentlyId": "رقم الطالب",
+      "section": "الشعبة",
+      "selectStudentFirst": "اختر طالباً أولاً",
+      "takeAttendance_none": "غير محدد"
     },
     "payments": {
       "title": "المدفوعات",
@@ -6873,7 +6940,9 @@
       "city": "المدينة",
       "state": "الولاية",
       "zipCode": "الرمز البريدي",
-      "codes_save": "حفظ"
+      "codes_save": "حفظ",
+      "pleaseSelectCampus": "يرجى اختيار الفرع أولاً",
+      "selectCampus": "اختر الفرع"
     },
     "balances": {
       "title": "أرصدة الطلاب",
@@ -6977,7 +7046,14 @@
       "balanceDue": "الرصيد المستحق",
       "pleasePayBy": "يرجى السداد قبل تاريخ الاستحقاق لتجنب رسوم التأخير.",
       "generatedOn": "تم الإنشاء في",
-      "selectCampus": "يرجى اختيار فرع."
+      "selectCampus": "يرجى اختيار فرع.",
+      "dueDate": "تاريخ الاستحقاق",
+      "feeMonth": "شهر الرسوم",
+      "grade": "الصف",
+      "invoiceNum": "رقم الفاتورة",
+      "studentId": "رقم الطالب",
+      "studentName": "اسم الطالب",
+      "tuitionFee": "الرسوم الدراسية"
     },
     "printReceipts": {
       "title": "طباعة الإيصالات",
@@ -7017,7 +7093,8 @@
       "combineByFamily": "الدمج حسب العائلة",
       "familyTotalBalance": "إجمالي رصيد العائلة",
       "familyReceiptLabel": "إيصال دفع العائلة",
-      "noBalanceRecord": "لا يوجد رصيد مسجل"
+      "noBalanceRecord": "لا يوجد رصيد مسجل",
+      "cash": "نقداً"
     },
     "statusPaid": "مدفوع",
     "statusUnpaid": "غير مدفوع",
@@ -7126,7 +7203,8 @@
       "selectAtLeastOneStudent": "يرجى اختيار طالب واحد على الأقل",
       "selectRelationshipType": "يرجى اختيار نوع صلة القرابة",
       "fillRequiredCustomFields": "يرجى تعبئة جميع الحقول المخصصة المطلوبة",
-      "fixFormErrors": "يرجى تصحيح الأخطاء في النموذج"
+      "fixFormErrors": "يرجى تصحيح الأخطاء في النموذج",
+      "fieldRequired": "{field} مطلوب"
     },
     "backToParents": "العودة إلى أولياء الأمور",
     "viewingCount": "عرض {current} من {total} ولي أمر",
@@ -7141,7 +7219,7 @@
     "systemInformation": "معلومات النظام",
     "accessRoleTitle": "دور الصلاحيات",
     "accessRoleDesc": "قصر تسجيل دخول ولي الأمر هذا على صلاحيات دور محدد.",
-    "accessRoleDefault": "افتراضي (وصول كامل)",
+    "accessRoleDefault": "افتراضي (صلاحيات الدور)",
     "notes": "ملاحظات",
     "notProvided": "غير متوفر",
     "tabs": {
@@ -7156,7 +7234,7 @@
       "email": "البريد الإلكتروني",
       "phone": "الهاتف",
       "phoneNumber": "رقم الهاتف",
-      "cnic": "رقم الهوية / CNIC",
+      "cnic": "رقم الهوية الوطنية",
       "city": "المدينة",
       "state": "الولاية / المحافظة",
       "country": "الدولة",
@@ -7182,8 +7260,8 @@
       "firstName": "الاسم الأول",
       "lastName": "اسم العائلة",
       "email": "email@example.com",
-      "phone": "+92 XXX XXXXXXX",
-      "cnic": "XXXXX-XXXXXXX-X",
+      "phone": "+218 9X XXXXXXX",
+      "cnic": "رقم الهوية الوطنية",
       "occupation": "مثال: معلم، مهندس",
       "workplace": "اسم الشركة/المنظمة",
       "monthlyIncome": "الدخل الشهري",
@@ -8170,7 +8248,11 @@
     "libraryIncidentsSubtitle": "إحالات الانضباط المصنفة متعلقة بالمكتبة، مثل الكتب التالفة أو المفقودة",
     "noLibraryIncidents": "لا توجد حوادث مكتبة",
     "noLibraryIncidentsDesc": "لا توجد إحالات متعلقة بالمكتبة مسجلة.",
-    "libraryIncidentCount": "{count, plural, zero {لا حوادث} one {حادثة واحدة} two {حادثتان} few {# حوادث} many {# حادثة} other {# حادثة}}"
+    "libraryIncidentCount": "{count, plural, zero {لا حوادث} one {حادثة واحدة} two {حادثتان} few {# حوادث} many {# حادثة} other {# حادثة}}",
+    "actions": "الإجراءات",
+    "no": "لا",
+    "noChartableFields": "لا توجد حقول قابلة للعرض في الرسم البياني",
+    "page_info": "الصفحة {page} من {totalPages} (الإجمالي {total})"
   },
   "entryExit": {
     "title": "الدخول والخروج",
@@ -8901,7 +8983,8 @@
     "wordsReadCorrectly": "الكلمات المقروءة بشكل صحيح",
     "comprehensionBonus": "مكافأة الاستيعاب",
     "viewLeaderboard": "عرض لوحة المتصدرين",
-    "readAnother": "قراءة نص آخر"
+    "readAnother": "قراءة نص آخر",
+    "editText": "تعديل النص"
   },
   "quiz": {
     "title": "الاختبارات",
@@ -9016,7 +9099,9 @@
     "errors": {
       "titleRequired": "السؤال مطلوب",
       "failedToSave": "فشل الحفظ",
-      "failedToSaveQuiz": "فشل حفظ الاختبار"
+      "failedToSaveQuiz": "فشل حفظ الاختبار",
+      "blueprintEmpty": "يجب أن يتضمن المخطط سؤالاً واحداً على الأقل.",
+      "coursePeriodRequired": "اختر الحصة الدراسية ليعرف المخطط المادة التي تُسحب منها الأسئلة."
     },
     "actions": {
       "manageQuestions": "إدارة الأسئلة",
@@ -9071,7 +9156,8 @@
     "blueprintTip": "نصيحة: للحصول على نماذج مختلفة تمامًا، يحتاج كل مستوى إلى أسئلة تعادل على الأقل (العدد * النماذج) في البنك.",
     "unlockAt": "فتح في (اختياري)",
     "lockoutWindow": "نافذة الإغلاق (بالدقائق)",
-    "lockoutPlaceholder": "مثال: 5"
+    "lockoutPlaceholder": "مثال: 5",
+    "editQuiz": "تعديل الاختبار"
   },
   "staffAbsences": {
     "title": "غيابات الموظفين",
@@ -9900,7 +9986,9 @@
     "email_body_placeholder_short": "محتوى الرسالة...",
     "email_reply_to_placeholder": "reply@example.com",
     "email_copy_to_placeholder": "admin@example.com",
-    "email_test_placeholder": "اختياري - إرسال الكل إلى هذا البريد"
+    "email_test_placeholder": "اختياري - إرسال الكل إلى هذا البريد",
+    "skipped": "تم التخطي",
+    "skipped_no_email": "تم التخطي — لا يوجد بريد إلكتروني مسجّل"
   },
   "arabicFluency": {
     "title": "طلاقة الفصحى — دروس القراءة"
@@ -10099,7 +10187,9 @@
     "linkExpired": "انتهت صلاحية رابط التسجيل هذا.",
     "linkMaxed": "وصل رابط التسجيل هذا إلى الحد الأقصى لعدد الاستخدامات.",
     "linkInactive": "رابط التسجيل هذا لم يعد نشطاً.",
-    "contactAdmin": "تواصل مع مسؤولك"
+    "contactAdmin": "تواصل مع مسؤولك",
+    "expires": "ينتهي في",
+    "seatsLeft": "مقاعد متبقية"
   },
   "filters": {
     "search": "بحث...",
@@ -12989,6 +13079,29 @@
       "archived_banner": "هذه المحادثة مؤرشفة ومرئية لإدارة المدرسة",
       "write_placeholder": "اكتب رسالة…"
     },
+    "audit_actions": {
+      "album_created": "تم إنشاء ألبوم",
+      "comment_created": "تمت إضافة تعليق",
+      "consent_granted": "تمت الموافقة",
+      "consent_withdrawn": "تم سحب الموافقة",
+      "event_created": "تم إنشاء فعالية",
+      "group_created": "تم إنشاء مجموعة",
+      "media_deleted": "تم حذف وسائط",
+      "media_tagging_confirmed": "تم تأكيد وسم الوسائط",
+      "media_uploaded": "تم رفع وسائط",
+      "post_approval_rejected": "تم رفض اعتماد المنشور",
+      "post_blocked": "تم حظر المنشور",
+      "post_created": "تم إنشاء منشور",
+      "post_deleted": "تم حذف المنشور",
+      "post_post_hoc_reviewed": "تمت مراجعة المنشور بعد النشر",
+      "post_published_emergency": "تم نشر المنشور (طارئ)",
+      "post_published": "تم نشر المنشور",
+      "post_reviewed_approved": "تم اعتماد المنشور",
+      "post_reviewed_rejected": "تم رفض المنشور",
+      "post_submitted": "تم إرسال المنشور للمراجعة",
+      "story_created": "تم إنشاء قصة",
+      "thread_created": "تم إنشاء محادثة"
+    },
     "supervisor": {
       "dashboard_title": "الإشراف البلدي",
       "dashboard_subtitle": "مؤشرات امتثال إجمالية فقط — لا تُعرض هنا أي منشورات أو صور أو رسائل.",
@@ -13213,7 +13326,8 @@
       "tajweed": "تجويد",
       "exam": "اختبار",
       "nextStudent": "الطالب التالي",
-      "timer": "الوقت"
+      "timer": "الوقت",
+      "riwayah": "الرواية"
     },
     "quranReader": {
       "title": "القرآن",
@@ -14301,6 +14415,9 @@
     "results": "النتائج النهائية",
     "secondRound": "الراسبون والدور الثاني",
     "printResults": "طباعة النتائج (PDF)",
+    "printGradePdf": "طباعة الصف كاملاً (PDF)",
+    "downloadGradeZip": "تنزيل الصف كاملاً (ZIP)",
+    "gradeAllHint": "كل شُعب {grade}: ملف واحد لكل طلاب الصف. الترتيب يبقى لكل فصل.",
     "printPdf": "طباعة (PDF)",
     "sampleCard": "نموذج صحيفة",
     "stageLocks": "قفل المراحل",

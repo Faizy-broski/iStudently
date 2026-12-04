@@ -68,7 +68,8 @@ interface CoursePeriodDetail {
 
 
 
-import { useTranslations } from "next-intl"
+import { useTranslations, useLocale } from "next-intl"
+import { formatPeriodDays } from "@/lib/period-days"
 
 export function AddCourseDialog({
   student,
@@ -77,6 +78,7 @@ export function AddCourseDialog({
   onClose,
   onSuccess,
 }: AddCourseDialogProps) {
+  const locale = useLocale()
   const t = useTranslations("school.scheduling.add_course_dialog")
   const tCommon = useTranslations("common")
 
@@ -460,7 +462,7 @@ export function AddCourseDialog({
                         ? `${teacher.first_name || ""} ${(teacher.last_name || "")[0] || ""} ${teacher.last_name || ""}`.trim()
                         : ""
                       const periodLabel = [
-                        cp.days,
+                        formatPeriodDays(cp.days, locale),
                         cp.short_name,
                         teacherName,
                       ]

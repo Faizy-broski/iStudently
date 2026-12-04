@@ -488,7 +488,7 @@ export async function quality(ctx: JcContext, gradeLevelId?: string | null) {
 async function staffNameMap(ids: string[]) {
   const uniq = [...new Set(ids)].filter(Boolean)
   if (!uniq.length) return new Map<string, string>()
-  const { data } = await supabase.from('staff').select('id, profile:profiles(first_name, last_name)').in('id', uniq)
+  const { data } = await supabase.from('staff').select('id, profile:profiles!staff_profile_id_fkey(first_name, last_name)').in('id', uniq)
   return new Map((data ?? []).map((s: any) => {
     const p = Array.isArray(s.profile) ? s.profile[0] : s.profile
     return [s.id, [p?.first_name, p?.last_name].filter(Boolean).join(' ')]

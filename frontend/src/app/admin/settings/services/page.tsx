@@ -70,7 +70,7 @@ export default function ServicesSettingsPage() {
         `${process.env.NEXT_PUBLIC_API_URL}/school-services?active=false${campusId ? `&campus_id=${campusId}` : ''}`, 
         fetcher
     )
-    const { data: gradeLevels } = useSWR<GradeLevel[]>(`${process.env.NEXT_PUBLIC_API_URL}/academics/grade-levels`, fetcher)
+    const { data: gradeLevels } = useSWR<GradeLevel[]>(`${process.env.NEXT_PUBLIC_API_URL}/academics/grades${campusId ? `?school_id=${campusId}` : ''}`, fetcher)
 
     const [isDialogOpen, setIsDialogOpen] = useState(false)
     const [editingService, setEditingService] = useState<Service | null>(null)

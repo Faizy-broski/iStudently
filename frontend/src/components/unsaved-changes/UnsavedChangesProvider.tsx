@@ -85,6 +85,22 @@ export function UnsavedChangesProvider({ children }: Props) {
   // event delegation (capture phase). Covers controlled React inputs too
   // because the browser still fires native DOM events.
   useEffect(() => {
+    // Value each control had before the user touched it, so typing and then undoing
+    // the edit (or re-picking the same option) does not leave the page "dirty".
+    const initial = new WeakMap<Element, string>()
+    const valueOf = (el: HTMLElement): string => {
+      if (el instanceof HTMLInputElement && (el.type === 'checkbox' || el.type === 'radio')) return String(el.checked)
+      if (el instanceof HTMLInputElement || el instanceof HTMLSelectElement || el instanceof HTMLTextAreaElement) return el.value
+      return el.textContent ?? ''
+    }
+    const isTracked = (el: HTMLElement) =>
+      el instanceof HTMLInputElement || el instanceof HTMLSelectElement || el instanceof HTMLTextAreaElement || el.isContentEditable
+
+    const onFocusIn = (e: Event) => {
+      const target = e.target as HTMLElement
+      if (isTracked(target) && !initial.has(target)) initial.set(target, valueOf(target))
+    }
+
     const onInput = (e: Event) => {
       const target = e.target as HTMLElement
 
@@ -94,15 +110,19 @@ export function UnsavedChangesProvider({ children }: Props) {
       // Skip elements (or ancestors) explicitly opted-out
       if (target.closest('[data-no-unsaved-warning]')) return
 
-      // Only track actual form-input elements
-      if (
-        target instanceof HTMLInputElement ||
-        target instanceof HTMLSelectElement ||
-        target instanceof HTMLTextAreaElement ||
-        target.isContentEditable
-      ) {
-        dirtyRef.current = true
-      }
+      if (!isTracked(target)) return
+
+      // Radix Select/Checkbox mirror their value into a hidden native control that fires
+      // change events. Outside a <form> those are page filters (class, date, campus), not
+      // edits, and they made the browser ask "Leave site?" on pages with nothing to save
+      // (Take Attendance, Sections).
+      const hidden = target.getAttribute('aria-hidden') === 'true' || target.closest('[aria-hidden="true"]')
+      if (hidden && !target.closest('form')) return
+
+      // Only a real change counts: compare with the value before the first edit.
+      if (initial.has(target) && initial.get(target) === valueOf(target)) return
+
+      dirtyRef.current = true
     }
 
     // Reset on native form submit (traditional <form> submissions)
@@ -134,12 +154,14 @@ export function UnsavedChangesProvider({ children }: Props) {
       }
     }
 
+    document.addEventListener('focusin', onFocusIn, true)
     document.addEventListener('input', onInput, true)
     document.addEventListener('change', onInput, true)
     document.addEventListener('submit', onSubmit, true)
     document.addEventListener('click', onSaveClick, true)
 
     return () => {
+      document.removeEventListener('focusin', onFocusIn, true)
       document.removeEventListener('input', onInput, true)
       document.removeEventListener('change', onInput, true)
       document.removeEventListener('submit', onSubmit, true)

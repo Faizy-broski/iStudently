@@ -16,6 +16,29 @@ export async function generateUniqueUsername(): Promise<string> {
   throw new Error('Unable to generate unique username after 20 attempts')
 }
 
+/** True when a Postgres/PostgREST error is the unique-username violation (profiles_username_school_unique). */
+export function isUsernameConflict(err: unknown): boolean {
+  const e = err as { code?: string; message?: string } | null
+  return !!e && (e.code === '23505' || /duplicate key/i.test(e.message ?? '')) && /username/i.test(e.message ?? '')
+}
+
+/**
+ * Runs a profile write with the wanted username; when it collides with another user's username,
+ * retries (up to 3 times) with a fresh unique one instead of failing the whole creation.
+ */
+export async function writeProfileWithUsername<T extends { error: unknown }>(
+  username: string | null | undefined,
+  write: (username: string | null) => PromiseLike<T>,
+): Promise<T & { usedUsername: string | null }> {
+  let current: string | null = username ?? null
+  let result = await write(current)
+  for (let i = 0; i < 3 && isUsernameConflict(result.error); i++) {
+    current = await generateUniqueUsername()
+    result = await write(current)
+  }
+  return Object.assign(result, { usedUsername: current })
+}
+
 function generatePlainPassword(): string {
   const chars = 'ABCDEFGHJKLMNPQRSTUVWXYZabcdefghjkmnpqrstuvwxyz23456789'
   return Array.from({ length: 10 }, () =>

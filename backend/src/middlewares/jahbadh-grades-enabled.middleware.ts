@@ -27,16 +27,34 @@ export async function jahbadhPluginActive(schoolId: string, campusId: string | n
   return active
 }
 
+/** Whether the plugin is on for the school row or any of its campus rows (school_settings.school_id). */
+export async function jahbadhPluginActiveAnyCampus(schoolId: string): Promise<boolean> {
+  const cacheKey = `${schoolId}:*`
+  let active = pluginGateCache.get(cacheKey)
+  if (active === undefined) {
+    const { data } = await supabase.from('school_settings').select('active_plugins').eq('school_id', schoolId)
+    active = (data ?? []).some((r: any) => !!r.active_plugins?.jahbadh_grades)
+    pluginGateCache.set(cacheKey, active)
+  }
+  return active
+}
+
 /**
  * Gates every Jahbadh grades route behind school_settings.active_plugins.jahbadh_grades (campus row
- * first, then the school-wide row). Same pattern and cache as qirtasi-enabled.middleware.ts.
+ * first, then the school-wide row; without a campus, any campus row of the school). Same pattern and
+ * cache as qirtasi-enabled.middleware.ts.
  */
 export async function requireJahbadhGradesEnabled(req: AuthRequest, res: Response, next: NextFunction) {
   const schoolId = req.profile?.school_id
   const campusId = (req.query.campus_id as string | undefined) || req.body?.campus_id || req.profile?.campus_id
   if (!schoolId) return res.status(401).json({ success: false, error: 'Unauthorized: No school context' })
   try {
-    if (!(await jahbadhPluginActive(schoolId, campusId))) {
+    let active = await jahbadhPluginActive(schoolId, campusId)
+    // School-level calls (insight settings, phrase bank, excellence categories, …) carry no campus_id
+    // and a main-school admin has no profile campus, while the Plugins page usually turns the plugin on
+    // for a campus row only: pass when it is on for any campus of the caller's school.
+    if (!active && !campusId) active = await jahbadhPluginActiveAnyCampus(schoolId)
+    if (!active) {
       return res.status(403).json({ success: false, error: 'The Jahbadh grades module is not enabled for this school' })
     }
     return next()
@@ -72,10 +90,7 @@ export async function requireJahbadhControlEnabled(req: AuthRequest, res: Respon
       anyCampus = !hit.campus
     }
     let active = await jahbadhPluginActive(schoolId, campusId)
-    if (!active && anyCampus) {
-      const { data } = await supabase.from('school_settings').select('active_plugins').eq('school_id', schoolId)
-      active = (data ?? []).some((r: any) => !!r.active_plugins?.jahbadh_grades)
-    }
+    if (!active && (anyCampus || !campusId)) active = await jahbadhPluginActiveAnyCampus(schoolId)
     if (!active) return res.status(403).json({ success: false, error: 'The Jahbadh grades module is not enabled for this school' })
     return next()
   } catch (err) {

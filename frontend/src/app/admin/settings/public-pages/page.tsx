@@ -15,7 +15,6 @@ import { Card, CardContent, CardHeader, CardTitle, CardDescription } from '@/com
 import { Separator } from '@/components/ui/separator'
 import { toast } from 'sonner'
 import { Globe, Save, Loader2, ExternalLink, Eye, Info } from 'lucide-react'
-import { useAuth } from '@/context/AuthContext'
 import { useCampus } from '@/context/CampusContext'
 import { useTranslations } from 'next-intl'
 import Link from 'next/link'
@@ -35,7 +34,6 @@ const getPageOptions = (t: any) => [
 
 export default function PublicPagesSettingsPage() {
   const t = useTranslations('school.public_pages')
-  const { profile } = useAuth()
   const campusContext = useCampus()
   // Same source used by the Plugins page (Settings → Plugins) to scope
   // active_plugins.public_pages — this config must land on the SAME
@@ -51,26 +49,13 @@ export default function PublicPagesSettingsPage() {
   useEffect(() => {
     setLoading(true)
     getPublicPagesSettings(selectedCampusId).then((res) => {
-      if (res.success && res.data) setConfig(res.data.config)
+      if (res.success && res.data) {
+        setConfig(res.data.config)
+        // The preview link's slug comes with the config: GET /schools/:id is super-admin only.
+        setSchoolSlug(res.data.slug ?? null)
+      }
     }).finally(() => setLoading(false))
   }, [selectedCampusId])
-
-  // Fetch school slug for the preview link
-  useEffect(() => {
-    if (!profile?.school_id) return
-    import('@/lib/api/schools').then(({ getAuthToken }) =>
-      getAuthToken().then(token => {
-        if (!token) return
-        const apiUrl = process.env.NEXT_PUBLIC_API_URL || ''
-        fetch(`${apiUrl}/schools/${profile.school_id}`, {
-          headers: { Authorization: `Bearer ${token}` },
-        })
-          .then(r => r.json())
-          .then(d => { if (d?.data?.slug) setSchoolSlug(d.data.slug) })
-          .catch(() => {})
-      })
-    )
-  }, [profile?.school_id])
 
   const togglePage = (id: PublicPageId) => {
     setConfig(prev => ({

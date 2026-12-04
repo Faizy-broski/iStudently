@@ -193,7 +193,12 @@ export default function AssociateParentPage() {
                   <Combobox
                     options={parentOptions}
                     value={selectedParent}
-                    onValueChange={setSelectedParent}
+                    onValueChange={(id) => {
+                      setSelectedParent(id);
+                      // Preset the relationship from the parent's own type ("Father Only" -> father)
+                      const type = (parents.find((p) => p.id === id)?.metadata as { relationship_type?: string } | null)?.relationship_type;
+                      if (type === "mother" || type === "father" || type === "guardian") setRelationship(type);
+                    }}
                     onSearchChange={setParentSearchQuery}
                     placeholder={isLoadingParents ? t("loading") : t("associate.parentSearchPlaceholder")}
                     emptyMessage={t("associate.noParentsFoundTryDifferent")}

@@ -185,6 +185,23 @@ export const jahbadhOfficialController = {
   }),
 
   // B6-47 one PDF per student ("NN - name.pdf") plus the merged PDF, in one ZIP
+  // A whole grade level: a folder per section (one PDF per student) plus one merged PDF per section.
+  gradeReportCardsBundle: handle(async (req, res) => {
+    const campus = (req.query.campus_id as string) || req.profile?.campus_id || req.profile?.school_id
+    const ctxs = await rc.gradeSectionContexts(req.params.gradeLevelId, campus, req.profile?.school_id, actorOf(req), (req.query.academic_year_id as string) || null)
+    const scope = rc.parseScope(ctxs[0], req.query.scope)
+    const parts = await rc.buildGradeReportCards(ctxs, scope)
+    if (!parts.length) throw new jg.JgError(404, 'No report cards in this grade')
+    const files = []
+    for (const { ctx, cards, options } of parts) {
+      const folder = safeFileName(`${ctx.gradeLevelName} ${ctx.section.name}`)
+      for (const card of cards) {
+        files.push({ name: `${folder}/PDF/${String(card.student.listNumber).padStart(2, '0')} - ${safeFileName(card.student.name)}.pdf`, data: await renderReportCardPdf(card, options) })
+      }
+      files.push({ name: `${folder}/${safeFileName(`الصحائف - ${ctx.gradeLevelName} ${ctx.section.name}`)}.pdf`, data: await renderReportCardsPdf(cards, options) })
+    }
+    sendFile(res, buildZip(files), `report-cards-${ctxs[0].gradeLevelName}-${scope}.zip`, 'application/zip')
+  }),
   reportCardsBundle: handle(async (req, res) => {
     const ctx = await ctxOf(req)
     const scope = rc.parseScope(ctx, req.query.scope)

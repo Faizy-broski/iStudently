@@ -16,10 +16,10 @@ import { Skeleton } from "@/components/ui/skeleton"
 import { Switch } from "@/components/ui/switch"
 import { Textarea } from "@/components/ui/textarea"
 import {
-  jgApi, openMyReportCard, openReportCardsPdf,
+  jgApi, openGradeReportCardsPdf, openMyReportCard, openReportCardsPdf,
   type JgReportCardOptions, type JgReportCardSettings, type JgScope,
 } from "@/lib/api/jahbadh-grades"
-import { downloadReportCardsZip } from "@/lib/api/jahbadh-official"
+import { downloadGradeReportCardsZip, downloadReportCardsZip } from "@/lib/api/jahbadh-official"
 import { jgInsightApi } from "@/lib/api/jahbadh-insight"
 import { decisionTone, fmtMark, fmtPct, type JgAuditIssue } from "@/lib/jahbadh"
 import { JgBlocked, ResultChip, SectionPicker, useJgContext, useJgSection, SectionsBlocked, sectionsReady, type JgBase } from "./shared"
@@ -91,6 +91,10 @@ export function ReportCards({ base }: { base: JgBase }) {
     openReportCardsPdf(sectionId!, scope, { from: from ? fromN : undefined, to: to ? toN : undefined }, campusId).catch((e) => toast.error(e.message))
   const zip = () =>
     downloadReportCardsZip(sectionId!, scope, { from: from ? fromN : undefined, to: to ? toN : undefined }, campusId).catch((e) => toast.error(e.message))
+  // Every section of the selected class's grade level (ranks stay per class).
+  const grade = sections.data?.find((x) => x.id === sectionId)
+  const gradePrint = () => openGradeReportCardsPdf(grade!.grade_level_id, scope, campusId).catch((e) => toast.error(e.message))
+  const gradeZip = () => downloadGradeReportCardsZip(grade!.grade_level_id, scope, campusId).catch((e) => toast.error(e.message))
   const published = pubs.data?.find((p) => p.scope === scope)
   const togglePublish = async () => {
     const res = published ? await jgApi.unpublish(sectionId!, published.id, campusId) : await jgApi.publish(sectionId!, scope, campusId)
@@ -165,6 +169,13 @@ export function ReportCards({ base }: { base: JgBase }) {
                 <p className="text-sm text-muted-foreground">{t("cardsToPrint", { count })}</p>
                 <Button className="w-full" onClick={print} disabled={!count}><Printer className="size-4" />{t("printPdf")}</Button>
                 <Button className="w-full" variant="outline" onClick={zip} disabled={!count}><FileArchive className="size-4" />{t("downloadZip")}</Button>
+                {grade ? (
+                  <div className="space-y-2 border-t pt-3">
+                    <p className="text-sm text-muted-foreground">{t("gradeAllHint", { grade: grade.grade_level_name })}</p>
+                    <Button className="w-full" variant="secondary" onClick={gradePrint}><Printer className="size-4" />{t("printGradePdf")}</Button>
+                    <Button className="w-full" variant="outline" onClick={gradeZip}><FileArchive className="size-4" />{t("downloadGradeZip")}</Button>
+                  </div>
+                ) : null}
               </CardContent>
             </Card>
 

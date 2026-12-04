@@ -488,17 +488,20 @@ export class StudentController {
    * Requires: admin role
    */
   async getImportTemplate(_req: AuthRequest, res: Response): Promise<void> {
+    // grade_level / section are read in "Whole School" mode (names must match the school's grades
+    // and sections); "Single Class" mode ignores them. Email may stay blank unless the school made it
+    // required. Libyan sample row; the BOM makes Excel open the Arabic text as UTF-8.
     const headers = [
       'first_name', 'father_name', 'grandfather_name', 'last_name',
-      'email', 'phone', 'gender', 'date_of_birth', 'national_id'
+      'email', 'phone', 'gender', 'date_of_birth', 'national_id', 'grade_level', 'section'
     ]
     const example = [
-      'John', 'Robert', 'James', 'Smith',
-      'john.smith@school.com', '+1234567890', 'male', '2012-05-14', 'A123456789'
+      'محمد', 'علي', 'أحمد', 'المصراتي',
+      '', '0912345678', 'male', '2014-05-14', '120140000000', 'الصف السادس الابتدائي', 'أ'
     ]
-    const csv = [headers.join(','), example.join(',')].join('\n')
+    const csv = '\uFEFF' + [headers.join(','), example.join(',')].join('\n')
 
-    res.setHeader('Content-Type', 'text/csv')
+    res.setHeader('Content-Type', 'text/csv; charset=utf-8')
     res.setHeader('Content-Disposition', 'attachment; filename="student_import_template.csv"')
     res.send(csv)
   }

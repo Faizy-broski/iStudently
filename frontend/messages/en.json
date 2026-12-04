@@ -451,7 +451,17 @@
     "period": "Period",
     "room": "Room",
     "subjects": "Subjects",
-    "teacher": "Teacher"
+    "teacher": "Teacher",
+    "courses": "Courses",
+    "error_load_data": "Failed to load data",
+    "freq_one_time": "One time",
+    "is_required": "is required",
+    "msg_saved": "{label} saved",
+    "password": "Password",
+    "skipped": "Skipped",
+    "skipped_no_email": "Skipped — no email on file",
+    "student_schedule": "Student Schedule",
+    "unknown": "Unknown"
   },
   "topbar": {
     "searchPlaceholder": "Search pages...",
@@ -684,7 +694,7 @@
     "loan_directory": "Loan Directory",
     "fines": "Fines",
     "textbooks": "Textbooks",
-    "textbooks_overview": "Overview",
+    "textbooks_overview": "Textbooks Overview",
     "textbooks_matrix": "Delivery Matrix",
     "textbooks_dashboard": "Dashboard",
     "textbooks_return_mode": "Return Mode",
@@ -702,6 +712,12 @@
     "automatic_records": "Automatic Records",
     "exceptions": "Exceptions",
     "add_exceptions": "Add Exceptions",
+    "attendance_summary": "Attendance Summary",
+    "print_attendance_sheets": "Print Attendance Sheets",
+    "take_missing_attendance": "Take Missing Attendance",
+    "send_days_absent": "Email Parents: Days Absent",
+    "email_reminders": "Email Reminders",
+    "pending_alerts": "Pending Alerts",
     "take_attendance": "Take Attendance",
     "hostel": "Hostel",
     "buildings": "Buildings",
@@ -873,7 +889,11 @@
     "jahbadh_marking_sheets": "Teacher's marking sheet",
     "jahbadh_infographics": "Infographics",
     "jahbadh_quiz_grading": "Quiz auto-grading",
-    "jahbadh_lab": "Jahbadh Lab"
+    "jahbadh_lab": "Jahbadh Lab",
+    "send_report_cards_students": "Send Report Cards to Students",
+    "send_report_cards_parents": "Send Report Cards to Parents",
+    "send_balances_students": "Send Balances to Students",
+    "send_balances_parents": "Send Balances to Parents"
   },
   "dashboard": {
     "welcome_back": "Welcome back, {name}!",
@@ -2229,7 +2249,9 @@
         "th_room": "Room",
         "th_assigned": "Assigned On",
         "th_status": "Status",
-        "th_actions": "Actions"
+        "th_actions": "Actions",
+        "confirm_release_student": "Release this student from the hostel?",
+        "msg_assign_error": "Could not assign the student"
       },
       "visits": {
         "header_title": "Hostel Visits",
@@ -2271,7 +2293,9 @@
         "th_status": "Status",
         "th_actions": "Actions",
         "msg_checkout_success": "Visitor checked out successfully",
-        "msg_checkout_error": "Failed to check out visitor"
+        "msg_checkout_error": "Failed to check out visitor",
+        "confirm_checkout": "Check this visitor out?",
+        "msg_create_error": "Could not record the visit"
       },
       "fees": {
         "header_title": "Rental Fees",
@@ -2572,7 +2596,12 @@
       "mission_placeholder": "Enter school mission statement...",
       "tab_reorder_desc": "Drag or move tabs to change their display order on the School Details page.",
       "vision_default": "To be a leading educational institution producing generations capable of innovation, excellence, and effective contribution to building an advanced society, while preserving cultural and core values.",
-      "mission_default": "Providing outstanding education and developing students academic and personal skills through an inspiring, innovative learning environment grounded in modern educational methods."
+      "mission_default": "Providing outstanding education and developing students academic and personal skills through an inspiring, innovative learning environment grounded in modern educational methods.",
+      "coordinates_hint": "Right-click the school's location on Google Maps and copy the coordinates shown at the top of the menu.",
+      "latitude": "Latitude",
+      "longitude": "Longitude",
+      "location_on_map": "Location on Map",
+      "open_in_google_maps": "Open in Google Maps"
     },
     "academic_years": {
       "title": "School Configuration",
@@ -2680,7 +2709,8 @@
       "freq_monthly": "Monthly",
       "freq_quarterly": "Quarterly",
       "freq_yearly": "Yearly",
-      "freq_one_time": "One-Time"
+      "freq_one_time": "One-Time",
+      "btn_save_error": "Failed to save the service"
     },
     "email_reminders": {
       "title": "Email Reminders",
@@ -3689,7 +3719,8 @@
         "type_subject": "Subject",
         "type_course": "Course",
         "type_cp": "Course Period",
-        "hint_short_name_required": "Tip: fill in a unique Short Name (e.g. ara1, ara2) when adding multiple periods for the same teacher."
+        "hint_short_name_required": "Tip: fill in a unique Short Name (e.g. ara1, ara2) when adding multiple periods for the same teacher.",
+        "msg_save_error": "Failed to save the course"
       },
       "student_schedule": {
         "title": "Student Schedule",
@@ -4397,7 +4428,7 @@
         "system_info": "System Information",
         "access_role_title": "Access Role",
         "access_role_desc": "Restrict this student's login to a specific role's permissions.",
-        "access_role_default": "Default (full access)",
+        "access_role_default": "Default (role features)",
         "student_number": "Student Number / Roll No",
         "grade_level": "Grade Level",
         "section": "Section",
@@ -4478,7 +4509,8 @@
         "age": "Age",
         "years": "Years",
         "months": "Months",
-        "days": "Days"
+        "days": "Days",
+        "select_section": "Select section"
       },
       "bulk_import": {
         "title": "Bulk Import Students",
@@ -4839,6 +4871,9 @@
         "letter_editor": "Letter Editor",
         "letter_editor_desc": "Write your letter and use placeholders for personalized content",
         "insert_field": "Insert Field:",
+        "select_placeholder": "Select a field to insert",
+        "students_selected_summary": "{count} student(s) selected: one letter each",
+        "download_pdf_count": "Download PDF ({count})",
         "select_field": "Select a field to insert",
         "select_students": "Select Students",
         "select_students_desc": "Select students to receive the letter",
@@ -4942,7 +4977,16 @@
         "column": "Column",
         "rows_count": "{count} rows",
         "points": "pts",
-        "row": "Row"
+        "row": "Row",
+        "add": "Add",
+        "course": "Course",
+        "error": "Error",
+        "error_occurred": "Failed to load gradebook breakdown",
+        "na": "N/A",
+        "name": "Name",
+        "select_period_placeholder": "Select period",
+        "skipped": "Skipped",
+        "skipped_no_email": "Skipped — no email on file"
       },
       "import_grades": {
         "title": "Import Gradebook Grades",
@@ -5168,7 +5212,8 @@
         "breakdown_label": "Breakdown",
         "th_title": "TITLE",
         "th_gpa_value": "GPA VALUE",
-        "th_num_students": "NUMBER OF STUDENTS"
+        "th_num_students": "NUMBER OF STUDENTS",
+        "total": "Total"
       },
       "historical_grades": {
         "title": "Historical Grades",
@@ -5311,7 +5356,8 @@
         "title_required": "Title is required",
         "points_positive": "Points must be greater than 0",
         "select_type_error": "Select an assignment type",
-        "select_period_error": "Select at least one course period"
+        "select_period_error": "Select at least one course period",
+        "points_placeholder": "Points"
       },
       "grading_scales": {
         "title": "Grading Scales",
@@ -5621,7 +5667,8 @@
         "delete_confirm_category": "Are you sure you want to delete this category?",
         "msg_save_success": "Inventory saved successfully",
         "msg_save_error": "Failed to save inventory",
-        "loading": "Loading..."
+        "loading": "Loading...",
+        "btn_cancel": "Cancel"
       },
       "snapshots": {
         "title": "Inventory Snapshots",
@@ -5703,7 +5750,7 @@
         "label_time": "Time",
         "label_comments": "Comments",
         "placeholder_comments": "Additional notes or remarks...",
-        "option_unauthorized": "Unauthorized",
+        "option_unauthorized": "Mark as unauthorized entry/exit",
         "btn_submit_bulk": "Add Records to Selected Students",
         "card_details_title": "Record Details",
         "placeholder_checkpoint": "Select checkpoint",
@@ -5735,7 +5782,11 @@
         "msg_no_records": "No recent records",
         "btn_view_all": "View all",
         "msg_records_appear_here": "Records will appear here as people pass through checkpoints",
-        "btn_change": "Change"
+        "btn_change": "Change",
+        "common": {
+          "selectAll": "Select all"
+        },
+        "msg_error_load_students": "Failed to load students"
       },
       "checkpoints": {
         "page_title": "Checkpoints",
@@ -5817,7 +5868,9 @@
         "msg_no_data": "No evening leaves found",
         "msg_save_success": "Evening leave saved successfully",
         "msg_delete_confirm": "Delete this evening leave?",
-        "msg_error": "An error occurred"
+        "msg_error": "An error occurred",
+        "btn_change": "Change",
+        "msg_searching": "Searching..."
       },
       "mass_evening_leaves": {
         "page_title": "Mass Add Evening Leaves",
@@ -5894,7 +5947,8 @@
         "table_col_action": "Action",
         "btn_mark_collected": "Mark Collected",
         "msg_loading": "Loading packages...",
-        "msg_no_data": "No packages found"
+        "msg_no_data": "No packages found",
+        "btn_change": "Change"
       },
       "automatic_records": {
         "page_title": "Automatic Records",
@@ -6022,7 +6076,10 @@
         "label_reason": "Reason",
         "msg_error_load_students": "Failed to load students/users",
         "label_from": "From",
-        "placeholder_reason": "Reason (optional)"
+        "placeholder_reason": "Reason (optional)",
+        "common": {
+          "all": "All"
+        }
       },
       "take_attendance": {
         "page_title": "Teacher Programs – Take Attendance",
@@ -6070,7 +6127,11 @@
         "status_present": "Present",
         "status_late": "Tardy",
         "msg_error_save": "Could not save attendance",
-        "placeholder_search_teacher": "Search teachers…"
+        "placeholder_search_teacher": "Search teachers…",
+        "common": {
+          "all": "All"
+        },
+        "table_col_employee_id": "Employee ID"
       },
       "report": {
         "page_title": "Entry & Exit Records",
@@ -6207,13 +6268,13 @@
       "delete_success": "Profile deleted",
       "delete_failed": "Failed to delete profile",
       "system_protected": "Default profiles cannot be deleted.",
-      "no_profile": "Default (Full Access)",
+      "no_profile": "Default (role features)",
       "no_profiles": "No profiles yet. Create one to get started.",
       "select_profile_hint": "Select a profile to choose what it can access",
       "check_all": "All",
       "assign_profile": "User Role",
       "user_role": "User Role",
-      "default_full_access": "Default (Full Access)",
+      "default_full_access": "Default (role features)",
       "access_denied": "You do not have permission to access that page."
     }
   },
@@ -6621,7 +6682,8 @@
       "gradeLevel": "Grade Level",
       "category": "Category",
       "period": "Period",
-      "actions": "Actions"
+      "actions": "Actions",
+      "failed": "Operation failed"
     },
     "services": {
       "title": "School Services",
@@ -6777,7 +6839,12 @@
       "familyFilter": "Family",
       "familyAll": "All students",
       "familyWithSiblings": "With siblings only",
-      "familyWithoutSiblings": "Without siblings only"
+      "familyWithoutSiblings": "Without siblings only",
+      "failedPrintChallan": "Failed to print the challan",
+      "istudentlyId": "Student ID",
+      "section": "Section",
+      "selectStudentFirst": "Select a student first",
+      "takeAttendance_none": "N/A"
     },
     "payments": {
       "title": "Payments",
@@ -6873,7 +6940,9 @@
       "city": "City",
       "state": "State",
       "zipCode": "Zip Code",
-      "codes_save": "Save"
+      "codes_save": "Save",
+      "pleaseSelectCampus": "Please select a campus first",
+      "selectCampus": "Select a campus"
     },
     "balances": {
       "title": "Student Balances",
@@ -6977,7 +7046,14 @@
       "balanceDue": "Balance Due",
       "pleasePayBy": "Please pay by the due date to avoid late fees.",
       "generatedOn": "Generated on",
-      "selectCampus": "Please select a campus."
+      "selectCampus": "Please select a campus.",
+      "dueDate": "Due Date",
+      "feeMonth": "Fee Month",
+      "grade": "Grade",
+      "invoiceNum": "Invoice No.",
+      "studentId": "Student ID",
+      "studentName": "Student Name",
+      "tuitionFee": "Tuition Fee"
     },
     "printReceipts": {
       "title": "Print Receipts",
@@ -7017,7 +7093,8 @@
       "combineByFamily": "Combine by Family",
       "familyTotalBalance": "Total Family Balance",
       "familyReceiptLabel": "FAMILY PAYMENT RECEIPT",
-      "noBalanceRecord": "No balance on record"
+      "noBalanceRecord": "No balance on record",
+      "cash": "Cash"
     },
     "statusPaid": "Paid",
     "statusUnpaid": "Unpaid",
@@ -7126,7 +7203,8 @@
       "selectAtLeastOneStudent": "Please select at least one student",
       "selectRelationshipType": "Please select a relationship type",
       "fillRequiredCustomFields": "Please fill in all required custom fields",
-      "fixFormErrors": "Please fix the errors in the form"
+      "fixFormErrors": "Please fix the errors in the form",
+      "fieldRequired": "{field} is required"
     },
     "backToParents": "Back to Parents",
     "viewingCount": "Viewing {current} of {total} parents",
@@ -7141,7 +7219,7 @@
     "systemInformation": "System Information",
     "accessRoleTitle": "Access Role",
     "accessRoleDesc": "Restrict this parent's login to a specific role's permissions.",
-    "accessRoleDefault": "Default (full access)",
+    "accessRoleDefault": "Default (role features)",
     "notes": "Notes",
     "notProvided": "Not provided",
     "tabs": {
@@ -7156,7 +7234,7 @@
       "email": "Email",
       "phone": "Phone",
       "phoneNumber": "Phone Number",
-      "cnic": "CNIC / ID Number",
+      "cnic": "National ID Number",
       "city": "City",
       "state": "State / Province",
       "country": "Country",
@@ -7182,8 +7260,8 @@
       "firstName": "First Name",
       "lastName": "Last Name",
       "email": "email@example.com",
-      "phone": "+92 XXX XXXXXXX",
-      "cnic": "XXXXX-XXXXXXX-X",
+      "phone": "+218 9X XXXXXXX",
+      "cnic": "National ID number",
       "occupation": "e.g., Teacher, Engineer",
       "workplace": "Company/Organization name",
       "monthlyIncome": "Monthly income",
@@ -8170,7 +8248,11 @@
     "libraryIncidentsSubtitle": "Discipline referrals marked library-related, such as damaged or lost books",
     "noLibraryIncidents": "No library incidents",
     "noLibraryIncidentsDesc": "No library-related referrals on record.",
-    "libraryIncidentCount": "{count, plural, one {# incident} other {# incidents}}"
+    "libraryIncidentCount": "{count, plural, one {# incident} other {# incidents}}",
+    "actions": "Actions",
+    "no": "No",
+    "noChartableFields": "No chartable fields available",
+    "page_info": "Page {page} of {totalPages} ({total} total)"
   },
   "entryExit": {
     "title": "Entry & Exit",
@@ -8901,7 +8983,8 @@
     "wordsReadCorrectly": "Words Read Correctly",
     "comprehensionBonus": "Comprehension Bonus",
     "viewLeaderboard": "View Leaderboard",
-    "readAnother": "Read Another Text"
+    "readAnother": "Read Another Text",
+    "editText": "Edit Text"
   },
   "quiz": {
     "title": "Quizzes",
@@ -9016,7 +9099,9 @@
     "errors": {
       "titleRequired": "Question is required",
       "failedToSave": "Failed to save",
-      "failedToSaveQuiz": "Failed to save quiz"
+      "failedToSaveQuiz": "Failed to save quiz",
+      "blueprintEmpty": "Blueprint must include at least one question.",
+      "coursePeriodRequired": "Select a course period so the blueprint knows which subject to pull from."
     },
     "actions": {
       "manageQuestions": "Manage Questions",
@@ -9071,7 +9156,8 @@
     "blueprintTip": "Tip: for fully distinct forms, each tier needs at least (count * forms) questions in the bank.",
     "unlockAt": "Unlock at (optional)",
     "lockoutWindow": "Lockout window (min)",
-    "lockoutPlaceholder": "e.g. 5"
+    "lockoutPlaceholder": "e.g. 5",
+    "editQuiz": "Edit Quiz"
   },
   "staffAbsences": {
     "title": "Staff Absences",
@@ -9900,7 +9986,9 @@
     "email_body_placeholder_short": "Email body...",
     "email_reply_to_placeholder": "reply@example.com",
     "email_copy_to_placeholder": "admin@example.com",
-    "email_test_placeholder": "Optional – all go here"
+    "email_test_placeholder": "Optional – all go here",
+    "skipped": "Skipped",
+    "skipped_no_email": "Skipped — no email on file"
   },
   "arabicFluency": {
     "title": "Arabic Fluency طلاقة الفصحى — Reading Drills"
@@ -10099,7 +10187,9 @@
     "linkExpired": "This signup link has expired.",
     "linkMaxed": "This signup link has reached its maximum number of uses.",
     "linkInactive": "This signup link is no longer active.",
-    "contactAdmin": "Contact Your Administrator"
+    "contactAdmin": "Contact Your Administrator",
+    "expires": "Expires",
+    "seatsLeft": "seats left"
   },
   "filters": {
     "search": "Search...",
@@ -12989,6 +13079,29 @@
       "archived_banner": "This conversation is archived and visible to school administration",
       "write_placeholder": "Write a message…"
     },
+    "audit_actions": {
+      "album_created": "Album created",
+      "comment_created": "Comment added",
+      "consent_granted": "Consent granted",
+      "consent_withdrawn": "Consent withdrawn",
+      "event_created": "Event created",
+      "group_created": "Group created",
+      "media_deleted": "Media deleted",
+      "media_tagging_confirmed": "Media tagging confirmed",
+      "media_uploaded": "Media uploaded",
+      "post_approval_rejected": "Post approval rejected",
+      "post_blocked": "Post blocked",
+      "post_created": "Post created",
+      "post_deleted": "Post deleted",
+      "post_post_hoc_reviewed": "Post reviewed after publishing",
+      "post_published_emergency": "Post published (emergency)",
+      "post_published": "Post published",
+      "post_reviewed_approved": "Post approved",
+      "post_reviewed_rejected": "Post rejected",
+      "post_submitted": "Post submitted for review",
+      "story_created": "Story created",
+      "thread_created": "Thread created"
+    },
     "supervisor": {
       "dashboard_title": "Municipal Oversight",
       "dashboard_subtitle": "Aggregate compliance metrics only — no post, photo, or message content is ever shown here.",
@@ -13213,7 +13326,8 @@
       "tajweed": "Tajweed",
       "exam": "Exam",
       "nextStudent": "Next Student",
-      "timer": "Time"
+      "timer": "Time",
+      "riwayah": "Riwayah"
     },
     "quranReader": {
       "title": "Quran",
@@ -14301,6 +14415,9 @@
     "results": "Final results",
     "secondRound": "Failing & second round",
     "printResults": "Print results (PDF)",
+    "printGradePdf": "Print the whole grade (PDF)",
+    "downloadGradeZip": "Download the whole grade (ZIP)",
+    "gradeAllHint": "All sections of {grade}: one file for every student of the grade. Ranks stay per class.",
     "printPdf": "Print (PDF)",
     "sampleCard": "Sample report card",
     "stageLocks": "Stage locks",

@@ -425,7 +425,7 @@ export default function StudentDashboardPage() {
                     </div>
                     <div>
                       <p className="text-[10px] font-bold text-gray-400 dark:text-slate-500 uppercase tracking-wider">{t('campus.email')}</p>
-                      <p className="text-[11px] text-gray-600 dark:text-slate-400 font-medium mt-0.5 truncate">{campus?.contact_email || 'contact@istudents.ly'}</p>
+                      <p className="text-[11px] text-gray-600 dark:text-slate-400 font-medium mt-0.5 truncate">{campus?.contact_email || 'contact@istudent.ly'}</p>
                     </div>
                   </div>
                 </div>

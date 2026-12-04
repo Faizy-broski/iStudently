@@ -2,7 +2,7 @@ import { supabase } from '../config/supabase'
 import { SAFE_PROFILE_COLUMNS } from '../utils/profile-columns'
 import bcrypt from 'bcrypt'
 import { Student, CreateStudentDTO, UpdateStudentDTO } from '../types'
-import { generateCredentials, applyCredentialUpdate } from './username.service'
+import { generateCredentials, applyCredentialUpdate, writeProfileWithUsername } from './username.service'
 import { encryptSecret } from '../utils/crypto'
 import { generatePlaceholderEmail, redactPlaceholderEmail, withRedactedEmail } from '../utils/email.util'
 import { getCurrentAcademicYear } from './academics.service'
@@ -76,6 +76,19 @@ const REPORT_CARD_ENUMS: Partial<Record<(typeof REPORT_CARD_FIELDS)[number], rea
  * keeps working on a database where migrations/jahbadh_grades.sql has not been run yet.
  * On update an empty string clears the field.
  */
+/**
+ * The add/edit forms put the admission date in custom_fields.academic; the students column
+ * (used by enrollment start dates and admission reports) stayed null. Returns the date to
+ * write to the column, or undefined when the payload carries none.
+ */
+export function admissionDateOf(data: { admission_date?: unknown; custom_fields?: unknown }): string | null | undefined {
+  const cf = data.custom_fields as { academic?: { admission_date?: unknown } } | undefined
+  const raw = data.admission_date !== undefined ? data.admission_date : cf?.academic?.admission_date
+  if (raw === undefined) return undefined
+  if (raw === null || raw === '') return null
+  return typeof raw === 'string' && /^\d{4}-\d{2}-\d{2}/.test(raw) ? raw.slice(0, 10) : undefined
+}
+
 function reportCardFields(data: Partial<Record<(typeof REPORT_CARD_FIELDS)[number], string | null>>, update = false) {
   const out: Record<string, string | null> = {}
   for (const k of REPORT_CARD_FIELDS) {
@@ -384,7 +397,7 @@ export class StudentService {
           .select('id, profile:profiles!inner(id)')
           .eq('school_id', schoolId)
           .or(
-            `first_name.ilike.%${term}%,last_name.ilike.%${term}%,father_name.ilike.%${term}%,grandfather_name.ilike.%${term}%`,
+            `first_name.ilike.%${term}%,last_name.ilike.%${term}%,father_name.ilike.%${term}%,grandfather_name.ilike.%${term}%,email.ilike.%${term}%`,
             { foreignTable: 'profiles' }
           ),
       ])
@@ -466,10 +479,8 @@ export class StudentService {
       query = query.in('section_id', sectionIds)
     }
 
-    // Apply the search filter resolved above (student_number or name match).
-    if (searchMatchedIds) {
-      query = query.in('id', searchMatchedIds)
-    }
+    // The search match (searchMatchedIds) is applied in memory after the fetch: a `.in('id', ...)`
+    // with hundreds of uuids makes the request URL too long ("fetch failed", HTTP 500).
 
     // Apply active/inactive filter (requires inner join on profile, added above)
     if (isActive !== undefined) {
@@ -486,10 +497,8 @@ export class StudentService {
         if (siblingIds.length === 0) {
           return { students: [], pagination: { total: 0, page, limit, totalPages: 0 } }
         }
-        query = query.in('id', siblingIds)
-      } else if (siblingIds.length > 0) {
-        query = query.not('id', 'in', `(${siblingIds.join(',')})`)
       }
+      // Applied in memory below (same URL-length reason as the search ids).
     }
 
     // Fetch all matching rows (no server-side pagination/count) so sorting
@@ -503,7 +512,16 @@ export class StudentService {
       throw new Error(`Failed to fetch students: ${error.message}`)
     }
 
-    const sorted = sortStudents(data || [], sortKey, sortDir)
+    let rows: any[] = data || []
+    if (searchMatchedIds) {
+      const matched = new Set(searchMatchedIds)
+      rows = rows.filter((r) => matched.has(r.id))
+    }
+    if (hasSiblings !== undefined) {
+      rows = rows.filter((r) => siblingCountMap.has(r.id) === hasSiblings)
+    }
+
+    const sorted = sortStudents(rows, sortKey, sortDir)
 
     const total = sorted.length
     const paginated = sorted.slice(offset, offset + limit)
@@ -677,10 +695,11 @@ export class StudentService {
       const hashedPassword = generatedPassword ? await bcrypt.hash(generatedPassword, 10) : undefined
 
       // Now create/update the profile with the auth user's ID
-      const { data: newProfile, error: profileError } = await supabase
+      const createdProfileId = profileId
+      const { data: newProfile, error: profileError } = await writeProfileWithUsername(username || studentData.student_number || null, (uname) => supabase
         .from('profiles')
         .upsert({
-          id: profileId,
+          id: createdProfileId,
           school_id: studentData.school_id,
           role: 'student',
           first_name: studentData.first_name,
@@ -690,7 +709,7 @@ export class StudentService {
           email: emailForAuth,
           phone: studentData.phone,
           profile_photo_url: studentData.profile_photo_url,
-          username: username || studentData.student_number || null,
+          username: uname,
           gender: studentData.gender,
           date_of_birth: studentData.date_of_birth,
           national_id: studentData.national_id,
@@ -703,7 +722,7 @@ export class StudentService {
           is_active: true
         })
         .select('id')
-        .single()
+        .single())
 
       if (profileError) {
         // If profile creation fails, try to clean up the auth user
@@ -741,6 +760,7 @@ export class StudentService {
         medical_info: studentData.medical_info || {},
         custom_fields: studentData.custom_fields || {},
         ...reportCardFields(studentData),
+        admission_date: admissionDateOf(studentData) ?? null,
       })
       .select(`
         *,
@@ -1151,6 +1171,8 @@ export class StudentService {
     if (updateData.medical_info !== undefined) studentUpdates.medical_info = updateData.medical_info
     if (updateData.custom_fields !== undefined) studentUpdates.custom_fields = updateData.custom_fields
     Object.assign(studentUpdates, reportCardFields(updateData, true))
+    const admissionDate = admissionDateOf(updateData)
+    if (admissionDate !== undefined) studentUpdates.admission_date = admissionDate
     if (updateData.confidential_family_status !== undefined && canWriteConfidentialFamilyStatus(callerRole)) {
       studentUpdates.confidential_family_status = updateData.confidential_family_status
     }

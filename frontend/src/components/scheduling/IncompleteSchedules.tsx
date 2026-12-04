@@ -6,7 +6,7 @@ import { useAuth } from "@/context/AuthContext"
 import { useAcademic } from "@/context/AcademicContext"
 import { useCampus } from "@/context/CampusContext"
 import * as studentsApi from "@/lib/api/students"
-import { getStudentSchedule } from "@/lib/api/scheduling"
+import { getActivePeriodsForStudents, type StudentActivePeriod } from "@/lib/api/scheduling"
 import { getGlobalPeriods, type GlobalPeriod } from "@/lib/api/teachers"
 import { CalendarDays, Download, Search, Check, X } from "lucide-react"
 import { Input } from "@/components/ui/input"
@@ -48,7 +48,7 @@ export function IncompleteSchedules() {
   const { data: studentsData } = useSWR(
     user ? ["incomplete-schedules-students", campusId] : null,
     async () => {
-      const res = await studentsApi.getStudents({ limit: 1000, campus_id: campusId })
+      const res = await studentsApi.getStudents({ limit: 1000, is_active: true, campus_id: campusId })
       if (!res.success) throw new Error(res.error || "Failed")
       return res.data || []
     },
@@ -71,94 +71,56 @@ export function IncompleteSchedules() {
 
     const fetchAll = async () => {
       setLoading(true)
-      // Process in batches of 10 to avoid overwhelming the API
-      const batchSize = 10
-      const results: StudentWithPeriods[] = []
-
-      for (let i = 0; i < students.length; i += batchSize) {
-        if (cancelled) break
-        const batch = students.slice(i, i + batchSize)
-
-        const batchResults = await Promise.allSettled(
-          batch.map(async (student) => {
-            try {
-              const schedules = await getStudentSchedule(student.id, academicYearId)
-              // Build period map — check which periods the student has active enrollments in
-              const periodMap: Record<string, boolean> = {}
-              const activeSchedules = schedules.filter((s) => !s.end_date)
-
-              for (const period of periods) {
-                // A student has a period covered if they have any active enrollment
-                // whose course_period matches this period (via course_period nested data)
-                const hasPeriod = activeSchedules.some((s) => {
-                  if (s.course_period?.period_id === period.id) return true
-                  if (s.course_period?.period?.id === period.id) return true
-                  // fallback: check days/short_name match
-                  if (s.course_period?.short_name === period.short_name) return true
-                  if (s.course_period?.days?.includes(period.short_name)) return true
-                  return false
-                })
-                periodMap[period.id] = hasPeriod
-              }
-
-              const isIncomplete = periods.some((p) => !periodMap[p.id])
-
-              const name = [
-                student.profile?.first_name,
-                student.profile?.father_name,
-                student.profile?.last_name,
-              ]
-                .filter(Boolean)
-                .join(" ")
-
-              return {
-                id: student.id,
-                student_name: name || "—",
-                student_number: student.student_number,
-                grade_level: student.grade_level || "—",
-                periodMap,
-                isIncomplete,
-              }
-            } catch {
-              const name = [
-                student.profile?.first_name,
-                student.profile?.father_name,
-                student.profile?.last_name,
-              ]
-                .filter(Boolean)
-                .join(" ")
-
-              // If fetch fails, mark all periods as missing
-              const periodMap: Record<string, boolean> = {}
-              for (const p of periods) periodMap[p.id] = false
-
-              return {
-                id: student.id,
-                student_name: name || "—",
-                student_number: student.student_number,
-                grade_level: student.grade_level || "—",
-                periodMap,
-                isIncomplete: true,
-              }
-            }
-          })
-        )
-
-        for (const r of batchResults) {
-          if (r.status === "fulfilled") results.push(r.value)
+      // One bulk request per 500 students instead of one request per student: the per-student
+      // loop took minutes on a 550-student school and the page looked stuck on "Loading".
+      const byStudent = new Map<string, StudentActivePeriod[]>()
+      let failed = false
+      try {
+        for (let i = 0; i < students.length; i += 500) {
+          const rows = await getActivePeriodsForStudents(students.slice(i, i + 500).map((s) => s.id), academicYearId)
+          for (const r of rows) {
+            const list = byStudent.get(r.student_id) ?? []
+            list.push(r)
+            byStudent.set(r.student_id, list)
+          }
         }
+      } catch {
+        failed = true
       }
+      if (cancelled) return
 
-      if (!cancelled) {
-        // Only show incomplete students
-        setStudentsWithPeriods(results.filter((s) => s.isIncomplete))
-        setLoading(false)
-      }
+      const results: StudentWithPeriods[] = students.map((student) => {
+        const active = byStudent.get(student.id) ?? []
+        const periodMap: Record<string, boolean> = {}
+        for (const period of periods) {
+          periodMap[period.id] = !failed && active.some((s) =>
+            s.period_id === period.id ||
+            s.short_name === period.short_name ||
+            (!!s.days && s.days.includes(period.short_name))
+          )
+        }
+        const name = [student.profile?.first_name, student.profile?.father_name, student.profile?.last_name]
+          .filter(Boolean)
+          .join(" ")
+        return {
+          id: student.id,
+          student_name: name || "—",
+          student_number: student.student_number,
+          grade_level: student.grade_level || "—",
+          periodMap,
+          isIncomplete: periods.some((p) => !periodMap[p.id]),
+        }
+      })
+
+      // Only show incomplete students
+      setStudentsWithPeriods(results.filter((s) => s.isIncomplete))
+      setLoading(false)
     }
 
     fetchAll()
     return () => {
       cancelled = true
+      setLoading(false)
     }
   }, [students, academicYearId, periods])
 

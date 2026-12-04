@@ -41,6 +41,9 @@ router.post('/mass-enroll', requireAdmin, bodyStudents, bodyCp, schedulingContro
 // POST /scheduling/mass-drop             - Mass drop students (admin)
 router.post('/mass-drop', requireAdmin, bodyStudents, bodyCp, schedulingController.massDrop)
 
+// POST /scheduling/active-periods        - Active course periods of many students (Incomplete Schedules, admin)
+router.post('/active-periods', requireAdmin, bodyStudents, schedulingController.getActivePeriodsForStudents)
+
 // ============================================================================
 // STUDENT SCHEDULE VIEWS
 // ============================================================================

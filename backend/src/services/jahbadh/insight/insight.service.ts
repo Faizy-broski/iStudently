@@ -136,7 +136,7 @@ export async function subjectTeachers(ctx: JgSectionContext): Promise<Record<str
   if (!bySubject.size) return {}
   const [{ data: links }, { data: staff }] = await Promise.all([
     supabase.from('jg_subject_links').select('jg_subject_id, subject_id').eq('grade_level_id', ctx.section.grade_level_id).in('subject_id', [...bySubject.keys()]),
-    supabase.from('staff').select('id, profile_id, profile:profiles(first_name, father_name, last_name)').in('id', [...new Set(bySubject.values())]),
+    supabase.from('staff').select('id, profile_id, profile:profiles!staff_profile_id_fkey(first_name, father_name, last_name)').in('id', [...new Set(bySubject.values())]),
   ])
   const staffBy = new Map(((staff ?? []) as any[]).map((s) => {
     const p = Array.isArray(s.profile) ? s.profile[0] : s.profile

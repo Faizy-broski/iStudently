@@ -150,6 +150,21 @@ export async function massDrop(studentIds: string[], coursePeriodId: string, end
 
 // ── Student Schedule ────────────────────────────────────────────────────
 
+export interface StudentActivePeriod {
+  student_id: string
+  period_id: string | null
+  short_name: string | null
+  days: string | null
+}
+
+/** Active course periods of many students in one call (Incomplete Schedules). */
+export async function getActivePeriodsForStudents(studentIds: string[], academicYearId: string): Promise<StudentActivePeriod[]> {
+  return authFetch<StudentActivePeriod[]>(`${API_URL}/scheduling/active-periods`, {
+    method: 'POST',
+    body: JSON.stringify({ student_ids: studentIds, academic_year_id: academicYearId }),
+  })
+}
+
 export async function getStudentSchedule(studentId: string, academicYearId: string): Promise<StudentSchedule[]> {
   const params = new URLSearchParams({ academic_year_id: academicYearId })
   return authFetch<StudentSchedule[]>(`${API_URL}/scheduling/student/${studentId}?${params}`)

@@ -66,7 +66,9 @@ export default function NewInspectionVisit() {
               {schools.isLoading ? (
                 <Text className="text-muted-foreground text-sm">{k('loading_campuses')}</Text>
               ) : !list.length ? (
-                <Text className="text-muted-foreground text-sm">{k('no_assigned_campuses')}</Text>
+                <View className="border-border bg-muted/40 rounded-lg border p-3">
+                  <Text className="text-foreground text-sm">{k('no_assigned_campuses')}</Text>
+                </View>
               ) : (
                 <Picker value={f.school || null} onChange={(v) => set({ school: v })} placeholder={k('field_campus_placeholder')} options={list.map((s) => ({ value: s.id, label: s.name }))} />
               )}
@@ -76,10 +78,9 @@ export default function NewInspectionVisit() {
               <Picker value={f.type} onChange={(v) => set({ type: v as InspectorVisitType })} options={TYPES.map((x) => ({ value: x, label: k(`visit_type_${x}`) }))} />
             </View>
             <DateField label={k('field_date')} value={f.date || null} onChange={(v) => set({ date: v })} />
-            <View className="flex-row gap-2">
-              <TimeField className="flex-1" label={k('field_start_time')} value={f.start} onChange={(v) => set({ start: v })} />
-              <TimeField className="flex-1" label={k('field_end_time')} value={f.end} onChange={(v) => set({ end: v })} />
-            </View>
+            {/* One per row: two hour+minute pairs side by side are wider than a phone screen. */}
+            <TimeField label={k('field_start_time')} value={f.start} onChange={(v) => set({ start: v })} />
+            <TimeField label={k('field_end_time')} value={f.end} onChange={(v) => set({ end: v })} />
             <View className="gap-1.5">
               <Label>{k('field_purpose')}</Label>
               <Textarea value={f.purpose} onChangeText={(v) => set({ purpose: v })} placeholder={k('field_purpose_placeholder')} />

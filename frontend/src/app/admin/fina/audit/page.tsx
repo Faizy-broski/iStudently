@@ -15,6 +15,9 @@ import { searchAuditLog, type FinaAuditLogRow } from '@/lib/api/fina-audit'
 // filter here.
 export default function AdminFinaAuditPage() {
   const t = useTranslations('fina.supervisor')
+  const tActions = useTranslations('fina.audit_actions')
+  // Readable name for an audit action code; unknown codes are shown as stored.
+  const actionLabel = (code: string) => { const key = code.replace(/\./g, '_'); return tActions.has(key) ? tActions(key) : code }
   const [action, setAction] = useState('')
   const [from, setFrom] = useState('')
   const [to, setTo] = useState('')
@@ -99,7 +102,7 @@ export default function AdminFinaAuditPage() {
                 {rows.map((row) => (
                   <TableRow key={row.id}>
                     <TableCell className="whitespace-nowrap text-gray-500 text-xs">{new Date(row.occurred_at).toLocaleString()}</TableCell>
-                    <TableCell className="font-medium text-gray-900">{row.action}</TableCell>
+                    <TableCell className="font-medium text-gray-900">{actionLabel(row.action)}</TableCell>
                     <TableCell className="text-gray-500 text-xs">{row.actor_role || '—'}</TableCell>
                     <TableCell className="text-gray-500 text-xs">{row.subject_type ? `${row.subject_type}` : '—'}</TableCell>
                   </TableRow>

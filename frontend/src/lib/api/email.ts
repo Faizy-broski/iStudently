@@ -186,12 +186,28 @@ export async function getEmailLog(params: {
   if (params.start_date) query.set('start_date', params.start_date)
   if (params.end_date) query.set('end_date', params.end_date)
 
-  return apiRequest<{
-    data: EmailLogEntry[]
-    total: number
-    page: number
-    totalPages: number
-  }>(`/mail/log?${query.toString()}`)
+  // The server answers flat: { success, data: [...entries], total, page, totalPages }.
+  // Reshape it to { success, data: { data, total, page, totalPages } } for the page.
+  const res = (await apiRequest<EmailLogEntry[]>(`/mail/log?${query.toString()}`)) as {
+    success: boolean
+    data?: EmailLogEntry[]
+    error?: string
+    total?: number
+    page?: number
+    totalPages?: number
+  }
+  if (!res.success) return { success: false as const, error: res.error, data: undefined }
+  const entries = Array.isArray(res.data) ? res.data : []
+  return {
+    success: true as const,
+    error: undefined,
+    data: {
+      data: entries,
+      total: res.total ?? entries.length,
+      page: res.page ?? 1,
+      totalPages: res.totalPages ?? 1,
+    },
+  }
 }
 
 // ─── Discipline Log ───────────────────────────────────────────────────────────
