@@ -1,4 +1,5 @@
 import { supabase } from '../config/supabase'
+import { schoolScopeIds } from '../utils/campus-validation'
 import { attachLogoAppearance, getLogoAppearance } from './logo-appearance.service'
 
 export interface SetupStatus {
@@ -233,50 +234,62 @@ class SetupStatusService {
     }> {
         const today = new Date().toISOString().split('T')[0]
 
-        // Students with gender breakdown directly from students custom_fields
-        const { data: studentRows } = await supabase
+        // Same rules as the school dashboard (school-dashboard.service.ts), so both pages show the
+        // same numbers: active students only, gender from the profile (custom field as fallback),
+        // parents of the whole school family. Rows are read in pages (PostgREST returns 1000 max).
+        const genderOf = (r: any): string | undefined => {
+            const pr = Array.isArray(r.profile) ? r.profile[0] : r.profile
+            return (pr?.gender || r.custom_fields?.personal?.gender || undefined)?.toLowerCase()
+        }
+        const readAll = async (build: () => any): Promise<any[]> => {
+            const out: any[] = []
+            for (let from = 0; ; from += 1000) {
+                const { data, error } = await build().range(from, from + 999)
+                if (error) { console.error('Campus stats query error:', error); break }
+                out.push(...(data ?? []))
+                if (!data || data.length < 1000) break
+            }
+            return out
+        }
+
+        const studentRows = await readAll(() => supabase
             .from('students')
-            .select('custom_fields')
+            .select('custom_fields, profile:profiles!inner(is_active, gender)')
             .eq('school_id', campusId)
+            .eq('profile.is_active', true))
+        const totalStudents = studentRows.length
+        const boysCount = studentRows.filter((s) => genderOf(s) === 'male').length
+        const girlsCount = studentRows.filter((s) => genderOf(s) === 'female').length
 
-        const totalStudents = studentRows?.length || 0
-        const boysCount = studentRows?.filter((s: any) => s.custom_fields?.personal?.gender?.toLowerCase() === 'male').length || 0
-        const girlsCount = studentRows?.filter((s: any) => s.custom_fields?.personal?.gender?.toLowerCase() === 'female').length || 0
-
-        // Teachers with gender breakdown via custom_fields
-        const { data: teacherRows } = await supabase
+        const teacherRows = await readAll(() => supabase
             .from('staff')
-            .select('custom_fields')
+            .select('custom_fields, profile:profiles!staff_profile_id_fkey(gender)')
             .eq('school_id', campusId)
-            .eq('role', 'teacher')
+            .eq('role', 'teacher'))
+        const teacherCount = teacherRows.length
+        const maleTeachers = teacherRows.filter((s) => genderOf(s) === 'male').length
+        const femaleTeachers = teacherRows.filter((s) => genderOf(s) === 'female').length
 
-        const teacherCount = teacherRows?.length || 0
-        const maleTeachers = teacherRows?.filter((s: any) => s.custom_fields?.personal?.gender?.toLowerCase() === 'male').length || 0
-        const femaleTeachers = teacherRows?.filter((s: any) => s.custom_fields?.personal?.gender?.toLowerCase() === 'female').length || 0
-
-        // Staff with gender breakdown via custom_fields
-        const { data: staffRows } = await supabase
+        const staffRows = await readAll(() => supabase
             .from('staff')
-            .select('custom_fields')
+            .select('custom_fields, profile:profiles!staff_profile_id_fkey(gender)')
             .eq('school_id', campusId)
-            .in('role', ['staff', 'librarian', 'admin', 'counselor'])
+            .in('role', ['staff', 'librarian', 'admin', 'counselor']))
+        const staffCount = staffRows.length
+        const maleStaff = staffRows.filter((s) => genderOf(s) === 'male').length
+        const femaleStaff = staffRows.filter((s) => genderOf(s) === 'female').length
 
-        const staffCount = staffRows?.length || 0
-        const maleStaff = staffRows?.filter((s: any) => s.custom_fields?.personal?.gender?.toLowerCase() === 'male').length || 0
-        const femaleStaff = staffRows?.filter((s: any) => s.custom_fields?.personal?.gender?.toLowerCase() === 'female').length || 0
-
-        // Parent count (parents belong to parent school)
+        // Parents are shared by the school family and stored under whichever campus created them.
         const { data: campusData } = await supabase
             .from('schools')
             .select('parent_school_id')
             .eq('id', campusId)
             .single()
-
         const schoolId = campusData?.parent_school_id || campusId
         const { count: parentCount } = await supabase
             .from('parents')
             .select('*', { count: 'exact', head: true })
-            .eq('school_id', schoolId)
+            .in('school_id', await schoolScopeIds(schoolId))
 
         // Grade level count
         const { count: gradeLevelCount } = await supabase
