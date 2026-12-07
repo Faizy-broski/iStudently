@@ -69,6 +69,9 @@ git pull --ff-only
 
 # 4. Backend: install + build (typecheck happens in tsc)
 cd backend && npm ci && npm run build && cd ..
+# 4b. Chrome for PDF printing (puppeteer). Skip if PUPPETEER_EXECUTABLE_PATH points to a system Chrome.
+#     Needed after every puppeteer upgrade; without it report printing fails with "Could not find Chrome (ver. …)".
+cd backend && npx puppeteer browsers install chrome && cd ..
 
 # 5. Migrations: follow docs/ops/MIGRATIONS.md (the user runs the SQL, in order). Skip if none are pending.
 

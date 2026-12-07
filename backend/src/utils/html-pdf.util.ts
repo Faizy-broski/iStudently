@@ -25,6 +25,9 @@ async function getSharedBrowser(): Promise<Browser> {
     args: ['--no-sandbox', '--disable-gpu'],
     executablePath: process.env.PUPPETEER_EXECUTABLE_PATH || process.env.HIFZI_PUPPETEER_EXECUTABLE_PATH || process.env.FINA_PUPPETEER_EXECUTABLE_PATH || undefined,
   })
+  // A failed launch (e.g. Chrome missing) must not be cached, or every later
+  // print keeps failing until the process restarts.
+  sharedBrowserPromise.catch(() => { sharedBrowserPromise = null })
   return sharedBrowserPromise
 }
 
