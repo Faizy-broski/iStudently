@@ -1,6 +1,26 @@
 import { supabase } from '../config/supabase'
 import { schoolScopeIds } from '../utils/campus-validation'
 
+/**
+ * Runs a `.in(column, ids)` query in batches. One request with hundreds of
+ * UUIDs is too large (it fails with a headers-overflow error), and the
+ * dashboard then silently treated the empty result as "no rows": students
+ * were counted twice in the class breakdown and genders showed 0.
+ */
+const IN_BATCH = 150
+async function selectInBatches<T>(
+  ids: string[],
+  run: (batch: string[]) => PromiseLike<{ data: T[] | null; error: unknown }>,
+): Promise<{ data: T[]; error: unknown }> {
+  const data: T[] = []
+  for (let i = 0; i < ids.length; i += IN_BATCH) {
+    const res = await run(ids.slice(i, i + IN_BATCH))
+    if (res.error) return { data, error: res.error }
+    data.push(...(res.data ?? []))
+  }
+  return { data, error: null }
+}
+
 interface SchoolDashboardStats {
   totalStudents: number
   totalTeachers: number
@@ -98,10 +118,11 @@ export class SchoolDashboardService {
           if (activeIds.length === 0) {
             eligibleStudentIds = []
           } else {
-            const { data: enrollmentRows, error: enrollErr } = await supabase
-              .from('student_enrollment')
-              .select('student_id, academic_year_id, end_date')
-              .in('student_id', activeIds)
+            const { data: enrollmentRows, error: enrollErr } = await selectInBatches<any>(activeIds, (batch) =>
+              supabase
+                .from('student_enrollment')
+                .select('student_id, academic_year_id, end_date')
+                .in('student_id', batch))
             if (enrollErr) console.error('Enrollment query error:', enrollErr)
 
             const enrolledThisYear = new Set(
@@ -207,7 +228,8 @@ export class SchoolDashboardService {
         eligibleStudentIds !== null
           ? (eligibleStudentIds.length === 0
               ? Promise.resolve({ data: [] as { custom_fields: any }[], error: null as unknown })
-              : supabase.from('students').select('custom_fields, profile:profiles(gender)').in('id', eligibleStudentIds))
+              : selectInBatches<any>(eligibleStudentIds, (batch) =>
+                  supabase.from('students').select('custom_fields, profile:profiles(gender)').in('id', batch)))
           : supabase
               .from('students')
               .select('custom_fields, profile:profiles!inner(is_active, gender)')
@@ -505,13 +527,14 @@ export class SchoolDashboardService {
 
         const hasAnyEnrollment = new Set<string>()
         if (activeIds.length > 0) {
-          const { data: enrollmentRows } = await supabase
-            .from('student_enrollment')
-            .select('student_id')
-            .in('student_id', activeIds)
+          const { data: enrollmentRows, error: enrollErr } = await selectInBatches<any>(activeIds, (batch) =>
+            supabase.from('student_enrollment').select('student_id').in('student_id', batch))
+          if (enrollErr) console.error('Enrollment query error:', enrollErr)
           ;(enrollmentRows || []).forEach((e: any) => hasAnyEnrollment.add(e.student_id))
         }
-        const legacyRows = (activeStudents || []).filter((s: any) => !hasAnyEnrollment.has(s.id))
+        // Never count a student twice, even if the lookup above failed.
+        const enrolledIds = new Set((enrolledResult.data || []).map((r: any) => r.student_id as string))
+        const legacyRows = (activeStudents || []).filter((s: any) => !hasAnyEnrollment.has(s.id) && !enrolledIds.has(s.id))
 
         const enrolledRows = (enrolledResult.data || []).map((r: any) => {
           const live = liveByStudentId.get(r.student_id)
