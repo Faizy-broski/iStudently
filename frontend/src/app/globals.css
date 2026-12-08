@@ -67,6 +67,8 @@
   /* Status tones (Jahbadh grades: pass / second round / fail chips and highlights) */
   --success: oklch(0.55 0.14 150);
   --warning: oklch(0.62 0.16 60);
+  /* Late (ت) in Jahbadh daily attendance: amber, apart from warning/excused orange and holiday grey. */
+  --late: oklch(0.72 0.15 85);
 
   /* Gradient colors */
   --gradient-red: linear-gradient(to right, #F6183D, #F76E85);
@@ -94,6 +96,7 @@
 @theme inline {
   --color-success: var(--success);
   --color-warning: var(--warning);
+  --color-late: var(--late);
   --color-background: var(--background);
   --color-foreground: var(--foreground);
   --font-sans: var(--font-geist-sans);
@@ -139,6 +142,7 @@
 .dark {
   --success: oklch(0.72 0.15 150);
   --warning: oklch(0.78 0.15 70);
+  --late: oklch(0.84 0.15 90);
   --background: oklch(0.141 0.005 285.823);
   --foreground: oklch(0.985 0 0);
   --card: oklch(0.21 0.006 285.885);

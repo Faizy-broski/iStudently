@@ -16,11 +16,18 @@ import { Textarea } from "@/components/ui/textarea"
 import { jgDataApi, type JgAttendanceCalendar, type JgAttendanceEntry, type JgDailyAttendance, type JgDayCode } from "@/lib/api/jahbadh-data"
 import { cn } from "@/lib/utils"
 import { JgBlocked, SectionPage, Tile, useJgContext, useSectionResource, type JgBase } from "./shared"
+import { cellKey, fillPresent, setCell, shownCode, tapCell, type Drafts } from "./attendance-draft"
 
-type Draft = JgDayCode | null | "auto"
-const CYCLE: (JgDayCode | null)[] = [null, "غ", "ع", "ت"]
-const CODE_CLASS: Record<JgDayCode, string> = { "غ": "bg-destructive/15 text-destructive", "ع": "bg-warning/15 text-warning", "ت": "bg-primary/10 text-primary" }
-const key = (studentId: string, date: string) => `${studentId}|${date}`
+const CODES: JgDayCode[] = ["ح", "غ", "ع", "ت"]
+const CODE_CLASS: Record<JgDayCode, string> = {
+  "ح": "bg-success/15 text-success",
+  "غ": "bg-destructive/15 text-destructive",
+  "ع": "bg-warning/15 text-warning",
+  "ت": "bg-late/30 text-foreground",
+}
+const CODE_LABEL: Record<JgDayCode, "codePresent" | "codeUnexcused" | "codeExcused" | "codeLate"> = {
+  "ح": "codePresent", "غ": "codeUnexcused", "ع": "codeExcused", "ت": "codeLate",
+}
 
 /** «الحضور اليومي» (brief B6 #26): one code per student per school day, pre-filled from platform attendance. */
 export function DailyAttendance({ base }: { base: JgBase }) {
@@ -44,7 +51,7 @@ function AttendanceBody({ sectionId, campusId, isAdmin }: { sectionId: string; c
   const [stage, setStage] = useState<number | undefined>()
   const [month, setMonth] = useState<string | undefined>()
   const res = useSectionResource<JgDailyAttendance>(["jg-daily-att", sectionId, stage, month, campusId], () => jgDataApi.dailyAttendance(sectionId, { stage, month }, campusId))
-  const [draft, setDraft] = useState<Record<string, Draft>>({})
+  const [draft, setDraft] = useState<Drafts>({})
   const [saving, setSaving] = useState(false)
 
   const err = res.error as (Error & { code?: string }) | undefined
@@ -55,26 +62,33 @@ function AttendanceBody({ sectionId, campusId, isAdmin }: { sectionId: string; c
     return <Card><CardContent className="py-10 text-center text-sm text-muted-foreground">{isAdmin ? t("calendarFirstAdmin") : t("calendarFirstTeacher")}</CardContent></Card>
   }
 
-  const stageDays = data.stages.find((s) => s.stage === data.stage)?.days ?? []
-  const months = [...new Set(stageDays.map((d) => d.slice(0, 7)))]
-  const dayName = (iso: string) => new Date(`${iso}T00:00:00`).toLocaleDateString(locale === "ar" ? "ar-LY" : "en-GB", { weekday: "short", day: "numeric" })
-  const monthName = (ym: string) => new Date(`${ym}-01T00:00:00`).toLocaleDateString(locale === "ar" ? "ar-LY" : "en-GB", { month: "long", year: "numeric" })
+  const dateLocale = locale === "ar" ? "ar-LY" : "en-GB"
+  const stageInfo = data.stages.find((s) => s.stage === data.stage)
+  const months = [...new Set([...(stageInfo?.days ?? []), ...(stageInfo?.holidays ?? [])].map((d) => d.slice(0, 7)))].sort()
+  // Older servers send only `days` (no holidays, no today).
+  const columns = data.columns ?? data.days.map((date) => ({ date, type: "school" as const }))
+  const today = data.today ?? null
+  const isFuture = (d: string) => !!today && d > today
+  const dayName = (iso: string) => new Date(`${iso}T00:00:00`).toLocaleDateString(dateLocale, { weekday: "short", day: "numeric", month: "short" })
+  const monthName = (ym: string) => new Date(`${ym}-01T00:00:00`).toLocaleDateString(dateLocale, { month: "long", year: "numeric" })
+  const monthGroups = columns.reduce<{ ym: string; span: number }[]>((acc, c) => {
+    const ym = c.date.slice(0, 7)
+    const last = acc[acc.length - 1]
+    if (last?.ym === ym) last.span++
+    else acc.push({ ym, span: 1 })
+    return acc
+  }, [])
   const dirty = Object.keys(draft).length
 
-  const cellCode = (studentId: string, date: string, original: JgDayCode | null): JgDayCode | null => {
-    const k = key(studentId, date)
-    if (!(k in draft)) return original
-    const v = draft[k]
-    return v === "auto" ? original : v
-  }
-  const cycle = (studentId: string, date: string, original: JgDayCode | null) => {
-    const current = cellCode(studentId, date, original)
-    const next = CYCLE[(CYCLE.indexOf(current) + 1) % CYCLE.length]
-    setDraft((d) => ({ ...d, [key(studentId, date)]: next }))
-  }
+  const loadedCode = (row: JgDailyAttendance["rows"][number], date: string) => row.days[date]?.code ?? null
+  const dayCells = (date: string): [string, JgDayCode | null][] => data.rows.map((row) => [cellKey(row.student.id, date), loadedCode(row, date)])
+  const dayHasEmpty = (date: string) => dayCells(date).some(([k, loaded]) => shownCode(draft, k, loaded) === null)
+  const markDayPresent = (date: string) => setDraft((d) => fillPresent(d, dayCells(date)))
   const restorePlatform = () => {
-    const next: Record<string, Draft> = { ...draft }
-    for (const row of data.rows) for (const date of data.days) if (row.days[date]?.source === "jahbadh") next[key(row.student.id, date)] = "auto"
+    let next = draft
+    for (const row of data.rows) for (const date of data.days) {
+      if (row.days[date]?.source === "jahbadh") next = setCell(next, cellKey(row.student.id, date), "auto", loadedCode(row, date))
+    }
     setDraft(next)
   }
 
@@ -115,6 +129,14 @@ function AttendanceBody({ sectionId, campusId, isAdmin }: { sectionId: string; c
           </>
         ) : null}
       </div>
+      <div className="flex flex-wrap items-center gap-2 text-xs">
+        {CODES.map((c) => (
+          <span key={c} className={cn("inline-flex items-center gap-1 rounded-md px-2 py-0.5 font-medium", CODE_CLASS[c])}>
+            <b>{c}</b>{t(CODE_LABEL[c])}
+          </span>
+        ))}
+        <span className="inline-flex items-center rounded-md bg-muted px-2 py-0.5 font-medium text-muted-foreground">{t("holiday")}</span>
+      </div>
       <p className="text-xs text-muted-foreground">{t("attendanceHint")}</p>
 
       <div className="grid grid-cols-2 gap-2 md:grid-cols-4">
@@ -125,12 +147,39 @@ function AttendanceBody({ sectionId, campusId, isAdmin }: { sectionId: string; c
       <div className="overflow-auto rounded-xl border" style={{ maxHeight: "calc(100vh - 320px)" }}>
         <table className="w-max min-w-full border-collapse text-sm">
           <thead className="sticky top-0 z-20 bg-card">
+            {monthGroups.length > 1 ? (
+              <tr>
+                <th colSpan={2} className="sticky start-0 z-30 border bg-card p-1" />
+                {monthGroups.map((g) => <th key={g.ym} colSpan={g.span} className="border bg-muted/60 p-1 text-xs font-semibold">{monthName(g.ym)}</th>)}
+                <th colSpan={data.stages.length * CODES.length + 1} className="border bg-card p-1" />
+              </tr>
+            ) : null}
             <tr>
               <th className="sticky start-0 z-30 w-10 border bg-card p-1">#</th>
               <th className="sticky start-10 z-30 min-w-44 border bg-card p-1 text-start">{t("name")}</th>
-              {data.days.map((d) => <th key={d} className="min-w-11 border p-1 text-[11px] font-medium">{dayName(d)}</th>)}
+              {columns.map((c) => {
+                if (c.type === "holiday") {
+                  return <th key={c.date} title={t("holiday")} className="min-w-11 border bg-muted p-1 text-xs font-medium text-muted-foreground">{dayName(c.date)}</th>
+                }
+                const future = isFuture(c.date)
+                const missing = !future && dayHasEmpty(c.date)
+                const canFill = data.can_edit && !future && missing
+                return (
+                  <th key={c.date} className={cn("min-w-11 border p-0 text-xs font-medium", missing && "bg-warning/20 text-warning", future && "text-muted-foreground opacity-60")}>
+                    <button
+                      type="button"
+                      disabled={!canFill}
+                      onClick={() => markDayPresent(c.date)}
+                      title={future ? t("futureDay") : missing ? `${t("notRecorded")}${data.can_edit ? ` — ${t("markDayPresent")}` : ""}` : undefined}
+                      className="h-full w-full p-1 enabled:hover:bg-success/15 disabled:cursor-default"
+                    >
+                      {dayName(c.date)}
+                    </button>
+                  </th>
+                )
+              })}
               {data.stages.map((s) => (
-                <th key={s.stage} colSpan={3} className="border bg-muted p-1 text-xs">{s.name}</th>
+                <th key={s.stage} colSpan={CODES.length} className="border bg-muted p-1 text-xs">{s.name}</th>
               ))}
               <th className="border bg-destructive/10 p-1 text-xs">{t("unexcusedTotal")}</th>
             </tr>
@@ -143,28 +192,31 @@ function AttendanceBody({ sectionId, campusId, isAdmin }: { sectionId: string; c
                   {row.student.name}
                   {row.alert ? <AlertTriangle className="ms-1 inline size-3.5 text-destructive" aria-label={t("alert")} /> : null}
                 </td>
-                {data.days.map((d) => {
-                  const cell = row.days[d]
-                  const code = cellCode(row.student.id, d, cell?.code ?? null)
-                  const k = key(row.student.id, d)
+                {columns.map((c) => {
+                  if (c.type === "holiday") return <td key={c.date} className="border bg-muted" title={t("holiday")} aria-label={t("holiday")} />
+                  const cell = row.days[c.date]
+                  const loaded = loadedCode(row, c.date)
+                  const k = cellKey(row.student.id, c.date)
+                  const code = shownCode(draft, k, loaded)
+                  const future = isFuture(c.date)
                   const fromPlatform = !(k in draft) && cell?.source === "platform"
                   return (
-                    <td key={d} className="border p-0 text-center">
+                    <td key={c.date} className={cn("border p-0 text-center", future && "bg-muted/40")}>
                       <button
                         type="button"
-                        disabled={!data.can_edit}
-                        onClick={() => cycle(row.student.id, d, cell?.code ?? null)}
-                        aria-label={`${row.student.name} — ${d}`}
-                        title={fromPlatform ? t("fromPlatform") : undefined}
-                        className={cn("h-8 w-full font-semibold disabled:cursor-default", code ? CODE_CLASS[code] : "", fromPlatform && "italic opacity-70", k in draft && "ring-2 ring-inset ring-warning")}
+                        disabled={!data.can_edit || future}
+                        onClick={() => setDraft((d) => tapCell(d, k, loaded))}
+                        aria-label={`${row.student.name} — ${c.date}`}
+                        title={future ? t("futureDay") : fromPlatform ? t("fromPlatform") : undefined}
+                        className={cn("h-8 w-full font-semibold disabled:cursor-default", code ? CODE_CLASS[code] : "", fromPlatform && "italic opacity-70", k in draft && "ring-2 ring-inset ring-primary")}
                       >
                         {code ?? ""}
                       </button>
                     </td>
                   )
                 })}
-                {data.stages.map((s) => (["غ", "ع", "ت"] as JgDayCode[]).map((c) => (
-                  <td key={`${s.stage}${c}`} className="border p-1 text-center text-xs tabular-nums">{row.totals[s.stage]?.[c] ?? 0}</td>
+                {data.stages.map((s) => CODES.map((c) => (
+                  <td key={`${s.stage}${c}`} className={cn("border p-1 text-center text-xs tabular-nums", c === "ح" && "text-success")}>{row.totals[s.stage]?.[c] ?? 0}</td>
                 )))}
                 <td className={cn("border p-1 text-center font-semibold tabular-nums", row.alert && "text-destructive")}>{row.unexcused_total}</td>
               </tr>

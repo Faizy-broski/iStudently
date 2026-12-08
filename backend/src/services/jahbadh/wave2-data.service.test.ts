@@ -2,6 +2,9 @@
 jest.mock('../../config/supabase', () => require('./jg-test-db').supabaseMock)
 jest.mock('../../utils/campus-validation', () => ({ schoolRootId: async (id: string) => id }))
 jest.mock('../../utils/html-pdf.util', () => ({ escapeHtml: (x: string) => String(x), renderHtmlToPdf: async () => Buffer.from('') }))
+// Platform school calendar (holiday events / no-school days); empty unless a test sets it.
+const platformCal: { calendarDays: Map<string, boolean>; holidays: Set<string>; weekdays?: boolean[] } = { calendarDays: new Map(), holidays: new Set() }
+jest.mock('../../utils/school-calendar-days', () => ({ loadSchoolCalendarDays: async () => platformCal }))
 jest.mock('../push-notifications.service', () => ({ pushNotificationsService: { sendToProfiles: jest.fn() } }))
 
 const createStudent = jest.fn()
@@ -120,18 +123,43 @@ describe('name import (#25)', () => {
 describe('daily attendance (#26)', () => {
   const cal = { configured: true, stage_starts: ['2026-09-06', '2026-09-13', null] as [string, string, null], year_end: '2026-09-18', weekend_days: [5, 6], holidays: ['2026-09-08'], alert_limit: 2 }
 
-  it('builds school days per stage, skipping Friday/Saturday and holidays', () => {
+  beforeEach(() => { platformCal.calendarDays = new Map(); platformCal.holidays = new Set(); platformCal.weekdays = undefined })
+
+  it('builds school days per stage, skipping Friday/Saturday and listing holidays apart', () => {
     const s = att.stageDays(cal, [1, 2], ['أولى', 'ثانية'])
-    // 2026-09-06 is a Sunday; Fri 11 / Sat 12 skipped; holiday 8 skipped.
+    // 2026-09-06 is a Sunday; Fri 11 / Sat 12 skipped; holiday 8 listed, not counted.
     expect(s[0].days).toEqual(['2026-09-06', '2026-09-07', '2026-09-09', '2026-09-10'])
+    expect(s[0].holidays).toEqual(['2026-09-08'])
     expect(s[1].days).toEqual(['2026-09-13', '2026-09-14', '2026-09-15', '2026-09-16', '2026-09-17'])
+  })
+
+  it('takes holidays and no-school days from the platform calendar', () => {
+    const platform = { calendarDays: new Map([['2026-09-14', false], ['2026-09-12', true]]), holidays: new Set(['2026-09-15']) }
+    const s = att.stageDays(cal, [1, 2], ['أولى', 'ثانية'], platform)
+    // 14 (no school) and 15 (holiday event) become holidays; Saturday 12 marked as a school day counts.
+    expect(s[0].days).toEqual(['2026-09-06', '2026-09-07', '2026-09-09', '2026-09-10', '2026-09-12'])
+    expect(s[1].days).toEqual(['2026-09-13', '2026-09-16', '2026-09-17'])
+    expect(s[1].holidays).toEqual(['2026-09-14', '2026-09-15'])
+  })
+
+  it('uses the platform weekdays when the Jahbadh calendar is not configured', () => {
+    const weekdays = [true, true, true, true, true, false, false] // Sun-Thu
+    const s = att.stageDays({ ...cal, configured: false, weekend_days: [0], holidays: [] }, [1], ['أولى'], { calendarDays: new Map(), holidays: new Set(), weekdays })
+    expect(s[0].days).toEqual(['2026-09-06', '2026-09-07', '2026-09-08', '2026-09-09', '2026-09-10'])
   })
 
   it('reads a day code from the platform periods', () => {
     expect(att.platformDayCode(['absent', 'absent'])).toBe('غ')
     expect(att.platformDayCode(['excused', 'excused'])).toBe('ع')
     expect(att.platformDayCode(['present', 'late'])).toBe('ت')
-    expect(att.platformDayCode(['present', 'absent'])).toBeNull()
+    expect(att.platformDayCode(['present', 'absent'])).toBe('ح')
+    expect(att.platformDayCode(['present'])).toBe('ح')
+    expect(att.platformDayCode([])).toBeNull()
+  })
+
+  it("today is the school's date (Africa/Tripoli)", () => {
+    // 23:30 UTC on 7 Dec is already 8 Dec in Tripoli (UTC+2).
+    expect(att.schoolToday(new Date('2026-12-07T23:30:00Z'))).toBe('2026-12-08')
   })
 
   function seed() {
@@ -160,19 +188,40 @@ describe('daily attendance (#26)', () => {
     expect(ali.alert).toBe(true)
     expect(r.rows.find((x) => x.student.id === 'st2')!.days['2026-09-09']).toEqual({ code: 'ت', source: 'platform' })
     expect(r.alert_count).toBe(1)
+    // a day nobody recorded stays empty, not present
+    expect(ali.days['2026-09-06']).toEqual({ code: null, source: null })
+    // holidays are columns but never days
+    expect(r.columns).toEqual([
+      { date: '2026-09-06', type: 'school' }, { date: '2026-09-07', type: 'school' }, { date: '2026-09-08', type: 'holiday' },
+      { date: '2026-09-09', type: 'school' }, { date: '2026-09-10', type: 'school' },
+    ])
+    expect(r.days).not.toContain('2026-09-08')
+    expect(r.today).toMatch(/^\d{4}-\d{2}-\d{2}$/)
+  })
+
+  it('shows platform holidays as columns', async () => {
+    seed()
+    platformCal.holidays = new Set(['2026-09-09'])
+    const r = await att.getDailyAttendance(makeCtx({ stages: [1, 2] }), 1)
+    expect(r.columns.filter((c) => c.type === 'holiday').map((c) => c.date)).toEqual(['2026-09-08', '2026-09-09'])
+    expect(r.days).toEqual(['2026-09-06', '2026-09-07', '2026-09-10'])
   })
 
   it('saves codes (present over a platform absence) and writes the report-card absence', async () => {
     seed()
     db.jg_activity_records = [{ student_id: 'st1', academic_year_id: 'y1', stage: 1, art: 'ممتاز', excused_days: 9, unexcused_days: 9 }]
     await att.saveDailyAttendance(makeCtx({ stages: [1, 2] }), [
-      { student_id: 'st1', date: '2026-09-07', code: null },
+      { student_id: 'st1', date: '2026-09-07', code: 'ح' },
       { student_id: 'st1', date: '2026-09-09', code: 'ع' },
+      { student_id: 'st1', date: '2026-09-10', code: null }, // older app builds send null for present
     ], admin)
     const rec = db.jg_activity_records.find((x) => x.student_id === 'st1' && x.stage === 1)!
     expect(rec).toMatchObject({ art: 'ممتاز', excused_days: 1, unexcused_days: 0 })
     const r = await att.getDailyAttendance(makeCtx({ stages: [1, 2] }), 1)
-    expect(r.rows.find((x) => x.student.id === 'st1')!.days['2026-09-07']).toEqual({ code: null, source: 'jahbadh' })
+    const ali = r.rows.find((x) => x.student.id === 'st1')!
+    expect(ali.days['2026-09-07']).toEqual({ code: 'ح', source: 'jahbadh' })
+    expect(ali.days['2026-09-10']).toEqual({ code: 'ح', source: 'jahbadh' })
+    expect(ali.totals[1]['ح']).toBe(2)
   })
 
   it('report cards take absence from the main system when the teacher typed none', async () => {
@@ -201,10 +250,22 @@ describe('daily attendance (#26)', () => {
     expect(await loadActivities(makeCtx({ stages: [1, 2] }))).toEqual([])
   })
 
-  it('rejects days outside the calendar', async () => {
+  it('rejects days outside the calendar and holidays', async () => {
     seed()
     await expect(att.saveDailyAttendance(makeCtx({ stages: [1, 2] }), [{ student_id: 'st1', date: '2026-09-11', code: 'غ' }], admin))
       .rejects.toMatchObject({ status: 400, code: 'not_school_day' })
+    await expect(att.saveDailyAttendance(makeCtx({ stages: [1, 2] }), [{ student_id: 'st1', date: '2026-09-08', code: 'ح' }], admin))
+      .rejects.toMatchObject({ status: 400, code: 'not_school_day' })
+  })
+
+  it('rejects days that have not come yet', async () => {
+    seed()
+    // A calendar with no weekend running to 2099, so the day after tomorrow is a school day.
+    const later = new Date(Date.now() + 2 * 86400000).toISOString().slice(0, 10)
+    db.jg_attendance_calendar[0].year_end = '2099-12-31'
+    db.jg_attendance_calendar[0].weekend_days = []
+    await expect(att.saveDailyAttendance(makeCtx({ stages: [1, 2] }), [{ student_id: 'st1', date: later, code: 'ح' }], admin))
+      .rejects.toMatchObject({ status: 400, code: 'future_day' })
   })
 
   it('validates the calendar', async () => {

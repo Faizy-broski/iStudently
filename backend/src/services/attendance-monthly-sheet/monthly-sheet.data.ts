@@ -4,6 +4,7 @@
 // never per student or per day.
 
 import { supabase } from '../../config/supabase'
+import { loadSchoolCalendarDays } from '../../utils/school-calendar-days'
 import { getMainSchoolId } from '../../utils/campus.util'
 import { getCurrentAcademicYear } from '../academics.service'
 import {
@@ -68,56 +69,7 @@ async function loadCalendar(req: MonthlySheetRequest, mainSchoolId: string): Pro
   const start = `${req.year}-${pad(req.month)}-01`
   const lastDay = new Date(Date.UTC(req.year, req.month, 0)).getUTCDate()
   const end = `${req.year}-${pad(req.month)}-${pad(lastDay)}`
-  const ids = Array.from(new Set([mainSchoolId, req.schoolId]))
-  const campusFilter = req.campusId ? `campus_id.eq.${req.campusId},campus_id.is.null` : null
-
-  let calQ = supabase
-    .from('attendance_calendar')
-    .select('school_date, is_school_day, campus_id')
-    .in('school_id', ids)
-    .gte('school_date', start)
-    .lte('school_date', end)
-  if (campusFilter) calQ = calQ.or(campusFilter)
-
-  let calsQ = supabase
-    .from('attendance_calendars')
-    .select('weekdays, campus_id, is_default')
-    .in('school_id', ids)
-    .eq('is_default', true)
-    .eq('calendar_type', 'gregorian')
-
-  const [calRes, calsRes, eventsRes] = await Promise.all([
-    calQ,
-    calsQ,
-    supabase
-      .from('school_events')
-      .select('start_at, end_at, campus_id')
-      .eq('school_id', mainSchoolId)
-      .eq('category', 'holiday')
-      .lte('start_at', `${end}T23:59:59Z`)
-      .gte('end_at', `${start}T00:00:00Z`),
-  ])
-  if (calRes.error) throw new Error(calRes.error.message)
-
-  // Campus-specific rows win over school-wide ones: apply school-wide first.
-  const calendarDays = new Map<string, boolean>()
-  const rows = [...(calRes.data || [])].sort((a: any, b: any) => Number(!!a.campus_id) - Number(!!b.campus_id))
-  for (const r of rows as any[]) calendarDays.set(r.school_date, !!r.is_school_day)
-
-  const cals = (calsRes.data || []) as any[]
-  const chosen = cals.find((c) => req.campusId && c.campus_id === req.campusId) || cals.find((c) => !c.campus_id) || cals[0]
-  const weekdays = Array.isArray(chosen?.weekdays) && chosen.weekdays.length === 7 ? (chosen.weekdays as boolean[]) : undefined
-
-  const holidays = new Set<string>()
-  for (const ev of (eventsRes.data || []) as any[]) {
-    if (ev.campus_id && req.campusId && ev.campus_id !== req.campusId) continue
-    const from = new Date(String(ev.start_at).slice(0, 10) + 'T00:00:00Z')
-    const to = new Date(String(ev.end_at).slice(0, 10) + 'T00:00:00Z')
-    for (let d = from; d <= to; d = new Date(d.getTime() + 86400000)) {
-      const iso = d.toISOString().slice(0, 10)
-      if (iso >= start && iso <= end) holidays.add(iso)
-    }
-  }
+  const { calendarDays, holidays, weekdays } = await loadSchoolCalendarDays(mainSchoolId, req.schoolId, req.campusId, start, end)
 
   const columns = buildMonthColumns(req.year, req.month, { calendarDays, weekdays, holidays, locale: req.locale })
   return { columns, workingDays: countWorkingDays(columns) }

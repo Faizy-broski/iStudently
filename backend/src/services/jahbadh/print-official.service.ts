@@ -234,6 +234,9 @@ export function guardianNoticesHtml(d: JgGuardianNotices, header: JgPrintHeader)
 
 // ---- B6-23 teacher's blank marking sheet -----------------------------------------------------------
 
+/** Tallest row on a short class's marking sheet (a full page of 32 rows uses the geometry's 6.6 mm). */
+const MARK_ROW_MAX_MM = 10
+
 export async function markingSheetsHtml(d: JgMarkingSheets, header: JgPrintHeader, settings: JgSettings): Promise<string> {
   const g = d.geometry
   const word = learnerWord(d.grade_code)
@@ -244,6 +247,9 @@ export async function markingSheetsHtml(d: JgMarkingSheets, header: JgPrintHeade
     const chunks: (typeof d.students)[] = []
     for (let i = 0; i < Math.max(d.students.length, 1); i += g.rows_per_page) chunks.push(d.students.slice(i, i + g.rows_per_page))
     chunks.forEach((rows, ci) => {
+      // A short class gets taller rows (more room to write) so the table fills the page instead of
+      // floating in the middle: the body keeps the height of a full page of rows, up to 10 mm a row.
+      const rowMm = rows.length >= g.rows_per_page ? g.row_mm : Math.min(MARK_ROW_MAX_MM, (g.row_mm * g.rows_per_page) / Math.max(rows.length, 1))
       // Group header: one cell per component spanning its columns; thick lines at group edges.
       const groups: { label: string; span: number }[] = []
       for (const c of s.columns) {
@@ -258,7 +264,7 @@ export async function markingSheetsHtml(d: JgMarkingSheets, header: JgPrintHeade
         .join('')}${s.notes_column ? `<th rowspan="2" style="width:${g.notes_mm}mm">ملاحظات</th>` : ''}</tr>
         <tr>${s.columns.map((c, k) => `<th style="${colW}${edge(k)}font-size:6.5px;background:var(--jg-blue);line-height:1.1">${esc(c.kind === 'component' || c.kind === 'exam' ? (c.kind === 'exam' ? 'امتحان' : 'الدرجة') : c.label)}${c.max !== null ? `<br>(${fmtMark(c.max)})` : ''}</th>`).join('')}</tr>`
       const body = rows
-        .map((r) => `<tr style="height:${g.row_mm}mm"><td class="num">${r.list_number}</td><td class="start" style="font-size:8.5px">${esc(r.student.name)}</td><td class="num" style="font-size:8px">${esc(r.registration_number ?? '')}</td>${s.columns.map((_, k) => `<td style="${colW}${edge(k)}"></td>`).join('')}${s.notes_column ? '<td></td>' : ''}</tr>`)
+        .map((r) => `<tr style="height:${rowMm.toFixed(2)}mm"><td class="num">${r.list_number}</td><td class="start" style="font-size:8.5px">${esc(r.student.name)}</td><td class="num" style="font-size:8px">${esc(r.registration_number ?? '')}</td>${s.columns.map((_, k) => `<td style="${colW}${edge(k)}"></td>`).join('')}${s.notes_column ? '<td></td>' : ''}</tr>`)
         .join('')
       const pageLabel = [s.pages > 1 ? `الجزء ${s.page} من ${s.pages}` : '', chunks.length > 1 ? `صفحة ${ci + 1} من ${chunks.length}` : ''].filter(Boolean).join(' — ')
       pages.push(`<div style="display:flex;align-items:flex-start;gap:6px">
@@ -270,7 +276,8 @@ export async function markingSheetsHtml(d: JgMarkingSheets, header: JgPrintHeade
     })
   }
   // Fixed geometry: never scaled (grow 1 and the content is sized in mm to fit), so a photo can be read back.
-  return doc('كشف رصد المعلم', sheets(pages), 'portrait', 9)
+  // Top-aligned like the paper form; row height follows the class size (see rowMm).
+  return doc('كشف رصد المعلم', sheets(pages, { align: 'top' }), 'portrait', 9)
 }
 
 // ---- renderers -----------------------------------------------------------------------------------

@@ -18,12 +18,14 @@ export interface SheetOpts {
   orientation?: 'portrait' | 'landscape'
   /** Largest scale-up to fill the page (1 = never enlarge). */
   grow?: number
+  /** Where the content sits on the page (default centred). */
+  align?: 'center' | 'top'
 }
 
 /** One A4 page: content centred and fitted (see FIT_SCRIPT). */
 export function sheet(inner: string, opts: SheetOpts = {}, last = false): string {
   const a = AREA[opts.orientation ?? 'portrait']
-  return `<section class="jg-sheet" data-grow="${opts.grow ?? 1}" style="width:${a.w}mm;height:${a.h}mm;margin:0 auto;display:flex;align-items:center;justify-content:center;overflow:hidden;${last ? '' : 'break-after:page;page-break-after:always;'}"><div class="jg-fit" style="width:${a.w}mm">${inner}</div></section>`
+  return `<section class="jg-sheet" data-grow="${opts.grow ?? 1}" style="width:${a.w}mm;height:${a.h}mm;margin:0 auto;display:flex;align-items:${opts.align === 'top' ? 'flex-start' : 'center'};justify-content:center;overflow:hidden;${last ? '' : 'break-after:page;page-break-after:always;'}"><div class="jg-fit" style="width:${a.w}mm">${inner}</div></section>`
 }
 
 /** Several sheets in a row (each its own page). */

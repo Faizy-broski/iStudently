@@ -1,6 +1,6 @@
 import type { JgAttendanceCalendar, JgAttendanceEntry, JgDayCode } from '@studently/api-client';
 import { Stack } from 'expo-router';
-import { AlertTriangle, CalendarCog, ChevronDown, ChevronUp, RotateCcw } from 'lucide-react-native';
+import { AlertTriangle, CalendarCog, CheckCheck, ChevronDown, ChevronUp, RotateCcw } from 'lucide-react-native';
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Pressable, View } from 'react-native';
@@ -24,11 +24,20 @@ import { JgBlocked, SectionHeader, useJg, useJgSection } from '@/features/jahbad
 import { useApi } from '@/lib/data';
 import { cn } from '@/lib/utils';
 
-type Draft = JgDayCode | null | 'auto';
-const CODES: (JgDayCode | null)[] = [null, 'غ', 'ع', 'ت'];
-const CODE_CLASS: Record<JgDayCode, string> = { 'غ': 'bg-destructive-soft', 'ع': 'bg-warning-soft', 'ت': 'bg-info-soft' };
-const CODE_TEXT: Record<JgDayCode, string> = { 'غ': 'text-destructive', 'ع': 'text-warning', 'ت': 'text-brand dark:text-brand-secondary' };
+/** A draft holds only cells that differ from what was loaded (web: components/jahbadh/attendance-draft.ts). */
+type Draft = JgDayCode | 'auto';
+const CODES: JgDayCode[] = ['ح', 'غ', 'ع', 'ت'];
+const CODE_CLASS: Record<JgDayCode, string> = { 'ح': 'bg-success-soft', 'غ': 'bg-destructive-soft', 'ع': 'bg-warning-soft', 'ت': 'bg-late-soft' };
+const CODE_TEXT: Record<JgDayCode, string> = { 'ح': 'text-success', 'غ': 'text-destructive', 'ع': 'text-warning', 'ت': 'text-late' };
 const key = (studentId: string, date: string) => `${studentId}|${date}`;
+
+/** Sets one cell; picking the loaded value again removes it from the draft (Save goes back down). */
+function setCell(drafts: Record<string, Draft>, k: string, value: Draft, loaded: JgDayCode | null): Record<string, Draft> {
+  const next = { ...drafts };
+  if (value !== 'auto' && value === loaded) delete next[k];
+  else next[k] = value;
+  return next;
+}
 
 /** «الحضور اليومي» (web: /admin|teacher/jahbadh-grades/daily-attendance): one code per student per school day. */
 export default function JahbadhDailyAttendance() {
@@ -46,15 +55,34 @@ export default function JahbadhDailyAttendance() {
   const data = att.data;
   const locale = i18n.language === 'ar' ? 'ar-LY' : 'en-GB';
   const dayLabel = (iso: string) => new Date(`${iso}T00:00:00`).toLocaleDateString(locale, { weekday: 'short', day: 'numeric', month: 'short' });
-  const days = data?.days ?? [];
-  const current = day && days.includes(day) ? day : (days[0] ?? null);
+  const today = data?.today ?? null;
+  // Days after today can't be entered yet, so they aren't offered (the server refuses them too).
+  const days = (data?.days ?? []).filter((d) => !today || d <= today);
+  const current = day && days.includes(day) ? day : (days[days.length - 1] ?? null);
   const dirty = Object.keys(draft).length;
+  const stageHolidays = data?.stages.find((s) => s.stage === data.stage)?.holidays ?? [];
 
   const codeOf = (studentId: string, date: string, original: JgDayCode | null) => {
-    const k = key(studentId, date);
-    if (!(k in draft)) return original;
-    const v = draft[k];
-    return v === 'auto' ? original : v;
+    const v = draft[key(studentId, date)];
+    return v === undefined || v === 'auto' ? original : v;
+  };
+  const dayHasEmpty = (date: string) => (data?.rows ?? []).some((row) => codeOf(row.student.id, date, row.days[date]?.code ?? null) === null);
+
+  /** Quick entry: every student with nothing recorded that day becomes ح. */
+  const markDayPresent = () => {
+    const d = data;
+    const date = current;
+    if (!d || !date) return;
+    setDraft((prev) => {
+      let next = prev;
+      for (const row of d.rows) {
+        const loaded = row.days[date]?.code ?? null;
+        const k = key(row.student.id, date);
+        const v = next[k];
+        if ((v === undefined || v === 'auto' ? loaded : v) === null) next = setCell(next, k, 'ح', loaded);
+      }
+      return next;
+    });
   };
 
   const save = async () => {
@@ -78,8 +106,8 @@ export default function JahbadhDailyAttendance() {
     const d = data;
     const date = current;
     if (!d || !date) return;
-    const next = { ...draft };
-    for (const row of d.rows) if (row.days[date]?.source === 'jahbadh') next[key(row.student.id, date)] = 'auto';
+    let next = draft;
+    for (const row of d.rows) if (row.days[date]?.source === 'jahbadh') next = setCell(next, key(row.student.id, date), 'auto', row.days[date]?.code ?? null);
     setDraft(next);
   };
 
@@ -103,23 +131,39 @@ export default function JahbadhDailyAttendance() {
         ) : (
           <>
             <FilterChips value={String(data.stage)} onChange={(v) => { setStage(Number(v)); setDay(null); setDraft({}); }} options={data.stages.map((s) => ({ value: String(s.stage), label: s.name }))} />
-            <FilterChips value={current ?? ''} onChange={setDay} options={days.map((d) => ({ value: d, label: dayLabel(d) }))} />
+            {days.length ? (
+              <FilterChips value={current ?? ''} onChange={setDay} options={days.map((d) => ({ value: d, label: dayHasEmpty(d) ? `${dayLabel(d)} •` : dayLabel(d) }))} />
+            ) : (
+              <EmptyState icon={CalendarCog} title={t('app.jgd_future_stage')} />
+            )}
+            {stageHolidays.length ? (
+              <Text variant="muted" className="text-xs">{t('app.jgd_holidays_in_stage', { dates: stageHolidays.map(dayLabel).join('، ') })}</Text>
+            ) : null}
             <StatTiles>
               <StatTile label={t('app.jgd_alert_limit')} value={String(data.calendar.alert_limit)} />
               <StatTile label={t('app.jgd_alert_count')} value={String(data.alert_count)} tone={data.alert_count ? 'destructive' : 'muted'} />
             </StatTiles>
             <Text variant="muted" className="text-xs">{t('app.jgd_attendance_hint')}</Text>
             {data.can_edit && current ? (
-              <Button variant="outline" size="sm" onPress={restorePlatform} className="self-start">
-                <Icon as={RotateCcw} className="text-foreground size-4" />
-                <Text>{t('app.jgd_restore_platform')}</Text>
-              </Button>
+              <View className="flex-row flex-wrap gap-2">
+                {dayHasEmpty(current) ? (
+                  <Button size="sm" onPress={markDayPresent}>
+                    <Icon as={CheckCheck} className="text-primary-foreground size-4" />
+                    <Text>{t('app.jgd_mark_day_present')}</Text>
+                  </Button>
+                ) : null}
+                <Button variant="outline" size="sm" onPress={restorePlatform}>
+                  <Icon as={RotateCcw} className="text-foreground size-4" />
+                  <Text>{t('app.jgd_restore_platform')}</Text>
+                </Button>
+              </View>
             ) : null}
 
             {current
               ? data.rows.map((row, i) => {
                   const cell = row.days[current];
-                  const code = codeOf(row.student.id, current, cell?.code ?? null);
+                  const loaded = cell?.code ?? null;
+                  const code = codeOf(row.student.id, current, loaded);
                   const fromPlatform = !(key(row.student.id, current) in draft) && cell?.source === 'platform';
                   const totals = row.totals[data.stage];
                   return (
@@ -127,26 +171,27 @@ export default function JahbadhDailyAttendance() {
                       <View className="flex-row items-center gap-2">
                         <Text className="flex-1 text-sm font-semibold" numberOfLines={2}>{`${i + 1}. ${row.student.name}`}</Text>
                         {row.alert ? <Icon as={AlertTriangle} className="text-destructive size-4" /> : null}
-                        <Text variant="muted" className="text-xs">{`غ ${totals?.['غ'] ?? 0} · ع ${totals?.['ع'] ?? 0} · ت ${totals?.['ت'] ?? 0}`}</Text>
+                        <Text variant="muted" className="text-xs">{`ح ${totals?.['ح'] ?? 0} · غ ${totals?.['غ'] ?? 0} · ع ${totals?.['ع'] ?? 0} · ت ${totals?.['ت'] ?? 0}`}</Text>
                       </View>
                       <View className="flex-row gap-2">
                         {CODES.map((c) => {
                           const on = code === c;
                           return (
                             <Pressable
-                              key={c ?? 'present'}
+                              key={c}
                               disabled={!data.can_edit}
-                              onPress={() => setDraft((d) => ({ ...d, [key(row.student.id, current)]: c }))}
+                              onPress={() => setDraft((d) => setCell(d, key(row.student.id, current), c, loaded))}
                               accessibilityRole="button"
                               accessibilityState={{ selected: on }}
-                              accessibilityLabel={`${row.student.name} — ${c ?? t('app.jgd_present')}`}
-                              className={cn('h-10 flex-1 items-center justify-center rounded-xl border', on ? (c ? `${CODE_CLASS[c]} border-transparent` : 'bg-success-soft border-transparent') : 'border-info-soft dark:border-border bg-card', !data.can_edit && 'opacity-60')}>
-                              <Text className={cn('text-sm font-bold', on && c ? CODE_TEXT[c] : on ? 'text-success' : 'text-muted-foreground', on && fromPlatform && 'italic')}>{c ?? '✓'}</Text>
+                              accessibilityLabel={`${row.student.name} — ${c === 'ح' ? t('app.jgd_present') : c}`}
+                              className={cn('h-10 flex-1 items-center justify-center rounded-xl border', on ? `${CODE_CLASS[c]} border-transparent` : 'border-info-soft dark:border-border bg-card', !data.can_edit && 'opacity-60')}>
+                              <Text className={cn('text-sm font-bold', on ? CODE_TEXT[c] : 'text-muted-foreground', on && fromPlatform && 'italic')}>{c}</Text>
                             </Pressable>
                           );
                         })}
                       </View>
                       {fromPlatform && code ? <Text variant="muted" className="text-2xs">{t('app.jgd_from_platform')}</Text> : null}
+                      {code === null ? <Text className="text-warning text-2xs">{t('app.jgd_not_recorded')}</Text> : null}
                     </Panel>
                   );
                 })

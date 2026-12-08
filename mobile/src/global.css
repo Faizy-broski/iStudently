@@ -54,6 +54,9 @@
     /* Soft status backgrounds (badges, highlighted rows) */
     --success-soft: #DCFCE7;
     --warning-soft: #FEF3C7;
+    /* Late (ت) in Jahbadh daily attendance: amber/yellow, apart from warning orange (ع) and holiday grey. */
+    --late: #CA8A04;
+    --late-soft: #FEF9C3;
     --destructive-soft: #FEE2E2;
     --info-soft: #E0EAFB;
 
@@ -167,6 +170,8 @@
     --info-foreground: var(--background);
     --success-soft: #14532D;
     --warning-soft: #78350F;
+    --late: #FACC15;
+    --late-soft: #713F12;
     --destructive-soft: #7F1D1D;
     --info-soft: #1E3A8A;
   }

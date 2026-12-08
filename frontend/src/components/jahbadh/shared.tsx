@@ -26,7 +26,10 @@ export function useJgContext() {
   const isAdmin = role === "admin" || role === "super_admin" || role === "staff"
   // Admins work on the selected campus; teachers on their own (the server resolves it).
   const campusId = isAdmin ? campus?.selectedCampus?.id ?? null : null
-  return { isAdmin, campusId }
+  // Admins wait for the campus list: asking with no campus first answered "no sections", which
+  // flashed "This grade is not linked to the memo" before the real page appeared.
+  const ready = !isAdmin || (!campus?.loading && (!!campus?.selectedCampus || !campus?.campuses?.length))
+  return { isAdmin, campusId, ready }
 }
 
 /** The selected section, kept in the URL (?section=) so links and reloads keep it. */
@@ -43,7 +46,9 @@ export function useSectionParam(): [string | null, (id: string) => void] {
 }
 
 export function useJgSections(campusId: string | null) {
-  return useSWR(["jg-sections", campusId], async () => {
+  const { ready } = useJgContext()
+  // Until the campus is known the list stays undefined, so pages show their loading state.
+  return useSWR(ready ? ["jg-sections", campusId] : null, async () => {
     const res = await jgApi.sections(campusId)
     if (!res.success) throw new Error(res.error)
     return res.data ?? []

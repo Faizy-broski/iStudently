@@ -2,20 +2,31 @@ import { supabase } from '../../config/supabase'
 import { logJgAudit } from './audit.service'
 import { JgError, sectionStudents, type JgActor, type JgSectionContext, type JgStudent } from './grades.service'
 import { gradeStages } from './report-cards.service'
+import { loadSchoolCalendarDays, type SchoolCalendarDays } from '../../utils/school-calendar-days'
 
 /**
  * Daily attendance per stage («الحضور اليومي», brief B6 #26, workbook sheet of the same name).
- * One code per student per school day: غ unexcused, ع excused, ت late (ح = present, set by hand
- * over a platform absence). Days run from each stage's start to the day before the next stage
- * (the last stage to the year end), skipping weekend days and holidays. Days without a Jahbadh
- * code take the platform's own attendance (attendance_records). Saving writes each stage's
+ * One code per student per school day: ح present, غ unexcused, ع excused, ت late. A day nobody
+ * recorded stays empty (never assumed present) so the admin sees what is missing. Days run from each
+ * stage's start to the day before the next stage (the last stage to the year end), skipping weekend
+ * days and holidays; holidays come from the platform's school calendar (holiday events and days marked
+ * as no school) plus the Jahbadh calendar's own list, and are returned for display but never counted.
+ * Days after today (Africa/Tripoli) can't be entered. Days without a Jahbadh code take the platform's
+ * own attendance (attendance_records). Saving writes each stage's
  * totals into the report-card absence fields (jg_activity_records). An alert shows when a
  * student's unexcused days reach the calendar's limit (workbook default 10).
  */
 
-export type JgDayCode = 'غ' | 'ع' | 'ت'
-export const JG_DAY_CODES: readonly JgDayCode[] = ['غ', 'ع', 'ت']
-const PRESENT = 'ح'
+export type JgDayCode = 'ح' | 'غ' | 'ع' | 'ت'
+export const JG_DAY_CODES: readonly JgDayCode[] = ['ح', 'غ', 'ع', 'ت']
+const PRESENT: JgDayCode = 'ح'
+const emptyTotals = (): Record<JgDayCode, number> => ({ 'ح': 0, 'غ': 0, 'ع': 0, 'ت': 0 })
+
+/** Today's date (YYYY-MM-DD) where the schools are: days after it can't be entered yet. */
+export const SCHOOL_TZ = 'Africa/Tripoli'
+export function schoolToday(now: Date = new Date()): string {
+  return new Intl.DateTimeFormat('en-CA', { timeZone: SCHOOL_TZ, year: 'numeric', month: '2-digit', day: '2-digit' }).format(now)
+}
 
 export interface JgAttendanceCalendar {
   configured: boolean
@@ -110,24 +121,68 @@ const addDays = (iso: string, n: number) => {
 }
 const weekday = (iso: string) => new Date(`${iso}T00:00:00Z`).getUTCDay()
 
-export interface JgStageDays { stage: number; name: string; start: string | null; end: string | null; days: string[] }
+export interface JgStageDays {
+  stage: number; name: string; start: string | null; end: string | null
+  /** Counted school days. */
+  days: string[]
+  /** Holidays inside the stage (weekdays only): shown greyed out, never counted or entered. */
+  holidays: string[]
+}
 
-/** School days of each stage the grade has (workbook: WORKDAY.INTL skipping Friday and Saturday). */
-export function stageDays(cal: JgAttendanceCalendar, stages: number[], stageNames: string[]): JgStageDays[] {
-  const holidays = new Set(cal.holidays)
-  const weekend = new Set(cal.weekend_days)
+/** Empty platform calendar (school without one, or before it loads). */
+export const NO_PLATFORM_CALENDAR: SchoolCalendarDays = { calendarDays: new Map(), holidays: new Set() }
+
+/**
+ * School days of each stage the grade has (workbook: WORKDAY.INTL skipping Friday and Saturday).
+ * Weekend: the Jahbadh calendar's when configured, else the platform calendar's school weekdays,
+ * else Friday + Saturday. Holidays: the Jahbadh list, the platform's holiday events and days the
+ * platform calendar marks as no school. A weekend day the platform marks as a school day counts.
+ */
+export function stageDays(
+  cal: JgAttendanceCalendar, stages: number[], stageNames: string[], platform: SchoolCalendarDays = NO_PLATFORM_CALENDAR,
+): JgStageDays[] {
+  const manual = new Set(cal.holidays)
+  const weekend = new Set(
+    !cal.configured && platform.weekdays ? platform.weekdays.flatMap((on, i) => (on ? [] : [i])) : cal.weekend_days,
+  )
   return stages.map((stage) => {
     const start = cal.stage_starts[stage - 1]
     const next = cal.stage_starts.slice(stage).find(Boolean) ?? null
     const end = next ? addDays(next, -1) : cal.year_end
     const days: string[] = []
+    const holidays: string[] = []
     if (start && end) {
       for (let d = start, guard = 0; d <= end && guard < 400; d = addDays(d, 1), guard++) {
-        if (!weekend.has(weekday(d)) && !holidays.has(d)) days.push(d)
+        const marked = platform.calendarDays.get(d)
+        const isWeekend = weekend.has(weekday(d)) && marked !== true
+        if (isWeekend) continue
+        if (manual.has(d) || platform.holidays.has(d) || marked === false) holidays.push(d)
+        else days.push(d)
       }
     }
-    return { stage, name: stageNames[stage - 1] ?? `${stage}`, start, end, days }
+    return { stage, name: stageNames[stage - 1] ?? `${stage}`, start, end, days, holidays }
   })
+}
+
+/** The calendar's whole date range (first stage start → year end), to load the platform calendar once. */
+function calendarRange(cal: JgAttendanceCalendar): { from: string; to: string } | null {
+  const starts = cal.stage_starts.filter((x): x is string => !!x)
+  if (!starts.length) return null
+  const from = starts[0]
+  const to = cal.year_end ?? addDays(starts[starts.length - 1], 366)
+  return to >= from ? { from, to } : null
+}
+
+async function platformCalendar(ctx: JgSectionContext, cal: JgAttendanceCalendar): Promise<SchoolCalendarDays> {
+  const range = calendarRange(cal)
+  if (!range) return NO_PLATFORM_CALENDAR
+  try {
+    return await loadSchoolCalendarDays(ctx.rootId, ctx.section.school_id, ctx.section.school_id, range.from, range.to)
+  } catch (e) {
+    // The platform calendar is optional: without it only the Jahbadh holidays apply.
+    console.error('Jahbadh attendance: platform calendar not loaded:', (e as Error).message)
+    return NO_PLATFORM_CALENDAR
+  }
 }
 
 // ---- codes -------------------------------------------------------------------------------------
@@ -155,13 +210,14 @@ async function loadStored(ctx: JgSectionContext, from: string, to: string): Prom
 
 /**
  * Day code from the platform's per-period records: absent (or excused) in every recorded period
- * → غ (ع when all were excused); otherwise late in any period → ت; otherwise present.
+ * → غ (ع when all were excused); otherwise late in any period → ت; otherwise present → ح.
+ * No records → null (the day was not recorded).
  */
 export function platformDayCode(statuses: string[]): JgDayCode | null {
   if (!statuses.length) return null
   if (statuses.every((s) => s === 'absent' || s === 'excused')) return statuses.every((s) => s === 'excused') ? 'ع' : 'غ'
   if (statuses.some((s) => s === 'late')) return 'ت'
-  return null
+  return PRESENT
 }
 
 async function loadPlatform(studentIds: string[], from: string, to: string): Promise<Map<string, JgDayCode>> {
@@ -205,11 +261,18 @@ export interface JgAttendanceRow {
   alert: boolean
 }
 
+export interface JgAttendanceColumn { date: string; type: 'school' | 'holiday' }
+
 export interface JgDailyAttendance {
   calendar: JgAttendanceCalendar
   stage: number
   stages: JgStageDays[]
+  /** Counted school days of the stage (or month). */
   days: string[]
+  /** School days and holidays in date order, for the table columns. */
+  columns: JgAttendanceColumn[]
+  /** Today (Africa/Tripoli): later days are locked. */
+  today: string
   codes: readonly JgDayCode[]
   rows: JgAttendanceRow[]
   alert_count: number
@@ -218,7 +281,6 @@ export interface JgDailyAttendance {
 
 function effective(stored: Map<string, string>, platform: Map<string, JgDayCode>, key: string): JgAttendanceCell {
   const s = stored.get(key)
-  if (s === PRESENT) return { code: null, source: 'jahbadh' }
   if (s) return { code: s as JgDayCode, source: 'jahbadh' }
   const p = platform.get(key)
   return p ? { code: p, source: 'platform' } : { code: null, source: null }
@@ -226,7 +288,7 @@ function effective(stored: Map<string, string>, platform: Map<string, JgDayCode>
 
 async function compute(ctx: JgSectionContext) {
   const cal = await getCalendar(ctx.rootId, ctx.yearId)
-  const stages = stageDays(cal, gradeStages(ctx), ctx.grade.rule.stage_names)
+  const stages = stageDays(cal, gradeStages(ctx), ctx.grade.rule.stage_names, await platformCalendar(ctx, cal))
   const all = stages.flatMap((s) => s.days)
   const students = await sectionStudents(ctx.section.id)
   if (!all.length) return { cal, stages, students, stored: new Map<string, string>(), platform: new Map<string, JgDayCode>() }
@@ -240,7 +302,7 @@ async function compute(ctx: JgSectionContext) {
 export function totalsOf(studentId: string, stages: JgStageDays[], stored: Map<string, string>, platform: Map<string, JgDayCode>) {
   const totals: Record<number, Record<JgDayCode, number>> = {}
   for (const s of stages) {
-    const t: Record<JgDayCode, number> = { 'غ': 0, 'ع': 0, 'ت': 0 }
+    const t = emptyTotals()
     for (const d of s.days) {
       const c = effective(stored, platform, `${studentId}|${d}`).code
       if (c) t[c]++
@@ -256,7 +318,12 @@ export async function getDailyAttendance(ctx: JgSectionContext, stage?: number, 
   const sd = stages.find((s) => s.stage === st)
   if (!sd) throw new JgError(400, 'This stage does not exist in this grade')
   if (month !== undefined && !/^\d{4}-\d{2}$/.test(month)) throw new JgError(400, 'month must be YYYY-MM')
-  const days = month ? sd.days.filter((d) => d.startsWith(month)) : sd.days
+  const inMonth = (d: string) => !month || d.startsWith(month)
+  const days = sd.days.filter(inMonth)
+  const columns: JgAttendanceColumn[] = [
+    ...days.map((date) => ({ date, type: 'school' as const })),
+    ...sd.holidays.filter(inMonth).map((date) => ({ date, type: 'holiday' as const })),
+  ].sort((a, b) => a.date.localeCompare(b.date))
 
   const rows = students.map((student) => {
     const totals = totalsOf(student.id, stages, stored, platform)
@@ -274,6 +341,8 @@ export async function getDailyAttendance(ctx: JgSectionContext, stage?: number, 
     stage: st,
     stages,
     days,
+    columns,
+    today: schoolToday(),
     codes: JG_DAY_CODES,
     rows,
     alert_count: rows.filter((r) => r.alert).length,
@@ -282,7 +351,8 @@ export async function getDailyAttendance(ctx: JgSectionContext, stage?: number, 
 }
 
 /**
- * Saves day codes. `code: null` marks the day present (also over a platform absence); `code: 'auto'`
+ * Saves day codes. `ح` (or `null`, kept for older app builds) marks the day present, also over a
+ * platform absence; days after today are refused; `code: 'auto'`
  * removes the Jahbadh code so the platform's attendance applies again. Then writes every stage's
  * excused / unexcused totals into the report-card absence fields for the students changed.
  */
@@ -296,14 +366,16 @@ export async function saveDailyAttendance(
   const { stages, students } = await compute(ctx)
   const enrolled = new Set(students.map((s) => s.id))
   const schoolDays = new Set(stages.flatMap((s) => s.days))
+  const today = schoolToday()
   const upserts: any[] = []
   const deletes: { student_id: string; date: string }[] = []
   const now = new Date().toISOString()
   for (const e of entries) {
     if (!enrolled.has(e.student_id)) throw new JgError(400, 'Student is not in this section')
     if (!isDate(e.date) || !schoolDays.has(e.date)) throw new JgError(400, `${e.date} is not a school day in the attendance calendar`, 'not_school_day')
+    if (e.date > today) throw new JgError(400, `${e.date} has not come yet`, 'future_day')
     if (e.code === 'auto') { deletes.push({ student_id: e.student_id, date: e.date }); continue }
-    if (e.code !== null && !JG_DAY_CODES.includes(e.code)) throw new JgError(400, 'Codes are غ (unexcused), ع (excused) or ت (late)')
+    if (e.code !== null && !JG_DAY_CODES.includes(e.code)) throw new JgError(400, 'Codes are ح (present), غ (unexcused), ع (excused) or ت (late)')
     upserts.push({
       school_id: ctx.section.school_id, academic_year_id: ctx.yearId, section_id: ctx.section.id,
       student_id: e.student_id, att_date: e.date, code: e.code ?? PRESENT, updated_by: actor.profileId, updated_at: now,

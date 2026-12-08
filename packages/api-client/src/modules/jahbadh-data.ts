@@ -59,7 +59,8 @@ export interface JgImportRequest {
 
 // ---- daily attendance --------------------------------------------------------------------------
 
-export type JgDayCode = 'غ' | 'ع' | 'ت'
+/** ح present, غ unexcused, ع excused, ت late. */
+export type JgDayCode = 'ح' | 'غ' | 'ع' | 'ت'
 
 export interface JgAttendanceCalendar {
   configured: boolean
@@ -71,7 +72,15 @@ export interface JgAttendanceCalendar {
   alert_limit: number
 }
 
-export interface JgStageDays { stage: number; name: string; start: string | null; end: string | null; days: string[] }
+export interface JgStageDays {
+  stage: number; name: string; start: string | null; end: string | null
+  /** Counted school days. */
+  days: string[]
+  /** Holidays inside the stage (from the platform calendar and the Jahbadh list): shown, never counted. */
+  holidays?: string[]
+}
+
+export interface JgAttendanceColumn { date: string; type: 'school' | 'holiday' }
 
 export interface JgAttendanceCell { code: JgDayCode | null; source: 'jahbadh' | 'platform' | null }
 
@@ -87,14 +96,19 @@ export interface JgDailyAttendance {
   calendar: JgAttendanceCalendar
   stage: number
   stages: JgStageDays[]
+  /** Counted school days of the stage (or month). */
   days: string[]
+  /** School days and holidays in date order (older servers: absent, use `days`). */
+  columns?: JgAttendanceColumn[]
+  /** Today (Africa/Tripoli): later days can't be entered (older servers: absent). */
+  today?: string
   codes: JgDayCode[]
   rows: JgAttendanceRow[]
   alert_count: number
   can_edit: boolean
 }
 
-/** `null` = present (also over a platform absence); `'auto'` = back to the platform's attendance. */
+/** `ح` = present (also over a platform absence; `null` is the older spelling); `'auto'` = back to the platform's attendance. */
 export interface JgAttendanceEntry { student_id: string; date: string; code: JgDayCode | null | 'auto' }
 
 // ---- rollover ----------------------------------------------------------------------------------

@@ -44,6 +44,13 @@ function DashboardContent({ children, className, role: overrideRole }: Dashboard
   const { profile, loading, mustChangePassword } = useAuth()
   const setupCheckedRef = React.useRef(false)
   const checkingSetupRef = React.useRef(false)
+
+  // Every page opens at the top. The window is the scroll container here and pages load their
+  // content after navigating, so the previous page's scroll position used to carry over (e.g. the
+  // marking sheet opened halfway down). Only the path counts: changing ?section= etc. doesn't jump.
+  React.useEffect(() => {
+    window.scrollTo(0, 0)
+  }, [pathname])
   const [dynamicDashboards, setDynamicDashboards] = React.useState<SidebarMenuItemType[]>([])
   const [dynamicEmbeddedItems, setDynamicEmbeddedItems] = React.useState<SidebarMenuItemType[]>([])
   const [dynamicAdminEmbeddedItems, setDynamicAdminEmbeddedItems] = React.useState<SidebarMenuItemType[]>([])
