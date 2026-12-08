@@ -113,7 +113,7 @@ describe('guardian notices', () => {
 })
 
 describe('monthly report card', () => {
-  it('gives each subject its month mark and prints two cards per page', async () => {
+  it('gives each subject its month mark and prints one landscape card per page', async () => {
     const ctx = loadFixture(3)
     const m = await off.getMonthlyCards(ctx, { stage: 1, month: 1 })
     expect(m.cards.length).toBe(db.students.length)
@@ -122,7 +122,8 @@ describe('monthly report card', () => {
     for (const s of marked) expect(s.mark!).toBeLessThanOrEqual(s.max + 1e-9)
     expect(m.cards.some((c) => c.subjects.some((s) => s.previous !== null && s.trend !== null))).toBe(true)
     const html = monthlyCardsHtml(m, header)
-    expect(html.match(/class="jg-sheet"/g)!.length).toBe(Math.ceil(m.cards.length / 2))
+    expect(html.match(/class="jg-sheet"/g)!.length).toBe(m.cards.length)
+    expect(html).toContain('size:A4 landscape')
     // Stage 3 uses April and May only by default: the third month is «—».
     await expect(off.getMonthlyCards(ctx, { stage: 3, month: 2 }).catch((e) => e.code)).resolves.toBe('month_unused')
     expect(off.calendarMonthOf('سبتمبر')).toBe(9)

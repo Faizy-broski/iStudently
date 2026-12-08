@@ -15168,7 +15168,7 @@
     "noPhone": "No guardian phone",
     "noNotices": "No student needs a notice in this stage",
     "monthlyCards": "Monthly report card",
-    "monthlyCardsSubtitle": "One card per student for a stage and month, two per A4",
+    "monthlyCardsSubtitle": "One card per student for a stage and month, one landscape A4 page each",
     "previousMonth": "Previous month",
     "absenceDays": "Absence days this month: {n}",
     "monthlyCurve": "Monthly curve",
