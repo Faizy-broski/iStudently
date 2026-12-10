@@ -5,7 +5,9 @@ import { cn } from '@/lib/utils';
 import * as SelectPrimitive from '@rn-primitives/select';
 import { Check, ChevronDown, ChevronDownIcon, ChevronUpIcon } from 'lucide-react-native';
 import * as React from 'react';
-import { Platform, StyleSheet, View } from 'react-native';
+// A plain RN ScrollView on purpose: this list floats in an overlay, so the screen wrappers' bottom gap
+// (@/components/app/keyboard) does not apply here.
+import { Platform, ScrollView, StyleSheet, useWindowDimensions, View } from 'react-native';
 import { FadeIn, FadeOut, ReduceMotion } from 'react-native-reanimated';
 import { FullWindowOverlay as RNFullWindowOverlay } from 'react-native-screens';
 
@@ -77,6 +79,9 @@ function SelectContent({
   className?: string;
   portalHost?: string;
 }) {
+  // Native lists have no height limit of their own: cap them (fits above or below the trigger) and scroll.
+  const { height } = useWindowDimensions();
+  const nativeMaxHeight = Math.round(height * 0.45);
   return (
     <SelectPrimitive.Portal hostName={portalHost}>
       <FullWindowOverlay>
@@ -123,7 +128,17 @@ function SelectContent({
                         }),
                       ),
                   )}>
-                  {children}
+                  {Platform.OS === 'web' ? (
+                    children
+                  ) : (
+                    <ScrollView
+                      style={{ maxHeight: nativeMaxHeight }}
+                      nestedScrollEnabled
+                      keyboardShouldPersistTaps="handled"
+                      showsVerticalScrollIndicator>
+                      {children}
+                    </ScrollView>
+                  )}
                 </SelectPrimitive.Viewport>
                 <SelectScrollDownButton />
               </SelectPrimitive.Content>

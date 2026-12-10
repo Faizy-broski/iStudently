@@ -93,7 +93,7 @@ export function MultiSelectPopover({
           <ChevronsUpDown className="ml-1.5 rtl:mr-1.5 rtl:ml-0 h-4 w-4 shrink-0 opacity-50" />
         </Button>
       </PopoverTrigger>
-      <PopoverContent className="w-[--radix-popover-trigger-width] p-0" align="start">
+      <PopoverContent className="w-(--radix-popover-trigger-width) p-0" align="start">
         <div className="max-h-64 overflow-auto p-2">
           {options.length === 0 ? (
             <p className="text-xs text-muted-foreground italic p-2">{emptyMessage}</p>
