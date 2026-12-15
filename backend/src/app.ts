@@ -1,4 +1,5 @@
 import express, { Request, Response, NextFunction } from "express";
+import { perfMiddleware } from "./utils/perf-context";
 import path from "path";
 
 import { config } from "./config/env";
@@ -482,7 +483,6 @@ import hadithFortyProgressRoutes from "./routes/hadith-forty/progress.routes";
 import hadithFortyQuizRoutes from "./routes/hadith-forty/quiz.routes";
 import hadithFortyClassRoutes from "./routes/hadith-forty/class.routes";
 import hadithFortyContentRoutes from "./routes/hadith-forty/content.routes";
-import { perfMiddleware } from "./utils/perf-context";
 
 // Sub-routers first: the progress router is mounted at /hadith-forty with router.use(authenticate)
 // + the module gate, so every quiz/class/content request used to run both twice.
