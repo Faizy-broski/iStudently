@@ -17,6 +17,8 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@
 import { jaApi, type JaHandling, type JgQuizCommitPreview, type JgQuizGrading, type JgQuizKey, type JgQuizTarget } from "@/lib/api/jahbadh-assessment"
 import { cn } from "@/lib/utils"
 import { SectionPage, toneClass, useSectionResource, type JgBase } from "./shared"
+import { useUnsavedFlag } from "@/components/unsaved-changes/UnsavedChangesProvider"
+import { jcConfirm } from "./dialogs"
 
 const HANDLING: JaHandling[] = ["normal", "all", "excluded"]
 
@@ -222,13 +224,17 @@ function QuizKeyDialog({ sectionId, targets, initial, onClose, onSaved }: { sect
 
 function QuizKeyPanel({ sectionId, quizKey, onEdit, onDeleted }: { sectionId: string; quizKey: JgQuizKey; onEdit: () => void; onDeleted: () => void }) {
   const t = useTranslations("grades")
-  const g = useSectionResource(["qg-key", sectionId, quizKey.id], () => jaApi.quizKey(sectionId, quizKey.id))
+  // Monthly columns are written one month at a time: the month shown here is the one written (issue 32).
+  const [month, setMonth] = useState<number | null>(null)
+  const g = useSectionResource(["qg-key", sectionId, quizKey.id, month], () => jaApi.quizKey(sectionId, quizKey.id, month))
   const [draft, setDraft] = useState<Record<string, string>>({})
   const [busy, setBusy] = useState(false)
   const [preview, setPreview] = useState<JgQuizCommitPreview | null>(null)
   const data = g.data
+  const monthIdx = month ?? data?.month?.idx ?? null
   const typed = !quizKey.platform_quiz_id
   const dirty = Object.keys(draft).length
+  useUnsavedFlag(dirty > 0)
   const text = (answers: JgQuizGrading["rows"][number]["answers"]) => (answers ? answers.map((a) => (a === "" ? "-" : a)).join("") : "")
 
   const saveAnswers = async () => {
@@ -241,11 +247,11 @@ function QuizKeyPanel({ sectionId, quizKey, onEdit, onDeleted }: { sectionId: st
     }
   }
   const openPreview = async () => {
-    const p = await run(jaApi.quizCommitPreview(sectionId, quizKey.id))
+    const p = await run(jaApi.quizCommitPreview(sectionId, quizKey.id, monthIdx))
     if (p) setPreview(p)
   }
   const commit = async () => {
-    const out = await run(jaApi.quizCommit(sectionId, quizKey.id))
+    const out = await run(jaApi.quizCommit(sectionId, quizKey.id, monthIdx))
     if (out) {
       toast.success(t("qg_written", { count: out.written }))
       setPreview(null)
@@ -253,7 +259,7 @@ function QuizKeyPanel({ sectionId, quizKey, onEdit, onDeleted }: { sectionId: st
     }
   }
   const remove = async () => {
-    if (!window.confirm(t("qg_confirmDelete"))) return
+    if (!(await jcConfirm(t("qg_confirmDelete")))) return
     if (await run(jaApi.deleteQuizKey(sectionId, quizKey.id), t("qg_deleted"))) onDeleted()
   }
 
@@ -266,7 +272,18 @@ function QuizKeyPanel({ sectionId, quizKey, onEdit, onDeleted }: { sectionId: st
           <CardTitle className="text-base">{quizKey.title || data.target.label}</CardTitle>
           <p className="text-sm text-muted-foreground">{`${data.target.subject_name} — ${data.target.label} (${data.target.max}) · ${t("qg_gradedOf", { graded: data.counts.graded, students: data.counts.students })}`}</p>
         </div>
-        <div className="flex flex-wrap gap-2">
+        <div className="flex flex-wrap items-center gap-2">
+          {data.month ? (
+            <div className="flex items-center gap-2">
+              <Label className="text-xs text-muted-foreground">{t("qg_month")}</Label>
+              <Select value={String(data.month.idx)} onValueChange={(v) => setMonth(Number(v))}>
+                <SelectTrigger className="h-8 w-32"><SelectValue /></SelectTrigger>
+                <SelectContent>
+                  {data.month.options.map((o) => <SelectItem key={o.idx} value={String(o.idx)}>{o.name}</SelectItem>)}
+                </SelectContent>
+              </Select>
+            </div>
+          ) : null}
           <Button size="sm" variant="outline" onClick={onEdit}>{t("qg_editKey")}</Button>
           {typed ? <Button size="sm" variant="outline" disabled={!dirty || busy} onClick={saveAnswers}><Save className="size-4" />{t("qg_saveAnswers", { count: dirty })}</Button> : null}
           <Button size="sm" disabled={dirty > 0 || !data.counts.graded} onClick={openPreview}><CheckCheck className="size-4" />{t("qg_writeToColumn")}</Button>
@@ -275,7 +292,7 @@ function QuizKeyPanel({ sectionId, quizKey, onEdit, onDeleted }: { sectionId: st
       </CardHeader>
       <CardContent className="space-y-3">
         {typed ? <p className="text-xs text-muted-foreground">{t("qg_answersHint")}</p> : <p className="text-xs text-muted-foreground">{t("qg_platformHint")}</p>}
-        <div className="overflow-x-auto rounded-md border">
+        <div data-no-unsaved-warning className="overflow-x-auto rounded-md border">
           <Table>
             <TableHeader>
               <TableRow>
@@ -320,7 +337,8 @@ function QuizKeyPanel({ sectionId, quizKey, onEdit, onDeleted }: { sectionId: st
           <DialogHeader><DialogTitle>{t("qg_writeToColumn")}</DialogTitle></DialogHeader>
           {preview ? (
             <div className="space-y-2">
-              <p className="text-sm text-muted-foreground">{t("qg_previewHint", { label: `${preview.target.subject_name} — ${preview.target.label}`, changes: preview.changes.length, unchanged: preview.unchanged })}</p>
+              <p className="text-sm text-muted-foreground">{t("qg_previewHint", { label: `${preview.target.subject_name} — ${preview.target.label}${preview.month ? ` — ${preview.month.name}` : ""}`, changes: preview.changes.length - preview.unchanged, unchanged: preview.unchanged })}</p>
+              {preview.changes.length === preview.unchanged ? <p className="rounded-md bg-muted px-3 py-2 text-sm">{t("qg_nothingToWrite")}</p> : null}
               <Table>
                 <TableHeader>
                   <TableRow>
@@ -343,7 +361,7 @@ function QuizKeyPanel({ sectionId, quizKey, onEdit, onDeleted }: { sectionId: st
           ) : null}
           <DialogFooter>
             <Button variant="outline" onClick={() => setPreview(null)}>{t("cancel")}</Button>
-            <Button disabled={!preview?.changes.length} onClick={commit}>{t("qg_confirmWrite")}</Button>
+            <Button disabled={!preview || preview.changes.length === preview.unchanged} onClick={commit}>{t("qg_confirmWrite")}</Button>
           </DialogFooter>
         </DialogContent>
       </Dialog>

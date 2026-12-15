@@ -5,7 +5,9 @@ const { createServer } = require('http');
 const { parse } = require('url');
 const next = require('next');
 
-const dev = process.env.NODE_ENV !== 'production';
+// Production unless explicitly started for development: a missing NODE_ENV on the host used to run
+// the whole site in dev mode (every route compiled on first visit, nothing optimised).
+const dev = process.env.NODE_ENV === 'development';
 const hostname = process.env.HOST || 'localhost';
 const port = parseInt(process.env.PORT || '3000', 10);
 
@@ -25,6 +27,6 @@ app.prepare().then(() => {
     }
   }).listen(port, (err) => {
     if (err) throw err;
-    console.log(`> Ready on http://${hostname}:${port}`);
+    console.log(`> Ready on http://${hostname}:${port} (${dev ? 'development' : 'production'} mode)`);
   });
 });

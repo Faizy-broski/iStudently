@@ -2,19 +2,30 @@ import { Response } from 'express'
 import { AuthRequest } from '../middlewares/auth.middleware'
 import { parentDashboardService } from '../services/parent-dashboard.service'
 import { supabase } from '../config/supabase'
+import { TtlCache } from '../utils/ttl-cache'
+import { onTableWrite, perfCachesOn } from '../utils/write-invalidation'
+
+const parentIdCache = new TtlCache<string | null>(5 * 60 * 1000)
+onTableWrite(['parents', 'profiles'], () => parentIdCache.clear())
+const parentIdOn = () => perfCachesOn() && !process.env.JEST_WORKER_ID
 
 export class ParentDashboardController {
   /**
    * Helper method to get parent ID from profile ID
    */
   private async getParentId(profileId: string): Promise<string | null> {
+    // Read on every parent request (22 handlers): cached, cleared by any backend `parents` write.
+    const hit = parentIdOn() ? parentIdCache.get(profileId) : undefined
+    if (hit !== undefined) return hit
     const { data: parent } = await supabase
       .from('parents')
       .select('id')
       .eq('profile_id', profileId)
       .single()
     
-    return parent?.id || null
+    const id = parent?.id || null
+    if (parentIdOn() && id) parentIdCache.set(profileId, id)
+    return id
   }
   /**
    * GET /api/parent-dashboard/students
@@ -131,8 +142,8 @@ export class ParentDashboardController {
       }
 
       // Verify parent owns this student
-      const students = await parentDashboardService.getStudentsList(parentId)
-      if (!students.find(s => s.id === studentId)) {
+      // Ownership: one link check instead of loading every child with their school and section.
+      if (!(await parentDashboardService.hasStudent(parentId, studentId))) {
         return res.status(403).json({
           success: false,
           error: 'Access denied to this student'
@@ -180,8 +191,8 @@ export class ParentDashboardController {
       }
 
       // Verify parent owns this student
-      const students = await parentDashboardService.getStudentsList(parentId)
-      if (!students.find(s => s.id === studentId)) {
+      // Ownership: one link check instead of loading every child with their school and section.
+      if (!(await parentDashboardService.hasStudent(parentId, studentId))) {
         return res.status(403).json({
           success: false,
           error: 'Access denied to this student'
@@ -228,8 +239,8 @@ export class ParentDashboardController {
       }
 
       // Verify parent owns this student
-      const students = await parentDashboardService.getStudentsList(parentId)
-      if (!students.find(s => s.id === studentId)) {
+      // Ownership: one link check instead of loading every child with their school and section.
+      if (!(await parentDashboardService.hasStudent(parentId, studentId))) {
         return res.status(403).json({
           success: false,
           error: 'Access denied to this student'
@@ -277,8 +288,8 @@ export class ParentDashboardController {
       }
 
       // Verify parent owns this student
-      const students = await parentDashboardService.getStudentsList(parentId)
-      if (!students.find(s => s.id === studentId)) {
+      // Ownership: one link check instead of loading every child with their school and section.
+      if (!(await parentDashboardService.hasStudent(parentId, studentId))) {
         return res.status(403).json({
           success: false,
           error: 'Access denied to this student'
@@ -326,8 +337,8 @@ export class ParentDashboardController {
       }
 
       // Verify parent owns this student
-      const students = await parentDashboardService.getStudentsList(parentId)
-      if (!students.find(s => s.id === studentId)) {
+      // Ownership: one link check instead of loading every child with their school and section.
+      if (!(await parentDashboardService.hasStudent(parentId, studentId))) {
         return res.status(403).json({
           success: false,
           error: 'Access denied to this student'
@@ -374,8 +385,8 @@ export class ParentDashboardController {
       }
 
       // Verify parent owns this student
-      const students = await parentDashboardService.getStudentsList(parentId)
-      if (!students.find(s => s.id === studentId)) {
+      // Ownership: one link check instead of loading every child with their school and section.
+      if (!(await parentDashboardService.hasStudent(parentId, studentId))) {
         return res.status(403).json({
           success: false,
           error: 'Access denied to this student'
@@ -423,8 +434,8 @@ export class ParentDashboardController {
       }
 
       // Verify parent owns this student
-      const students = await parentDashboardService.getStudentsList(parentId)
-      if (!students.find(s => s.id === studentId)) {
+      // Ownership: one link check instead of loading every child with their school and section.
+      if (!(await parentDashboardService.hasStudent(parentId, studentId))) {
         return res.status(403).json({
           success: false,
           error: 'Access denied to this student'
@@ -471,8 +482,8 @@ export class ParentDashboardController {
       }
 
       // Verify parent owns this student
-      const students = await parentDashboardService.getStudentsList(parentId)
-      if (!students.find(s => s.id === studentId)) {
+      // Ownership: one link check instead of loading every child with their school and section.
+      if (!(await parentDashboardService.hasStudent(parentId, studentId))) {
         return res.status(403).json({
           success: false,
           error: 'Access denied to this student'
@@ -520,8 +531,8 @@ export class ParentDashboardController {
       }
 
       // Verify parent owns this student
-      const students = await parentDashboardService.getStudentsList(parentId)
-      if (!students.find(s => s.id === studentId)) {
+      // Ownership: one link check instead of loading every child with their school and section.
+      if (!(await parentDashboardService.hasStudent(parentId, studentId))) {
         return res.status(403).json({
           success: false,
           error: 'Access denied to this student'
@@ -572,8 +583,8 @@ export class ParentDashboardController {
       }
 
       // Verify parent owns this student
-      const students = await parentDashboardService.getStudentsList(parentId)
-      if (!students.find(s => s.id === studentId)) {
+      // Ownership: one link check instead of loading every child with their school and section.
+      if (!(await parentDashboardService.hasStudent(parentId, studentId))) {
         return res.status(403).json({
           success: false,
           error: 'Access denied to this student'
@@ -620,8 +631,8 @@ export class ParentDashboardController {
       }
 
       // Verify parent owns this student
-      const students = await parentDashboardService.getStudentsList(parentId)
-      if (!students.find(s => s.id === studentId)) {
+      // Ownership: one link check instead of loading every child with their school and section.
+      if (!(await parentDashboardService.hasStudent(parentId, studentId))) {
         return res.status(403).json({
           success: false,
           error: 'Access denied to this student'
@@ -718,8 +729,8 @@ export class ParentDashboardController {
       }
 
       // Verify parent owns this student
-      const students = await parentDashboardService.getStudentsList(parentId)
-      if (!students.find(s => s.id === studentId)) {
+      // Ownership: one link check instead of loading every child with their school and section.
+      if (!(await parentDashboardService.hasStudent(parentId, studentId))) {
         return res.status(403).json({
           success: false,
           error: 'Access denied to this student'
@@ -767,8 +778,8 @@ export class ParentDashboardController {
       }
 
       // Verify parent owns this student
-      const students = await parentDashboardService.getStudentsList(parentId)
-      if (!students.find(s => s.id === studentId)) {
+      // Ownership: one link check instead of loading every child with their school and section.
+      if (!(await parentDashboardService.hasStudent(parentId, studentId))) {
         return res.status(403).json({
           success: false,
           error: 'Access denied to this student'
@@ -804,8 +815,8 @@ export class ParentDashboardController {
       const parentId = await this.getParentId(profileId)
       if (!parentId) return res.status(404).json({ success: false, error: 'Parent record not found' })
 
-      const students = await parentDashboardService.getStudentsList(parentId)
-      if (!students.find(s => s.id === studentId)) {
+      // Ownership: one link check instead of loading every child with their school and section.
+      if (!(await parentDashboardService.hasStudent(parentId, studentId))) {
         return res.status(403).json({ success: false, error: 'Access denied to this student' })
       }
 
@@ -830,8 +841,8 @@ export class ParentDashboardController {
       const parentId = await this.getParentId(profileId)
       if (!parentId) return res.status(404).json({ success: false, error: 'Parent record not found' })
 
-      const students = await parentDashboardService.getStudentsList(parentId)
-      if (!students.find(s => s.id === studentId)) {
+      // Ownership: one link check instead of loading every child with their school and section.
+      if (!(await parentDashboardService.hasStudent(parentId, studentId))) {
         return res.status(403).json({ success: false, error: 'Access denied to this student' })
       }
 
@@ -853,8 +864,8 @@ export class ParentDashboardController {
       if (!profileId) return res.status(401).json({ success: false, error: 'Parent authentication required' })
       const parentId = await this.getParentId(profileId)
       if (!parentId) return res.status(404).json({ success: false, error: 'Parent record not found' })
-      const students = await parentDashboardService.getStudentsList(parentId)
-      if (!students.find(s => s.id === studentId)) {
+      // Ownership: one link check instead of loading every child with their school and section.
+      if (!(await parentDashboardService.hasStudent(parentId, studentId))) {
         return res.status(403).json({ success: false, error: 'Access denied to this student' })
       }
       const data = await parentDashboardService.getFinalGrades(studentId)
@@ -875,8 +886,8 @@ export class ParentDashboardController {
       if (!profileId) return res.status(401).json({ success: false, error: 'Parent authentication required' })
       const parentId = await this.getParentId(profileId)
       if (!parentId) return res.status(404).json({ success: false, error: 'Parent record not found' })
-      const students = await parentDashboardService.getStudentsList(parentId)
-      if (!students.find(s => s.id === studentId)) {
+      // Ownership: one link check instead of loading every child with their school and section.
+      if (!(await parentDashboardService.hasStudent(parentId, studentId))) {
         return res.status(403).json({ success: false, error: 'Access denied to this student' })
       }
       const data = await parentDashboardService.getGpaRank(studentId)
@@ -904,8 +915,8 @@ export class ParentDashboardController {
       if (!parentId) return res.status(404).json({ success: false, error: 'Parent record not found' })
 
       // Verify parent owns this student
-      const students = await parentDashboardService.getStudentsList(parentId)
-      if (!students.find(s => s.id === studentId)) {
+      // Ownership: one link check instead of loading every child with their school and section.
+      if (!(await parentDashboardService.hasStudent(parentId, studentId))) {
         return res.status(403).json({ success: false, error: 'Access denied to this student' })
       }
 
@@ -932,8 +943,8 @@ export class ParentDashboardController {
       const parentId = await this.getParentId(profileId)
       if (!parentId) return res.status(404).json({ success: false, error: 'Parent record not found' })
 
-      const students = await parentDashboardService.getStudentsList(parentId)
-      if (!students.find(s => s.id === studentId)) {
+      // Ownership: one link check instead of loading every child with their school and section.
+      if (!(await parentDashboardService.hasStudent(parentId, studentId))) {
         return res.status(403).json({ success: false, error: 'Access denied to this student' })
       }
 
@@ -985,8 +996,8 @@ export class ParentDashboardController {
       if (!parentId) return res.status(404).json({ success: false, error: 'Parent record not found' })
 
       // Verify parent owns this student
-      const students = await parentDashboardService.getStudentsList(parentId)
-      if (!students.find(s => s.id === studentId)) {
+      // Ownership: one link check instead of loading every child with their school and section.
+      if (!(await parentDashboardService.hasStudent(parentId, studentId))) {
         return res.status(403).json({ success: false, error: 'Access denied to this student' })
       }
 
@@ -1018,8 +1029,8 @@ export class ParentDashboardController {
       if (!parentId) return res.status(404).json({ success: false, error: 'Parent record not found' })
 
       // Verify ownership
-      const students = await parentDashboardService.getStudentsList(parentId)
-      if (!students.find(s => s.id === studentId)) {
+      // Ownership: one link check instead of loading every child with their school and section.
+      if (!(await parentDashboardService.hasStudent(parentId, studentId))) {
         return res.status(403).json({ success: false, error: 'Access denied to this student' })
       }
 

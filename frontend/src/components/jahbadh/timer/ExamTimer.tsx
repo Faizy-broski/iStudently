@@ -17,6 +17,7 @@ import { cn } from "@/lib/utils"
 import { useJgContext } from "../shared"
 import { playAlert, useNoiseLevel, useWakeLock } from "./media"
 import { TimerSettings } from "./TimerSettings"
+import { jcConfirm } from "../dialogs"
 
 const STORE = "jahbadh-exam-timer"
 const SCHOOL = "jahbadh-exam-timer-school"
@@ -233,8 +234,8 @@ export function ExamTimer() {
                       <Button variant="outline" size="icon" aria-label={t("minus5")} onClick={() => setTrack(i, (x) => jtAddTime(x, -5), "add_time", -5)}><Minus className="size-4" /></Button>
                       <Button variant="outline" onClick={() => setTrack(i, (x) => jtAddTime(x, 5), "add_time", 5)}><Plus className="size-4" />5</Button>
                       <Button variant="outline" onClick={() => setTrack(i, (x) => jtAddTime(x, 10), "add_time", 10)}><Plus className="size-4" />10</Button>
-                      {st !== "finished" ? <Button variant="outline" onClick={() => window.confirm(t("confirmFinish")) && setTrack(i, (x) => jtFinish(x, Date.now()), "finish")}><Square className="size-4" />{t("finish")}</Button> : null}
-                      <Button variant="ghost" size="icon" aria-label={t("reset")} onClick={() => window.confirm(t("confirmReset")) && update((s) => ({ ...s, tracks: s.tracks.map((x, j) => (j === i ? jtReset(x) : x)), fired: s.fired.filter((f) => !f.startsWith(`${i}:`)) }), { kind: "reset", track: i })}><RotateCcw className="size-4" /></Button>
+                      {st !== "finished" ? <Button variant="outline" onClick={async () => (await jcConfirm(t("confirmFinish"))) && setTrack(i, (x) => jtFinish(x, Date.now()), "finish")}><Square className="size-4" />{t("finish")}</Button> : null}
+                      <Button variant="ghost" size="icon" aria-label={t("reset")} onClick={async () => (await jcConfirm(t("confirmReset"))) && update((s) => ({ ...s, tracks: s.tracks.map((x, j) => (j === i ? jtReset(x) : x)), fired: s.fired.filter((f) => !f.startsWith(`${i}:`)) }), { kind: "reset", track: i })}><RotateCcw className="size-4" /></Button>
                     </>
                   ) : null}
                 </div>

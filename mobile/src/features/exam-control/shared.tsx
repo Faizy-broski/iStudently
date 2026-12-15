@@ -63,7 +63,8 @@ export function usePrintDoc(sessionId: string | null) {
     try {
       await shareApiFile(jcPrintPath(sessionId, doc, opts), `${doc}.pdf`, 'application/pdf');
     } catch (e) {
-      toast.error(e instanceof Error ? e.message : t('app.error_title'));
+      const status = (e as { status?: number } | null)?.status;
+      toast.error(status === 404 ? t('examControl.docNothingToPrint') : e instanceof Error ? e.message : t('app.error_title'));
     }
   };
 }
@@ -103,6 +104,11 @@ export function pickDefaultDay(days: JcDay[]): string | null {
   if (!days.length) return null;
   const today = new Date().toISOString().slice(0, 10);
   return (days.find((d) => d.exam_date === today) ?? days.find((d) => d.exam_date > today) ?? days[0]).id;
+}
+
+/** The first grade that has papers (subjects), else the first grade. */
+export function defaultGradeId(grades: { grade_level_id: string; subjects: readonly unknown[] }[]): string | null {
+  return (grades.find((g) => g.subjects.length) ?? grades[0])?.grade_level_id ?? null;
 }
 
 /** Small number tile. */

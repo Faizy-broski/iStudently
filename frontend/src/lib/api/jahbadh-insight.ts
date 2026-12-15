@@ -55,7 +55,9 @@ export const jgInsightApi = {
     jgRequest<JgWhatIfSaved[]>(`${sec(s)}/what-if/scenarios/${encodeURIComponent(id)}${q({ campus_id: c })}`, { method: "DELETE" }),
   entryAudit: (s: string, c?: C) => jgRequest<JgEntryAudit>(`${sec(s)}/entry-audit${q({ campus_id: c })}`),
   approval: (s: string, c?: C) => jgRequest<JgApproval>(`${sec(s)}/approval${q({ campus_id: c })}`),
-  approve: (s: string, note?: string | null, c?: C) => jgRequest<JgApproval>(`${sec(s)}/approval${q({ campus_id: c })}`, json("POST", { note: note ?? null })),
+  /** Same 409 codes as publishing; resend with forceMissing once the admin confirmed the students without marks. */
+  approve: (s: string, note?: string | null, c?: C, forceMissing = false) =>
+    jgRequest<JgApproval>(`${sec(s)}/approval${q({ campus_id: c })}`, json("POST", forceMissing ? { note: note ?? null, force_missing: true } : { note: note ?? null })),
   verificationArchive: (s: string, c?: C) => jgRequest<JgVerificationArchive>(`${sec(s)}/verification${q({ campus_id: c })}`),
   issueVerificationCodes: (s: string, scope: string, c?: C) =>
     jgRequest<{ codes: Record<string, string> }>(`${sec(s)}/verification${q({ campus_id: c })}`, json("POST", { scope })),

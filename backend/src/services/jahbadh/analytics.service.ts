@@ -23,6 +23,8 @@ import { logJgAudit } from './audit.service'
 import {
   computeSection,
   JgError,
+  loadMarks,
+  loadMonthlyMarks,
   saveMarks,
   sectionStudents,
   type JgActor,
@@ -30,6 +32,7 @@ import {
   type JgSectionContext,
   type JgStudent,
 } from './grades.service'
+import { monthlyQuery, saveMonthly } from './monthly.service'
 
 const EPS = 1e-9
 const mean = (xs: number[]) => (xs.length ? xs.reduce((a, b) => a + b, 0) / xs.length : null)
@@ -88,6 +91,9 @@ async function sectionData(ctx: JgSectionContext): Promise<StudentRow[]> {
               sp.worksMax += c.max_score
             }
           }
+          // Stage total as the results sheet shows it: rounded up per Art. 122 (test report issue 9).
+          const rounded = res.stageTotals[n]
+          if (rounded !== null && rounded !== undefined) sp.total = rounded
           stages[n] = sp
         }
         return { subject: s, res, stages, cells }
@@ -234,7 +240,8 @@ export async function studentProfile(ctx: JgSectionContext, studentId: string) {
     stages,
     subjects,
     total: o.total,
-    max: ctx.grade.subjects.reduce((a, s) => a + s.meta.subjectMax, 0),
+    // Σ recorded maxima: the denominator of pct (issue 8).
+    max: row.resolved.overall.max,
     pct: o.pct,
     estimate: o.estimate,
     rank: ranks[idx],
@@ -551,24 +558,34 @@ export async function deleteRubric(ctx: JgSectionContext, id: string) {
 
 /**
  * Copies the rubric marks into a grid component (scaled to the component's max when they differ).
- * Goes through the normal mark save, so locks, ownership, validation and the audit log apply.
+ * Goes through the normal mark save, so locks, ownership, validation and the audit log apply. A monthly
+ * component is written to the month the teacher picked (monthly log), and a copy that changes nothing
+ * answers 409 `no_change` instead of a silent success (report issue 32).
  */
-export async function applyRubric(ctx: JgSectionContext, id: string, subjectId: string, componentId: string, actor: JgActor) {
+export async function applyRubric(ctx: JgSectionContext, id: string, subjectId: string, componentId: string, actor: JgActor, month?: unknown) {
   const rubric = await getRubric(ctx, id)
   const subject = ctx.grade.subjects.find((s) => s.id === subjectId)
   const comp = subject?.components.find((c) => c.id === componentId)
   if (!subject || !comp) throw new JgError(400, 'Unknown component for this subject')
+  if (comp.subitems.length) throw new JgError(400, 'This component is computed from its sub-items: enter the sub-items', 'computed_component')
+  const monthly = !!comp.monthly_kind
+  if (monthly && (month === undefined || month === null || month === '')) throw new JgError(400, 'Pick the month to write into', 'month_required')
+  const q = monthly ? monthlyQuery(ctx, subject.id, { stage: comp.stage, month }) : null
   const factor = comp.max_score / rubric.max_score
-  const cells = rubric.rows
+  const marks = rubric.rows
     .filter((r: { mark: number | null }) => r.mark !== null)
-    .map((r: { student: JgStudent; mark: number }) => ({
-      student_id: r.student.id,
-      component_id: comp.id,
-      value: Math.min(comp.max_score, Math.round(r.mark * factor * 2) / 2),
-    }))
-  if (!cells.length) throw new JgError(400, 'No rubric marks to copy yet')
-  await saveMarks(ctx, subject.id, cells, actor)
-  await logJgAudit({ schoolId: ctx.rootId, actorId: actor.profileId, actorRole: actor.role, action: 'rubric.apply', entity: 'jg_rubrics', entityId: id, sectionId: ctx.section.id, after: { component_id: comp.id, count: cells.length } })
-  return { applied: cells.length, component: comp.name }
+    .map((r: { student: JgStudent; mark: number }) => ({ student_id: r.student.id, value: Math.min(comp.max_score, Math.round(r.mark * factor * 2) / 2) }))
+  if (!marks.length) throw new JgError(400, 'No rubric marks to copy yet')
+  const current = new Map(
+    q
+      ? (await loadMonthlyMarks(ctx, [comp.id])).filter((m) => m.month_idx === q.monthIdx && !m.is_absent).map((m) => [m.student_id, m.value])
+      : (await loadMarks(ctx, [comp.id])).filter((m) => !m.is_absent).map((m) => [m.student_id, m.value]),
+  )
+  const changed = marks.filter((m: { student_id: string; value: number }) => current.get(m.student_id) !== m.value)
+  if (!changed.length) throw new JgError(409, 'Every mark already has this value: nothing to write', 'no_change')
+  if (q) await saveMonthly(ctx, subject.id, { ...q, kind: 'all' }, changed.map((m: { student_id: string; value: number }) => ({ ...m, target_id: comp.id })), actor)
+  else await saveMarks(ctx, subject.id, changed.map((m: { student_id: string; value: number }) => ({ ...m, component_id: comp.id })), actor)
+  await logJgAudit({ schoolId: ctx.rootId, actorId: actor.profileId, actorRole: actor.role, action: 'rubric.apply', entity: 'jg_rubrics', entityId: id, sectionId: ctx.section.id, after: { component_id: comp.id, month_idx: q?.monthIdx ?? null, count: changed.length } })
+  return { applied: changed.length, unchanged: marks.length - changed.length, component: comp.name, month_idx: q?.monthIdx ?? null }
 }
 

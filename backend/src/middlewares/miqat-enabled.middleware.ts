@@ -2,6 +2,7 @@ import { Response, NextFunction } from 'express'
 import { AuthRequest } from './auth.middleware'
 import { supabase } from '../config/supabase'
 import { TtlCache } from '../utils/ttl-cache'
+import { onTableWrite } from '../utils/write-invalidation'
 
 // Byte-for-byte the same pattern as qirtasi-enabled.middleware.ts /
 // hifzi-enabled.middleware.ts — see qirtasi-enabled.middleware.ts's comments
@@ -9,6 +10,8 @@ import { TtlCache } from '../utils/ttl-cache'
 // resolution convention, and the admin-not-pinned-to-one-campus bug those
 // two modules already hit and fixed).
 const pluginGateCache = new TtlCache<boolean>(60_000)
+// A module switched on/off applies at once: any backend write to school_settings clears it.
+onTableWrite(['school_settings'], () => pluginGateCache.clear())
 
 export async function requireMiqatEnabled(req: AuthRequest, res: Response, next: NextFunction) {
   const schoolId = req.profile?.school_id

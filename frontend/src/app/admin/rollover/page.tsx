@@ -1,6 +1,7 @@
 'use client';
 
 import { useEffect, useState } from 'react';
+import { useRouter } from 'next/navigation'
 import Link from 'next/link';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from '@/components/ui/card';
@@ -118,6 +119,7 @@ function RolloverItemList({
 // ---------------------------------------------------------------------------
 
 export default function RolloverPage() {
+  const router = useRouter()
   const { user } = useAuth();
   const campusContext = useCampus();
   // Use parent_school_id when a campus is selected; fall back to user.school_id
@@ -338,7 +340,7 @@ export default function RolloverPage() {
                     </Select>
                   </div>
                 </div>
-                <Button variant="outline" onClick={() => window.location.href = '/admin/settings/academic-years'}>
+                <Button variant="outline" onClick={() => router.push('/admin/settings/academic-years')}>
                   Go to Academic Years Settings
                 </Button>
               </CardContent>
@@ -362,7 +364,7 @@ export default function RolloverPage() {
                   )}
                 </AlertDescription>
               </Alert>
-              <Button variant="outline" onClick={() => window.location.href = '/admin/settings/academic-years'}>
+              <Button variant="outline" onClick={() => router.push('/admin/settings/academic-years')}>
                 Go to Academic Years Settings
               </Button>
             </>

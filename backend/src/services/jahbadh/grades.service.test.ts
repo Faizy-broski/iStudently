@@ -218,6 +218,11 @@ describe('suggestions', () => {
     expect(jg.suggestGradeCode('الثاني الثانوي — أدبي')).toBe(12)
     expect(jg.suggestGradeCode('الثالث الثانوي علمي')).toBe(13)
     expect(jg.suggestGradeCode('Grade 11 Science')).toBe(11)
+    // Pre-school uses the grade 1 memo: KG2 / «التمهيدي الثاني» must never become grade 2.
+    expect(jg.suggestGradeCode('الصف التمهيدي')).toBe(1)
+    expect(jg.suggestGradeCode('KG 2')).toBe(1)
+    expect(jg.suggestGradeCode('روضة ثانية')).toBe(1)
+    expect(jg.looksPreschool('الصف الثاني الابتدائي')).toBe(false)
   })
   it('subjects by name, keeping sociology apart from social studies', () => {
     const subjects = [{ id: 'a', name: 'الاجتماعيات' }, { id: 'b', name: 'علم الاجتماع' }, { id: 'c', name: 'Mathematics' }]
@@ -276,6 +281,11 @@ describe('report cards', () => {
     const ctx = makeCtx()
     await expect(rc.saveActivities(ctx, 1, { entries: [{ student_id: 'st1', art: 'رائع', music: null, pe: null, excused_days: null, unexcused_days: null, teacher_note: null }] }, admin)).rejects.toMatchObject({ status: 400 })
     await expect(rc.saveActivities(ctx, 1, { school_days: 80, entries: [{ student_id: 'st1', art: null, music: null, pe: null, excused_days: 90, unexcused_days: null, teacher_note: null }] }, admin)).rejects.toMatchObject({ status: 400 })
+    // Excused + unexcused together over the school days: one code and every bad cell (report issue 34).
+    await expect(rc.saveActivities(ctx, 1, { school_days: 60, entries: [{ student_id: 'st1', art: null, music: null, pe: null, excused_days: 40, unexcused_days: 30, teacher_note: null }] }, admin))
+      .rejects.toMatchObject({ status: 400, code: 'too_many_days', details: { school_days: 60, cells: [{ student_id: 'st1', field: 'unexcused_days', reason: 'too_many' }] } })
+    await expect(rc.saveActivities(ctx, 1, { school_days: 60, entries: [{ student_id: 'st1', art: null, music: null, pe: null, excused_days: 1.5, unexcused_days: null, teacher_note: null }] }, admin))
+      .rejects.toMatchObject({ code: 'invalid_days' })
     const res = await rc.saveActivities(ctx, 1, { school_days: 80, entries: [{ student_id: 'st1', art: 'ممتاز', music: 'جيد', pe: null, excused_days: 2, unexcused_days: 1, teacher_note: ' مجتهد ' }] }, admin)
     expect(res.school_days).toBe(80)
     expect(res.rows.find((r) => r.student.id === 'st1')).toMatchObject({ art: 'ممتاز', excused_days: 2, teacher_note: 'مجتهد' })
@@ -354,5 +364,7 @@ describe('analytics', () => {
     const res = await an.applyRubric(ctx, r.id, 'math', 'math-1-1', admin)
     expect(res.applied).toBe(2)
     expect(db.jg_marks.find((m) => m.student_id === 'st2' && m.component_id === 'math-1-1').value).toBe(5)
+    // The same copy again changes nothing: 409 no_change, not a silent success (issue 32).
+    await expect(an.applyRubric(ctx, r.id, 'math', 'math-1-1', admin)).rejects.toMatchObject({ status: 409, code: 'no_change' })
   })
 })

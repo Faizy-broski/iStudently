@@ -38,10 +38,12 @@ Status: `?` = unknown, `done` = run (date). Tick by editing this file.
 | 17 | `historical_grades.sql` | `history_marking_periods`, `student_history_marking_periods`, `historical_grades` (RLS on, no policies) | Yes | errors: the two Historical Grades admin pages | ? |
 | 18 | `inspection_media_phone_audio.sql` | allows `audio/x-m4a`, `audio/wav` etc. on the `inspection-media` bucket | Yes (one `UPDATE`) | off: voice notes from phones are rejected by the bucket | ? |
 | 19 | `discipline_library_related.sql` | `discipline_referrals.library_related` + index | Yes | errors: librarians' Discipline page and the "Library-related" filter fail; run **before** the backend that uses it | ? |
+| 20 | `jahbadh_preschool.sql` | `jg_grade_level_map.is_preschool`; flags mapped pre-school levels (التمهيدي, روضة, KG) and moves them to the grade 1 memo | Yes | **open**: the level name decides pre-school (rollover still sends it to grade 1) | run 2026-12-15 |
 | 20 | `account_deletion_requests.sql` | `account_deletion_requests` table | Yes | off: in-app Delete account answers 503 "not set up yet" (store requirement, run before release) | ? |
 | 21 | `mobile_push_tokens.sql` | `mobile_push_tokens` table | Yes | off: phones get no push (web push unaffected; the sender skips quietly on a missing table) | ? |
 | 22 | `203_fix_get_grade_with_stats_numeric_order.sql` | recreates `get_grade_with_stats()` with `order_index numeric(10,4)` | Yes (`DROP FUNCTION IF EXISTS` + create) | errors: grade stats RPC when fractional `order_index` values exist (needs `202_grade_levels_fractional_order.sql` applied first; its ALTER TYPE is re-runnable but its function patch step failed silently, which is why 203 exists; status of 197-202 is `?`, they predate this record) | ? |
 | 23 | `204_search_students_for_library_grade_id.sql` | `search_students_for_library()` also returns `grade_level_id` | Yes (drop + create) | errors: fee generation for one student reports "no grade level" | ? |
+| 24 | `perf_indexes_2026_12.sql` | Speed pass: indexes for sign-in, unread counts, 2FA, settings, dashboards, library, attendance counts (each skipped with a notice if its table/column is missing) | Yes | works, slower as data grows (no behaviour change) | run 2026-12-15 |
 
 ### Notes on 22 and 23
 - 204 declares `grade_level VARCHAR(20)` (and other `VARCHAR` columns). `CLAUDE.md` records that the live

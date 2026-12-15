@@ -37,6 +37,7 @@ function build() {
     grades: (sessionId: string) => get<JcGrade[]>(`${s(sessionId)}/grades`),
     setGrades: (sessionId: string, gradeLevelIds: string[], overrides: { grade_level_id: string; number_code?: number; subjects?: JcSubject[] }[] = []) =>
       put<JcGrade[]>(`${s(sessionId)}/grades`, { grade_level_ids: gradeLevelIds, overrides }),
+    refreshPapers: (sessionId: string) => post<JcGrade[]>(`${s(sessionId)}/grades/refresh-papers`, {}),
     students: (sessionId: string) => get<JcStudent[]>(`${s(sessionId)}/students`),
     pullStudents: (sessionId: string) => post<{ added: number; students: JcStudent[] }>(`${s(sessionId)}/students/pull`, {}),
     updateStudents: (sessionId: string, students: Partial<JcStudent>[]) => put<JcStudent[]>(`${s(sessionId)}/students`, { students }),
@@ -110,7 +111,7 @@ function build() {
     timerMinutes: (sessionId: string, dayId: string) => get<JcTimerMinutes[]>(`${s(sessionId)}/examday/${id(dayId)}/timer-minutes`),
     saveTimerMinutes: (sessionId: string, dayId: string, body: { committee_id?: string | null; text: string; events?: unknown[] }) =>
       post<JcTimerMinutes[]>(`${s(sessionId)}/examday/${id(dayId)}/timer-minutes`, body),
-    audit: (sessionId: string) => get<{ id: number; action: string; entity: string; entity_id: string | null; actor_role: string | null; actor_name: string; created_at: string; after: unknown }[]>(`${s(sessionId)}/audit`),
+    audit: (sessionId: string) => get<{ id: number; action: string; entity: string; entity_id: string | null; actor_role: string | null; actor_name: string; created_at: string; before?: unknown; after: unknown }[]>(`${s(sessionId)}/audit`),
   }
 }
 

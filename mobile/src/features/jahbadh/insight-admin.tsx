@@ -22,6 +22,7 @@ import { CampusScreen, InsightScreen, jahbadhInsight, Loading, own, pascal, useG
 import { useJg } from '@/features/jahbadh/shared';
 import { useApi } from '@/lib/data';
 import { cn } from '@/lib/utils';
+import { jgDate } from '@/features/jahbadh/dates';
 
 const rowCls = (i: number, n: number) => cn('gap-1 px-4 py-3', i < n - 1 && 'border-info-soft dark:border-border border-b');
 
@@ -41,20 +42,20 @@ export function WorkflowScreen() {
 }
 
 function WorkflowBody({ sectionId, cid }: { sectionId: string; cid: string }) {
-  const { t, i18n } = useTranslation();
+  const { t } = useTranslation();
   const { href } = useJg();
   const res = useApi(['jg', 'workflow', sectionId, cid] as const, ([, , s, c]) => jahbadhInsight.workflow(s, own(c)));
   const d = res.data;
   if (!d) return <Loading error={res.error} />;
   const badge = (key: string): ReactNode => {
     if (key === 'entry-progress' && d.badges.entry_pct !== null) {
-      return <StatusChip label={`${d.badges.entry_pct}%${d.badges.late ? ` · ${t('grades.insLate', { n: d.badges.late })}` : ''}`} tone={d.badges.late ? 'destructive' : 'muted'} />;
+      return <StatusChip label={`${fmtPct(d.badges.entry_pct, 0)}${d.badges.late ? ` · ${t('grades.insLate', { n: d.badges.late })}` : ''}`} tone={d.badges.late ? 'destructive' : 'muted'} />;
     }
     if (key === 'entry-audit' && d.badges.audit_errors !== null) {
       return <StatusChip label={`${d.badges.audit_errors} ✖ · ${d.badges.audit_warnings ?? 0} ⚠`} tone={d.badges.audit_errors ? 'destructive' : 'success'} />;
     }
     if (key === 'approval') {
-      return <StatusChip label={d.badges.approved_at ? new Date(d.badges.approved_at).toLocaleDateString(i18n.language) : t('grades.insNotApprovedYet')} tone={d.badges.approved_at ? 'success' : 'muted'} />;
+      return <StatusChip label={d.badges.approved_at ? jgDate(d.badges.approved_at) : t('grades.insNotApprovedYet')} tone={d.badges.approved_at ? 'success' : 'muted'} />;
     }
     return null;
   };
@@ -149,7 +150,7 @@ function PrincipalBody({ cid }: { cid: string }) {
       </StatTiles>
       <StatTiles>
         <StatTile label={t('grades.failed')} value={String(d.totals.failed)} tone="destructive" />
-        <StatTile label={t('grades.passRate')} value={d.totals.pass_rate === null ? '—' : fmtPct(d.totals.pass_rate, 1)} tone="success" />
+        <StatTile label={t('grades.passRateGeneral')} value={d.totals.pass_rate === null ? '—' : fmtPct(d.totals.pass_rate, 1)} tone="success" />
         <StatTile label={t('grades.insExcellent')} value={String(d.totals.excellent)} />
       </StatTiles>
       <StatTiles>

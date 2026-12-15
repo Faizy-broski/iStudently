@@ -6,6 +6,7 @@ import * as StaffService from '../services/staff.service'
 import { CreateStaffDTO } from '../types'
 import { getEffectiveSchoolId, validateCampusAccess } from '../utils/campus-validation'
 import { generatePlaceholderEmail } from '../utils/email.util'
+import { retryingFetch } from '../config/supabase'
 
 // A staff account can be given "edit" on the Staff module, but must never be able to use it to
 // create, promote, edit or delete an administrator account (that would be a privilege
@@ -25,7 +26,9 @@ const supabaseAdmin = createClient(
         auth: {
             autoRefreshToken: false,
             persistSession: false
-        }
+        },
+        // Same fetch as the main client: its writes clear the auth/school caches (utils/write-invalidation).
+        global: { fetch: retryingFetch },
     }
 )
 

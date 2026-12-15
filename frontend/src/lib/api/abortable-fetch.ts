@@ -26,26 +26,30 @@ export async function simpleFetch(
 
   const impersonationHeaders = getImpersonationHeaders()
 
-  // Create a timeout promise that rejects after the specified time
+  // Create a timeout promise that rejects after the specified time (cleared once the fetch settles,
+  // so finished requests no longer leave a pending timer behind).
+  let timer: ReturnType<typeof setTimeout> | undefined
   const timeoutPromise = new Promise<never>((_, reject) => {
-    setTimeout(() => {
+    timer = setTimeout(() => {
       reject(new Error('TIMEOUT'))
     }, timeout)
   })
 
   // Race between fetch and timeout
-  const response = await Promise.race([
-    fetch(url, {
-      ...fetchOptions,
-      headers: {
-        ...impersonationHeaders,
-        ...(fetchOptions.headers as Record<string, string> | undefined),
-      },
-    }),
-    timeoutPromise
-  ])
-
-  return response
+  try {
+    return await Promise.race([
+      fetch(url, {
+        ...fetchOptions,
+        headers: {
+          ...impersonationHeaders,
+          ...(fetchOptions.headers as Record<string, string> | undefined),
+        },
+      }),
+      timeoutPromise
+    ])
+  } finally {
+    if (timer) clearTimeout(timer)
+  }
 }
 
 /**

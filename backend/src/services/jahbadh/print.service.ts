@@ -8,6 +8,7 @@ import type { JgGrid, JgResults, JgSecondRound, JgSettings } from './grades.serv
 import type { JgMonthlyLog } from './monthly.service'
 import { FIT_SCRIPT, fmtPct2, sheet, sheets } from './print-layout'
 import { getHomeroom } from './homeroom.service'
+import { TtlCache } from '../../utils/ttl-cache'
 
 /**
  * Printed documents of the Jahbadh grades plugin: A4 HTML rendered by the shared headless Chromium
@@ -38,7 +39,8 @@ const PRINT_TOKENS = `
   --jg-gold-soft:#FFF4D6; --jg-blue-soft:#E8F0FB; --jg-line:#B9C8E4; --jg-ink:#1B2433; --jg-muted:#5B6B82;
   --jg-success:#1F7A3A; --jg-success-soft:#E3F4E8; --jg-warning:#B4550A; --jg-warning-soft:#FDEBD8;
   --jg-danger:#B42318; --jg-danger-soft:#FDE4E2; --jg-teal:#0F7C7C; --jg-purple:#7A3EA8; --jg-purple-soft:#F2EAF8;
-}`
+}
+.jg-bw img{filter:grayscale(1)}`
 
 const BASE_CSS = `
 *{box-sizing:border-box;margin:0;padding:0}
@@ -81,6 +83,33 @@ export interface JgPrintHeader {
   homeroomTeacher: string
 }
 
+const logoCache = new TtlCache<Promise<string | null>>(10 * 60 * 1000)
+const LOGO_MAX_BYTES = 600 * 1024
+
+/**
+ * The school logo as a data URI, fetched once per 10 minutes (test report issue 24): the PDF no longer
+ * waits on (or misses) a network image per page. Falls back to the URL when it cannot be fetched.
+ */
+export function inlineLogo(url: string | null): Promise<string | null> {
+  if (!url || url.startsWith('data:') || !/^https?:\/\//i.test(url)) return Promise.resolve(url)
+  const hit = logoCache.get(url)
+  if (hit) return hit
+  const load = (async () => {
+    try {
+      const res = await fetch(url, { signal: AbortSignal.timeout(5000) })
+      const type = res.headers.get('content-type') ?? ''
+      if (!res.ok || !type.startsWith('image/')) return url
+      const buf = Buffer.from(await res.arrayBuffer())
+      if (buf.length > LOGO_MAX_BYTES) return url
+      return `data:${type.split(';')[0]};base64,${buf.toString('base64')}`
+    } catch {
+      return url
+    }
+  })()
+  logoCache.set(url, load)
+  return load
+}
+
 /**
  * School identity for prints. With `section`, «رائد الفصل» is the section's assigned homeroom teacher
  * (jg_homeroom_teachers) and falls back to the settings text.
@@ -93,7 +122,7 @@ export async function printHeader(schoolId: string, settings: JgSettings, sectio
   const h: Record<string, string> = { ...(settings.header ?? {}), ...(homeroom?.name ? { homeroom_teacher: homeroom.name } : {}) }
   return {
     schoolName: h.school_name || data?.name || '',
-    logoUrl: h.logo_url || data?.logo_url || null,
+    logoUrl: await inlineLogo(h.logo_url || data?.logo_url || null),
     educationOffice: h.education_office || '',
     municipality: h.municipality || '',
     principal: h.principal || '',
@@ -423,6 +452,12 @@ function insightLines(d: JgReportCardData): [string, string] | null {
 }
 
 /** The card itself (one A4 page), without the document wrapper. */
+/**
+ * Black-and-white report cards: the colour tokens as their greys. `filter: grayscale` made Chromium
+ * rasterise every card (slow, heavy PDFs); images alone keep the filter (.jg-bw img).
+ */
+const BW_TOKENS = '--jg-navy:#262626;--jg-royal:#444444;--jg-blue:#666666;--jg-gold:#b6b6b6;--jg-gold-soft:#f4f4f4;--jg-blue-soft:#efefef;--jg-line:#c7c7c7;--jg-ink:#232323;--jg-muted:#696969;--jg-success:#626262;--jg-success-soft:#f0f0f0;--jg-warning:#646464;--jg-warning-soft:#ededed;--jg-danger:#414141;--jg-danger-soft:#e9e9e9;--jg-teal:#656565;--jg-purple:#525252;--jg-purple-soft:#ededed'
+
 export function reportCardBody(d: JgReportCardData, o: JgReportCardOptions = JG_REPORT_CARD_ALL_ON): string {
   const word = learnerWord(d.gradeCode, d.student.gender)
   const stages = d.stageNames
@@ -579,7 +614,7 @@ export function reportCardBody(d: JgReportCardData, o: JgReportCardOptions = JG_
   const cardName = d.cardName ? `<div style="text-align:center;font-weight:800;color:var(--jg-navy);font-size:11px">${esc(d.cardName)}</div>` : ''
   const yearText = d.yearLine || (d.yearName ? `${d.yearName} م` : '')
   // School identity only (brief B7): no Jahbadh band, logo, watermark or footer line.
-  const body = `<div style="border:1.5px solid var(--jg-navy);border-radius:7px;padding:4px 0 4px;position:relative;overflow:hidden${o.bw ? ';filter:grayscale(1)' : ''}">
+  const body = `<div style="border:1.5px solid var(--jg-navy);border-radius:7px;padding:4px 0 4px;position:relative;overflow:hidden${o.bw ? `;${BW_TOKENS}` : ''}"${o.bw ? ' class="jg-bw"' : ''}>
     <div style="padding:0 6px">${officialHeaderHtml(d.header, [['العام الدراسي', d.yearName ? `${d.yearName} م` : ''], ['الصف', d.gradeName], ['الشعبة', d.sectionName]])}</div>
     <div style="padding:0 6px">
       ${cardName}

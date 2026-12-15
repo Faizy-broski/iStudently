@@ -31,4 +31,15 @@ export class TtlCache<V> {
   clear(): void {
     this.store.clear()
   }
+
+  /** Entries held, expired ones included until they are read or pruned. */
+  get size(): number {
+    return this.store.size
+  }
+
+  /** Drops expired entries (for caches keyed by values that are never read again, e.g. tokens). */
+  prune(): void {
+    const now = Date.now()
+    for (const [k, e] of this.store) if (now >= e.expiresAt) this.store.delete(k)
+  }
 }

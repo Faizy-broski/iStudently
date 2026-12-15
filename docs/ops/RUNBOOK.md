@@ -225,3 +225,12 @@ Static files on their own domain; setup, nginx block with `secure_link`, certifi
 ## 12. Smoke test
 
 `scripts/smoke.sh BASE_URL [LAB_URL] [ALLOWED_ORIGIN]`: read-only (GET/HEAD), prints PASS/FAIL per check and exits non-zero on any FAIL. It checks health/readiness, 404 JSON, CORS for a foreign and the allowed origin, a protected route without a token (401), security headers, the public verify route, and the lab host.
+
+## 13. Speed settings and kill switches (2026-12-15)
+- **Web must run in production mode.** `frontend/server.js` now runs production unless `NODE_ENV=development`; it logs the mode at start (`> Ready on … (production mode)`). Serve the output of `next build`.
+- **Backend caches** (in-process; the API runs as a single pm2 instance). Every backend write to a table a cache is built from clears it at once (`backend/src/utils/write-invalidation.ts`: profiles, staff, students, parents, schools, school_settings, user_profiles, permissions, 2FA sessions, Supabase Auth admin calls and rollover RPCs). The TTLs below only cover edits made outside the API (SQL editor, Supabase dashboard): after such an edit, restart the API or wait the TTL.
+  - `AUTH_CACHE_TTL_MS` (default 120000, max 600000): signed-in user context (profile, campus, suspension, 2FA requirement).
+  - `TOKEN_CACHE_TTL_MS` (default 60000, max 300000): verified access tokens, never past a token's own expiry.
+  - Fixed: school status 60 s, school parent/root 10 min, 2FA config 5 min, `/school-settings` 60 s, module gates 60 s, permissions 30 s.
+  - **Kill switch:** `PERF_CACHES=off` restores the previous short lifetimes (auth 20 s, tokens 15 s, no sharing). Restart the API after changing env vars.
+- **Timing:** `PERF_LOG=1` adds a `Server-Timing` header (database calls and time per request, visible in the browser devtools → Network → Timing) and logs requests over 1 s or with more than 10 database calls. Off by default; it never logs bodies or tokens.

@@ -192,11 +192,15 @@ function KeyPanel({ sectionId, quizKey, onEdit, onDeleted }: { sectionId: string
   const toast = useToast();
   const confirm = useConfirm();
   const keyId = quizKey.id;
-  const g = useApi(['qg', 'key', sectionId, keyId] as const, ([, , s, k]) => jahbadhAssessment.quizKey(s, k));
+  // Monthly columns are written one month at a time: the month shown is the one written (issue 32).
+  const [month, setMonth] = useState<string | null>(null);
+  const g = useApi(['qg', 'key', sectionId, keyId, month] as const, ([, , s, k, m]) => jahbadhAssessment.quizKey(s, k, m === null ? null : Number(m)));
   const [draft, setDraft] = useState<Record<string, string>>({});
   const [busy, setBusy] = useState(false);
   const [preview, setPreview] = useState<JgQuizCommitPreview | null>(null);
   const data = g.data;
+  const shownMonth = data?.month ?? null;
+  const monthIdx = month !== null ? Number(month) : shownMonth ? shownMonth.idx : null;
   const typed = !quizKey.platform_quiz_id;
   const dirty = Object.keys(draft).length;
   const text = (answers: JgQuizGrading['rows'][number]['answers']) => (answers ? answers.map((a) => (a === '' ? '-' : a)).join('') : '');
@@ -211,12 +215,12 @@ function KeyPanel({ sectionId, quizKey, onEdit, onDeleted }: { sectionId: string
     g.mutate(res.data, { revalidate: false });
   };
   const openPreview = async () => {
-    const res = await jahbadhAssessment.quizCommitPreview(sectionId, keyId);
+    const res = await jahbadhAssessment.quizCommitPreview(sectionId, keyId, monthIdx);
     if (!res.success || !res.data) return toast.error(res.error ?? t('app.error_title'));
     setPreview(res.data);
   };
   const commit = async () => {
-    const res = await jahbadhAssessment.quizCommit(sectionId, keyId);
+    const res = await jahbadhAssessment.quizCommit(sectionId, keyId, monthIdx);
     if (!res.success) return toast.error(res.error ?? t('app.error_title'));
     toast.success(t('grades.qg_written', { count: res.data?.written ?? 0 }));
     setPreview(null);
@@ -246,6 +250,14 @@ function KeyPanel({ sectionId, quizKey, onEdit, onDeleted }: { sectionId: string
           </Pressable>
         </View>
       }>
+      {shownMonth ? (
+        <Picker
+          value={String(shownMonth.idx)}
+          onChange={(v) => { setMonth(v); setPreview(null); }}
+          placeholder={t('grades.qg_month')}
+          options={shownMonth.options.map((o) => ({ value: String(o.idx), label: o.name }))}
+        />
+      ) : null}
       <Text variant="muted" className="text-xs">{typed ? t('grades.qg_answersHint') : t('grades.qg_platformHint')}</Text>
       {data.rows.map((row) => (
         <View key={row.student_id} className={cn('border-border gap-1.5 rounded-xl border p-3', draft[row.student_id] !== undefined && 'bg-warning-soft')}>
@@ -281,7 +293,8 @@ function KeyPanel({ sectionId, quizKey, onEdit, onDeleted }: { sectionId: string
       ) : null}
       {preview ? (
         <View className="border-border gap-2 rounded-xl border p-3">
-          <Text className="text-sm">{t('grades.qg_previewHint', { label: `${preview.target.subject_name} — ${preview.target.label}`, changes: preview.changes.length, unchanged: preview.unchanged })}</Text>
+          <Text className="text-sm">{t('grades.qg_previewHint', { label: `${preview.target.subject_name} — ${preview.target.label}${preview.month ? ` — ${preview.month.name}` : ''}`, changes: preview.changes.length - preview.unchanged, unchanged: preview.unchanged })}</Text>
+          {preview.changes.length === preview.unchanged ? <Text variant="muted" className="text-sm">{t('grades.qg_nothingToWrite')}</Text> : null}
           {preview.changes.map((c) => (
             <Text key={c.student_id} className="text-xs">{`${c.name}: ${c.from ?? '—'} → ${c.to ?? '—'}`}</Text>
           ))}
@@ -289,7 +302,7 @@ function KeyPanel({ sectionId, quizKey, onEdit, onDeleted }: { sectionId: string
             <Button variant="outline" className="flex-1" onPress={() => setPreview(null)}>
               <Text>{t('grades.cancel')}</Text>
             </Button>
-            <Button className="flex-1" disabled={!preview.changes.length} onPress={commit}>
+            <Button className="flex-1" disabled={preview.changes.length === preview.unchanged} onPress={commit}>
               <Text>{t('grades.qg_confirmWrite')}</Text>
             </Button>
           </View>

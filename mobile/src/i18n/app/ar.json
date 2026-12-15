@@ -4628,7 +4628,7 @@
   "jgd_action_create": "جديد",
   "jgd_action_update": "تحديث",
   "jgd_action_skip": "ترك",
-  "jgd_import_apply": "استيراد {count} طالب",
+  "jgd_import_apply": "{count, plural, zero {لا يوجد طلبة للاستيراد} one {استيراد طالب واحد} two {استيراد طالبين} few {استيراد # طلاب} many {استيراد # طالباً} other {استيراد # طالب}}",
   "jgd_import_summary": "نتيجة الاستيراد",
   "jgd_print_credentials": "طباعة بيانات الدخول",
   "jgd_count_created": "أُنشئ",

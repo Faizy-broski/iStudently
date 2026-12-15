@@ -16,10 +16,14 @@ import { Skeleton } from "@/components/ui/skeleton"
 import { Switch } from "@/components/ui/switch"
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs"
 import { jgApi, type JgGradeMapEntry, type JgSettings, type JgSubjectLinks, type JgUpgradePreview } from "@/lib/api/jahbadh-grades"
-import { JG_ACT_MODE_LABELS, JG_DEFAULT_MONTH_NAMES, JG_DISTRIBUTION, JG_NO_MONTH, type JgActMode } from "@/lib/jahbadh"
+import { JG_ACT_MODE_LABELS, JG_DEFAULT_MONTH_NAMES, JG_DISTRIBUTION, JG_DISTRIBUTION_VERSION, JG_NO_MONTH, type JgActMode } from "@/lib/jahbadh"
 import { useJgContext } from "./shared"
+import { jcConfirm } from "./dialogs"
+import { ltrIso } from "@/lib/jahbadh-dates"
 
 const NONE = "__none__"
+/** Pre-school level: grade 1 memo, rolls over to grade 1. */
+const PRESCHOOL = "__preschool__"
 
 /** Admin setup: the school's copy of the memo, grade-level mapping, subject links and settings. */
 export function JahbadhSetup() {
@@ -52,7 +56,7 @@ export function JahbadhSetup() {
       <Card>
         <CardHeader>
           <CardTitle className="text-base">{t("step1Title")}</CardTitle>
-          <CardDescription>{t("step1Body")}</CardDescription>
+          <CardDescription>{t("step1Body", { version: JG_DISTRIBUTION_VERSION })}</CardDescription>
         </CardHeader>
         <CardContent>
           {rules.isLoading ? (
@@ -89,11 +93,19 @@ function GradeMap({ campusId }: { campusId: string | null }) {
   const [seen, setSeen] = useState<unknown>(null)
   if (map.data && map.data !== seen) {
     setSeen(map.data)
-    setValues(Object.fromEntries(map.data.map((m: JgGradeMapEntry) => [m.grade_level_id, String(m.grade_code ?? m.suggested_code ?? NONE)])))
+    setValues(Object.fromEntries(map.data.map((m: JgGradeMapEntry) => {
+      const code = m.grade_code ?? m.suggested_code
+      return [m.grade_level_id, code === 1 && m.is_preschool ? PRESCHOOL : String(code ?? NONE)]
+    })))
   }
 
   const save = async () => {
-    const entries = (map.data ?? []).map((m) => ({ grade_level_id: m.grade_level_id, grade_code: values[m.grade_level_id] && values[m.grade_level_id] !== NONE ? Number(values[m.grade_level_id]) : null }))
+    // Pre-school is marked with the grade 1 memo and rolls over to grade 1 (never grade 2).
+    const entries = (map.data ?? []).map((m) => {
+      const v = values[m.grade_level_id]
+      if (v === PRESCHOOL) return { grade_level_id: m.grade_level_id, grade_code: 1, is_preschool: true }
+      return { grade_level_id: m.grade_level_id, grade_code: v && v !== NONE ? Number(v) : null, is_preschool: false }
+    })
     const res = await jgApi.saveGradeMap(entries, campusId)
     if (!res.success) return toast.error(res.error)
     toast.success(t("saved"))
@@ -117,6 +129,7 @@ function GradeMap({ campusId }: { campusId: string | null }) {
               <SelectTrigger className="w-full sm:w-72"><SelectValue /></SelectTrigger>
               <SelectContent>
                 <SelectItem value={NONE}>{t("notFollowing")}</SelectItem>
+                <SelectItem value={PRESCHOOL}>{t("preschoolOption")}</SelectItem>
                 {JG_DISTRIBUTION.map((g) => <SelectItem key={g.code} value={String(g.code)}>{g.code}. {g.name}</SelectItem>)}
               </SelectContent>
             </Select>
@@ -171,7 +184,7 @@ function SubjectLinksEditor({ campusId, ready }: { campusId: string | null; read
         {links.isLoading ? <Skeleton className="h-40 w-full" /> : null}
         {links.data?.links.map((l) => (
           <div key={l.jg_subject_id} className="flex flex-col gap-1 border-b pb-2 sm:flex-row sm:items-center sm:justify-between">
-            <span className="font-medium" dir="rtl">{l.name}</span>
+            <span className="font-medium" dir="auto">{l.name}</span>
             <Select value={values[l.jg_subject_id] ?? NONE} onValueChange={(v) => setValues((s) => ({ ...s, [l.jg_subject_id]: v }))}>
               <SelectTrigger className="w-full sm:w-72"><SelectValue /></SelectTrigger>
               <SelectContent>
@@ -342,7 +355,7 @@ function MemoUpgrade({ onDone }: { onDone: () => void }) {
     setPreview(res.data!)
   }
   const apply = async () => {
-    if (!preview || !window.confirm(t("upgradeConfirm", { from: preview.from, to: preview.to }))) return
+    if (!preview || !(await jcConfirm(t("upgradeConfirm", { from: ltrIso(preview.from), to: ltrIso(preview.to) })))) return
     setBusy(true)
     const res = await jgApi.upgrade(UPGRADE_TARGET, preview.academic_year.id)
     setBusy(false)
@@ -365,7 +378,7 @@ function MemoUpgrade({ onDone }: { onDone: () => void }) {
           <Button variant="outline" onClick={load} disabled={busy}><ArrowUpCircle className="size-4" />{t("upgradePreview")}</Button>
         ) : (
           <>
-            <p className="text-sm">{t("upgradeYear", { year: preview.academic_year.name ?? "", from: preview.from, to: preview.to })}</p>
+            <p className="text-sm">{t("upgradeYear", { year: ltrIso(preview.academic_year.name), from: ltrIso(preview.from), to: ltrIso(preview.to) })}</p>
             <div className="overflow-auto rounded-lg border">
               <table className="w-full text-sm">
                 <thead className="bg-muted text-xs">
@@ -383,11 +396,11 @@ function MemoUpgrade({ onDone }: { onDone: () => void }) {
                 <tbody>
                   {preview.grades.map((g) => (
                     <tr key={g.grade_code} className="border-t">
-                      <td className="p-2" dir="rtl">{g.name}</td>
+                      <td className="p-2" dir="auto">{g.name}</td>
                       <td className="p-2 text-center tabular-nums">{g.total_before ?? "—"}</td>
                       <td className="p-2 text-center font-semibold tabular-nums">{g.total_after}</td>
-                      <td className="p-2" dir="rtl">{g.subjects_added.join("، ") || "—"}</td>
-                      <td className="p-2" dir="rtl">{g.subjects_removed.join("، ") || "—"}</td>
+                      <td className="p-2" dir="auto">{g.subjects_added.join("، ") || "—"}</td>
+                      <td className="p-2" dir="auto">{g.subjects_removed.join("، ") || "—"}</td>
                       <td className="p-2 text-center tabular-nums" title={g.components_changed.map((c) => `${c.subject}: ${c.before} → ${c.after}`).join("\n")}>{g.components_changed.length}</td>
                       <td className="p-2 text-center tabular-nums">{g.marks}</td>
                       <td className={`p-2 text-center tabular-nums ${g.marks_unmapped ? "font-semibold text-destructive" : ""}`}>{g.marks_unmapped}</td>

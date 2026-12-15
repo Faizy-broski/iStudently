@@ -1,9 +1,10 @@
 'use client'
 
-import React, { createContext, useContext, useState, useEffect, ReactNode, useCallback } from 'react'
+import React, { createContext, useContext, useState, useEffect, ReactNode, useCallback, useMemo, useRef } from 'react'
 import { useAuth } from '@/context/AuthContext'
 import { getCampuses, getCampusById, Campus } from '@/lib/api/setup-status'
 import { useVisibilityRefetch } from '@/hooks/useVisibilityRefetch'
+import { withTimeout } from '@/lib/utils/with-timeout'
 
 interface CampusContextType {
     campuses: Campus[]
@@ -183,7 +184,7 @@ export function CampusProvider({ children }: { children: ReactNode }) {
             }
             // If we have existing data, continue showing it while fetching fresh data
 
-            let data = await getCampuses()
+            let data = await withTimeout(() => getCampuses())
 
             // Fallback for librarians: if the campus list is empty but we know the librarian's
             // campus_id, fetch that specific campus directly so the sidebar is always populated.
@@ -262,14 +263,21 @@ export function CampusProvider({ children }: { children: ReactNode }) {
         }, [effectiveSchoolId, profile?.role, profile?.campus_id])
     )
 
+    // A stable value: every consumer (sidebar, settings, pages) re-rendered on each render of this
+    // provider because a new object was passed. Functions go through refs so they stay stable.
+    const setSelectedRef = useRef(handleSetSelectedCampus)
+    setSelectedRef.current = handleSetSelectedCampus
+    const refreshRef = useRef(refreshCampuses)
+    refreshRef.current = refreshCampuses
+    const stableSetSelected = useCallback((c: Campus | null) => setSelectedRef.current(c), [])
+    const stableRefresh = useCallback(() => refreshRef.current(true), [])
+    const contextValue = useMemo(
+        () => ({ campuses, selectedCampus, setSelectedCampus: stableSetSelected, loading, refreshCampuses: stableRefresh }),
+        [campuses, selectedCampus, loading, stableSetSelected, stableRefresh],
+    )
+
     return (
-        <CampusContext.Provider value={{
-            campuses,
-            selectedCampus,
-            setSelectedCampus: handleSetSelectedCampus,
-            loading,
-            refreshCampuses: () => refreshCampuses(true)
-        }}>
+        <CampusContext.Provider value={contextValue}>
             {children}
         </CampusContext.Provider>
     )

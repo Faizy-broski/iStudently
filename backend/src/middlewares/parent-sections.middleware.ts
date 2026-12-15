@@ -59,8 +59,11 @@ export function parentOwnSectionRow(table: 'class_diary_entries' | 'learning_res
   return async (req: Request, res: Response, next: NextFunction) => {
     if (!isParent(req)) return next()
     try {
-      const sections = await parentChildSectionIds((req as AuthRequest).profile!.id)
-      const { data, error } = await supabase.from(table).select('section_id').eq('id', req.params[idParam]).maybeSingle()
+      // Independent reads: run together.
+      const [sections, { data, error }] = await Promise.all([
+        parentChildSectionIds((req as AuthRequest).profile!.id),
+        supabase.from(table).select('section_id').eq('id', req.params[idParam]).maybeSingle(),
+      ])
       if (error) throw error
       if (!data?.section_id || !sections.includes(data.section_id as string)) return res.status(404).json({ success: false, error: 'Not found' })
       return next()

@@ -22,7 +22,9 @@ import {
 import { downloadGradeReportCardsZip, downloadReportCardsZip } from "@/lib/api/jahbadh-official"
 import { jgInsightApi } from "@/lib/api/jahbadh-insight"
 import { decisionTone, fmtMark, fmtPct, type JgAuditIssue } from "@/lib/jahbadh"
+import { MissingMarksDialog, missingStudentsOf, type JgMissingStudent } from "./MissingMarksDialog"
 import { JgBlocked, ResultChip, SectionPicker, useJgContext, useJgSection, SectionsBlocked, sectionsReady, type JgBase } from "./shared"
+import { jgDate } from "@/lib/jahbadh-dates"
 
 // The web imports only types from packages/ at runtime, so the option order is listed here.
 const OPTION_KEYS: (keyof JgReportCardOptions)[] = [
@@ -96,9 +98,13 @@ export function ReportCards({ base }: { base: JgBase }) {
   const gradePrint = () => openGradeReportCardsPdf(grade!.grade_level_id, scope, campusId).catch((e) => toast.error(e.message))
   const gradeZip = () => downloadGradeReportCardsZip(grade!.grade_level_id, scope, campusId).catch((e) => toast.error(e.message))
   const published = pubs.data?.find((p) => p.scope === scope)
-  const togglePublish = async () => {
-    const res = published ? await jgApi.unpublish(sectionId!, published.id, campusId) : await jgApi.publish(sectionId!, scope, campusId)
+  const [missing, setMissing] = useState<JgMissingStudent[] | null>(null)
+  const togglePublish = async (forceMissing = false) => {
+    setMissing(null)
+    const res = published ? await jgApi.unpublish(sectionId!, published.id, campusId) : await jgApi.publish(sectionId!, scope, campusId, forceMissing)
     if (!res.success) {
+      const list = missingStudentsOf(res)
+      if (list) return setMissing(list)
       if (res.code === "audit_errors") {
         setBlocked(((res.details as { issues?: JgAuditIssue[] } | undefined)?.issues) ?? [])
         audit.mutate()
@@ -113,6 +119,7 @@ export function ReportCards({ base }: { base: JgBase }) {
 
   return (
     <div className="space-y-4 p-4 md:p-6">
+      <MissingMarksDialog students={missing} onCancel={() => setMissing(null)} onConfirm={() => void togglePublish(true)} />
       <div className="flex flex-col gap-3 md:flex-row md:items-center md:justify-between">
         <div className="flex items-center gap-2">
           <Button variant="ghost" size="icon" asChild>
@@ -190,12 +197,12 @@ export function ReportCards({ base }: { base: JgBase }) {
                     const p = pubs.data?.find((x) => x.scope === s.value)
                     return (
                       <div key={s.value} className="flex items-center justify-between text-sm">
-                        <span dir="rtl">{s.label}</span>
-                        <ResultChip label={p ? t("publishedOn", { date: new Date(p.published_at).toLocaleDateString() }) : t("notPublished")} tone={p ? "success" : "muted"} />
+                        <span dir="auto">{s.label}</span>
+                        <ResultChip label={p ? t("publishedOn", { date: jgDate(p.published_at) }) : t("notPublished")} tone={p ? "success" : "muted"} />
                       </div>
                     )
                   })}
-                  <Button className="w-full" variant={published ? "outline" : "default"} onClick={togglePublish}>
+                  <Button className="w-full" variant={published ? "outline" : "default"} onClick={() => togglePublish()}>
                     {published ? <EyeOff className="size-4" /> : <Send className="size-4" />}
                     {published ? t("unpublishScope") : t("publishScope")}
                   </Button>
@@ -251,10 +258,10 @@ export function ReportCards({ base }: { base: JgBase }) {
                       {cards.map((c) => (
                         <tr key={c.student.listNumber} className="border-t">
                           <td className="p-2 tabular-nums">{c.student.listNumber}</td>
-                          <td className="p-2" dir="rtl">{c.student.name}</td>
+                          <td className="p-2" dir="auto">{c.student.name}</td>
                           <td className="p-2 text-center tabular-nums">{c.total === null ? "—" : `${fmtMark(c.total)} / ${fmtMark(c.max)}`}</td>
                           <td className="p-2 text-center tabular-nums">{fmtPct(c.pct, 1)}</td>
-                          <td className="p-2 text-center" dir="rtl">{c.estimate ?? ""}</td>
+                          <td className="p-2 text-center" dir="auto">{c.estimate ?? ""}</td>
                           <td className="p-2 text-center tabular-nums">{c.rank ?? ""}</td>
                           <td className="p-2 text-center"><ResultChip label={c.decision} tone={decisionTone(c.decision)} /></td>
                           <td className="p-2">
@@ -303,7 +310,7 @@ export function MyReportCards() {
           <Card key={`${c.student_id}-${c.scope}`}>
             <CardContent className="flex items-center justify-between gap-3 pt-6">
               <div>
-                <p className="font-semibold" dir="rtl">{c.student_name}</p>
+                <p className="font-semibold" dir="auto">{c.student_name}</p>
                 <p className="text-sm text-muted-foreground">{scopeLabel(c.scope)} · {c.academic_year ?? ""}</p>
               </div>
               <Button variant="outline" onClick={() => openMyReportCard(c.student_id, c.scope).catch((e) => toast.error(e.message))}>

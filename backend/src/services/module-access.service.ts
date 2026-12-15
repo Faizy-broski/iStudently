@@ -7,6 +7,7 @@ import {
   STAFF_BLOCKED_AREAS,
   STAFF_READ_ONLY_AREAS,
 } from '../config/module-access.config'
+import { onTableWrite } from '../utils/write-invalidation'
 
 export interface ModulePermission {
   module_key: string
@@ -74,6 +75,8 @@ export function decideStaffModuleAccess(
 // Permission rows change only when an admin edits a role; a short TTL keeps this per-request
 // check off the database, and the profile service clears it on every change.
 const permissionCache = new TtlCache<ModulePermission[]>(30_000)
+// Any backend write to the permission tables (role edits, assignments) applies at once.
+onTableWrite(['user_profile_permissions', 'user_profiles', 'staff', 'students', 'parents'], () => permissionCache.clear())
 
 export function clearModulePermissionCache(): void {
   permissionCache.clear()

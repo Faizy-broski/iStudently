@@ -1,10 +1,11 @@
 'use client'
 
-import { createContext, useContext, useEffect, useState, ReactNode, useCallback } from 'react'
+import { createContext, useContext, useEffect, useState, ReactNode, useCallback, useMemo, useRef } from 'react'
 import { useAuth } from './AuthContext'
 import * as academicsApi from '@/lib/api/academics'
 import { useVisibilityRefetch } from '@/hooks/useVisibilityRefetch'
 import type { MarkingPeriod } from '@/lib/api/marking-periods'
+import { withTimeout } from '@/lib/utils/with-timeout'
 
 export interface AcademicYear {
   id: string
@@ -227,7 +228,7 @@ export function AcademicProvider({ children }: AcademicProviderProps) {
 
       try {
         let years: AcademicYear[] = []
-        years = await academicsApi.getAcademicYears()
+        years = await withTimeout(() => academicsApi.getAcademicYears())
 
         if (!isMounted) return
 
@@ -279,20 +280,26 @@ export function AcademicProvider({ children }: AcademicProviderProps) {
 
   const currentAcademicYear = academicYears.find(y => y.id === selectedAcademicYear) || null
 
+  // A stable value (a new object every render re-rendered every consumer); setters via refs.
+  const settersRef = useRef({ setSelectedAcademicYear, setSelectedQuarter, setSelectedCoursePeriod })
+  settersRef.current = { setSelectedAcademicYear, setSelectedQuarter, setSelectedCoursePeriod }
+  const stableSetYear = useCallback((yearId: string) => settersRef.current.setSelectedAcademicYear(yearId), [])
+  const stableSetQuarter = useCallback((mp: MarkingPeriod | null) => settersRef.current.setSelectedQuarter(mp), [])
+  const stableSetCoursePeriod = useCallback((cp: SelectedCoursePeriod | null) => settersRef.current.setSelectedCoursePeriod(cp), [])
+  const contextValue = useMemo(() => ({
+    academicYears,
+    selectedAcademicYear,
+    selectedQuarter,
+    selectedCoursePeriod,
+    setSelectedAcademicYear: stableSetYear,
+    setSelectedQuarter: stableSetQuarter,
+    setSelectedCoursePeriod: stableSetCoursePeriod,
+    loading,
+    currentAcademicYear,
+  }), [academicYears, selectedAcademicYear, selectedQuarter, selectedCoursePeriod, stableSetYear, stableSetQuarter, stableSetCoursePeriod, loading, currentAcademicYear])
+
   return (
-    <AcademicContext.Provider
-      value={{
-        academicYears,
-        selectedAcademicYear,
-        selectedQuarter,
-        selectedCoursePeriod,
-        setSelectedAcademicYear,
-        setSelectedQuarter,
-        setSelectedCoursePeriod,
-        loading,
-        currentAcademicYear
-      }}
-    >
+    <AcademicContext.Provider value={contextValue}>
       {children}
     </AcademicContext.Provider>
   )

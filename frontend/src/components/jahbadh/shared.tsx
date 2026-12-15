@@ -2,7 +2,7 @@
 
 import Link from "next/link"
 import { useRouter, useSearchParams } from "next/navigation"
-import { useTranslations } from "next-intl"
+import { useLocale, useTranslations } from "next-intl"
 import useSWR from "swr"
 import { AlertTriangle, ArrowRight, Settings2 } from "lucide-react"
 
@@ -13,11 +13,21 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { useAuth } from "@/context/AuthContext"
 import { useCampus } from "@/context/CampusContext"
 import { jgApi, type JgSectionListItem } from "@/lib/api/jahbadh-grades"
-import { resultTone, type JgResult } from "@/lib/jahbadh"
+import { learnerWord, resultTone, type JgResult } from "@/lib/jahbadh"
 import { cn } from "@/lib/utils"
 
 /** Admin pages live under /admin/jahbadh-grades, teacher pages under /teacher/jahbadh-grades. */
 export type JgBase = "/admin/jahbadh-grades" | "/teacher/jahbadh-grades"
+
+/**
+ * «التلميذ / الطالب» in Arabic (brief A3: grades 1–9 vs secondary); the English UI says "Pupil" /
+ * "Student" instead of an Arabic word inside an English sentence (test report issue 17).
+ */
+export function useLearnerWord() {
+  const locale = useLocale()
+  const t = useTranslations("grades")
+  return (gradeCode: number, gender?: string | null) => (locale === "ar" ? learnerWord(gradeCode, gender) : gradeCode <= 9 ? t("learnerPupil") : t("learnerStudent"))
+}
 
 export function useJgContext() {
   const { profile } = useAuth()

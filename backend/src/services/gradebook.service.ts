@@ -1,4 +1,5 @@
 import { supabase } from '../config/supabase'
+import { mapLimit } from '../utils/map-limit'
 import type {
   GradebookAssignmentType,
   GradebookAssignment,
@@ -455,7 +456,9 @@ class GradebookService {
     let totalWeighted = 0
     let totalWeight = 0
 
-    for (const type of types) {
+    // The categories are independent: their reads run together (they ran one category after
+    // another), then are applied in the same order as before.
+    const perType = await Promise.all(types.map(async (type) => {
       // Get all assignments for this type
       const { data: assignments } = await supabase
         .from('gradebook_assignments')
@@ -463,7 +466,7 @@ class GradebookService {
         .eq('assignment_type_id', type.id)
         .eq('is_active', true)
 
-      if (!assignments || assignments.length === 0) continue
+      if (!assignments || assignments.length === 0) return { type, assignments: null, grades: null }
 
       // Get grades for this student in these assignments
       const assignmentIds = assignments.map((a) => a.id)
@@ -472,6 +475,11 @@ class GradebookService {
         .select('assignment_id, points, is_exempt')
         .eq('student_id', studentId)
         .in('assignment_id', assignmentIds)
+      return { type, assignments, grades }
+    }))
+
+    for (const { type, assignments, grades } of perType) {
+      if (!assignments || assignments.length === 0) continue
 
       let earned = 0
       let possible = 0
@@ -1118,10 +1126,11 @@ class GradebookService {
     const { data: cps } = await cpQuery
     if (!cps || cps.length === 0) return []
 
-    const results: any[] = []
     const today = new Date().toISOString().split('T')[0]
 
-    for (const cp of cps as any[]) {
+    // Each course is independent: computed 6 at a time, in order (they ran one after another,
+    // 2-3 round trips per course, which made the grade pages slow for students with many subjects).
+    const perCourse = async (cp: any): Promise<any> => {
       // 3. Get assignments for this course period visible to student (past assigned date)
       const { data: assignments } = await supabase
         .from('gradebook_assignments')
@@ -1135,7 +1144,7 @@ class GradebookService {
         .order('due_date', { ascending: false })
 
       if (!assignments || assignments.length === 0) {
-        results.push({
+        return {
           course_period_id: cp.id,
           course_title: cp.course?.title || cp.title,
           teacher_name: `${cp.teacher?.profile?.first_name || ''} ${cp.teacher?.profile?.last_name || ''}`.trim(),
@@ -1143,8 +1152,7 @@ class GradebookService {
           letter_grade: null,
           ungraded_count: 0,
           assignments: [],
-        })
-        continue
+        }
       }
 
       // 4. Get grades for this student in these assignments
@@ -1242,7 +1250,7 @@ class GradebookService {
         letterGrade = gradeEntry?.title || null
       }
 
-      results.push({
+      return {
         course_period_id: cp.id,
         course_title: cp.course?.title || cp.title,
         teacher_name: `${cp.teacher?.profile?.first_name || ''} ${cp.teacher?.profile?.last_name || ''}`.trim(),
@@ -1250,8 +1258,10 @@ class GradebookService {
         letter_grade: letterGrade,
         ungraded_count: ungradedCount,
         assignments: assignmentResults,
-      })
+      }
     }
+
+    const results = await mapLimit(cps as any[], 6, perCourse)
 
     return results
   }
@@ -1393,28 +1403,37 @@ class GradebookService {
     let skipped = 0
     const errors: string[] = []
 
-    for (const student of students) {
+    // Same for every student: read once (it was read per student); a failure still counts as an
+    // error of each student it would have affected.
+    let campusIdPromise: Promise<string | null> | null = null
+    const campusIdOnce = () => (campusIdPromise ??= (this.getCampusId(coursePeriodId) as Promise<string | null>).catch((e) => {
+      campusIdPromise = null // a failed read is retried by the next student, as before
+      throw e
+    }))
+
+    // Students are independent: 5 at a time (one after another, a class could pass the 30 s timeout).
+    await mapLimit(students, 5, async (student) => {
       try {
         // Skip if override grade exists and we're not overriding
         if (overrideSet.has(student.id) && !overrideExisting) {
           skipped++
-          continue
+          return
         }
         // Skip if already has a grade and not overriding
         if (existingSet.has(student.id) && !overrideExisting) {
           skipped++
-          continue
+          return
         }
 
         // Calculate gradebook average
         const avg = await this.calculateStudentAverage(student.id, coursePeriodId)
         if (avg.percentage === null) {
           skipped++
-          continue
+          return
         }
 
         // Save final grade
-        const campusId = await this.getCampusId(coursePeriodId)
+        const campusId = await campusIdOnce()
         const { error: upsertErr } = await supabase
           .from('student_final_grades')
           .upsert({
@@ -1442,7 +1461,7 @@ class GradebookService {
       } catch (err: any) {
         errors.push(`Student ${student.id}: ${err.message}`)
       }
-    }
+    })
 
     return { saved, skipped, errors }
   }

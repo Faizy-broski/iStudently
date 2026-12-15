@@ -20,6 +20,7 @@ import {
 import { useJgContext } from "../shared"
 import { JT_CLIP_KEYS, loadClip, saveClip } from "./media"
 import type { TimerUpdate } from "./ExamTimer"
+import { jcConfirm } from "../dialogs"
 
 const NONE = "__none"
 const PERIODS = ["الفترة الأولى", "الفترة الثانية", "الفترة الثالثة", "الفصل الأول", "الفصل الثاني", "نهاية العام"]
@@ -167,7 +168,7 @@ function ExamTab({ state, update, replace }: P & { replace: (s: JtState) => void
         </div>
       </div>
 
-      <Button variant="destructive" onClick={() => window.confirm(t("confirmNew")) && replace({ ...jtInitialState(), pin: state.pin, voice: state.voice, display: state.display, exitRule: state.exitRule })}>
+      <Button variant="destructive" onClick={async () => (await jcConfirm(t("confirmNew"))) && replace({ ...jtInitialState(), pin: state.pin, voice: state.voice, display: state.display, exitRule: state.exitRule })}>
         {t("newExam")}
       </Button>
     </div>
@@ -414,7 +415,7 @@ function LogTab({ state, update, school }: P & { school: string }) {
       </div>
       {!state.link ? <p className="text-xs text-muted-foreground">{t("attachHint")}</p> : null}
       <pre className="max-h-[50vh] overflow-auto whitespace-pre-wrap rounded-md border bg-muted/30 p-3 text-xs leading-relaxed" dir="auto">{text}</pre>
-      <Button variant="ghost" size="sm" onClick={() => window.confirm(t("confirmClearLog")) && update((s) => ({ ...s, events: [] }))}>{t("clearLog")}</Button>
+      <Button variant="ghost" size="sm" onClick={async () => (await jcConfirm(t("confirmClearLog"))) && update((s) => ({ ...s, events: [] }))}>{t("clearLog")}</Button>
     </div>
   )
 }

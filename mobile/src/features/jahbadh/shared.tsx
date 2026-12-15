@@ -1,5 +1,5 @@
 import type { ApiResponse, JgGrid, JgSectionListItem } from '@studently/api-client';
-import { resultTone, type JgDecisionTone, type JgRound2Need } from '@studently/shared-utils';
+import { learnerWord, resultTone, type JgDecisionTone, type JgRound2Need } from '@studently/shared-utils';
 import { router, useLocalSearchParams } from 'expo-router';
 import { AlertTriangle } from 'lucide-react-native';
 import { useTranslation } from 'react-i18next';
@@ -17,6 +17,17 @@ import { useApi } from '@/lib/data';
 /** Engine tone → chip tone. */
 export const chipTone = (tone: JgDecisionTone): ChipTone => tone;
 export const resultChipTone = (r: Parameters<typeof resultTone>[0]): ChipTone => resultTone(r);
+
+/**
+ * «التلميذ / الطالب» in Arabic (grades 1–9 vs secondary); the English UI says "Pupil" / "Student"
+ * instead of an Arabic word inside an English sentence (same as the web `useLearnerWord`).
+ */
+export function useLearnerWord() {
+  const { t, i18n } = useTranslation();
+  const ar = i18n.language === 'ar';
+  return (gradeCode: number, gender?: string | null) =>
+    ar ? learnerWord(gradeCode, gender ?? undefined) : gradeCode <= 9 ? t('grades.learnerPupil') : t('grades.learnerStudent');
+}
 
 /**
  * Role context of the Jahbadh grades screens (admin shell or teacher portal). Admins send the

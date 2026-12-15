@@ -1,7 +1,7 @@
 "use client"
 
 import { useState } from "react"
-import { useTranslations } from "next-intl"
+import { useLocale, useTranslations } from "next-intl"
 import { AlertTriangle, CheckCircle2, Info, Lock } from "lucide-react"
 
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card"
@@ -12,6 +12,8 @@ import { jcApi, type JcAlert, type JcDoc } from "@/lib/api/jahbadh-control"
 import { cn } from "@/lib/utils"
 import { pickDefaultDay } from "./ExamDay"
 import { DocButton, EmptyCard, Note, useJc, type TabProps } from "./shared"
+import { jcConfirm } from "../dialogs"
+import { auditAction, auditDetails, auditRole } from "./audit-format"
 
 // ---- alerts (C6.4) ------------------------------------------------------------------------------------
 
@@ -68,6 +70,9 @@ const PER_COMMITTEE: JcDoc[] = ["committee_mirror", "seating_map", "student_card
 // The honor board prints before unmasking (names replaced by «يظهر الاسم بعد فك السرية»).
 const NEEDS_UNMASK: JcDoc[] = ["results", "certificates", "second_round_list"]
 const ALL = "__all"
+// Lists by seat number need the numbers; committee lists, cards and covers need the distribution.
+const NEEDS_NUMBERS: JcDoc[] = ["general_list"]
+const NEEDS_PLACED: JcDoc[] = [...PER_COMMITTEE, "envelope_mirror", "delivery_sheet"]
 
 export function PrintsTab({ sessionId, overview: o }: TabProps) {
   const t = useTranslations("examControl")
@@ -107,13 +112,15 @@ export function PrintsTab({ sessionId, overview: o }: TabProps) {
             </CardHeader>
             <CardContent className="grid gap-2 sm:grid-cols-2 xl:grid-cols-3">
               {docs.map((doc) => {
-                const disabled = NEEDS_DAY.includes(doc) && !day
+                const notYet = NEEDS_PLACED.includes(doc) && !o.counts.placed ? t("docNeedsDistribution") : NEEDS_NUMBERS.includes(doc) && !o.counts.numbered ? t("docNeedsNumbers") : null
+                const disabled = (NEEDS_DAY.includes(doc) && !day) || !!notYet
                 return (
                   <div key={doc} className={cn("flex items-center justify-between gap-2 rounded-md border p-2", disabled && "opacity-50")}>
                     <span className="text-sm">
                       {CONFIDENTIAL.includes(doc) ? <Lock className="me-1 inline size-3 text-warning" /> : null}
                       {t(`doc_${doc}`)}
                       <span className="block text-xs text-muted-foreground">{t(`docHint_${doc}`)}</span>
+                      {notYet ? <span className="block text-xs text-warning">{notYet}</span> : null}
                     </span>
                     {disabled ? null : (
                       <DocButton
@@ -122,6 +129,8 @@ export function PrintsTab({ sessionId, overview: o }: TabProps) {
                         committeeId={PER_COMMITTEE.includes(doc) && committee !== ALL ? committee : null}
                         dayId={day}
                         label={t("print")}
+                        // Seat cards carry the national ID on the ministry's checks: warn before printing without it.
+                        confirm={doc === "student_cards" && o.counts.no_national_id ? () => jcConfirm(t("confirmCardsNoNationalId", { n: o.counts.no_national_id ?? 0 })) : undefined}
                       />
                     )}
                   </div>
@@ -139,7 +148,10 @@ export function PrintsTab({ sessionId, overview: o }: TabProps) {
 
 export function AuditTab({ sessionId }: TabProps) {
   const t = useTranslations("examControl")
+  const locale = useLocale()
   const log = useJc(["jc-audit", sessionId], () => jcApi.audit(sessionId))
+  const fmtTime = (iso: string) =>
+    new Date(iso).toLocaleString(locale === "ar" ? "ar-LY" : "en-GB", { day: "2-digit", month: "2-digit", year: "numeric", hour: "2-digit", minute: "2-digit", numberingSystem: "latn" })
   if (!log.data) return <Skeleton className="h-64" />
   if (!log.data.length) return <EmptyCard text={t("noAudit")} />
   return (
@@ -159,10 +171,12 @@ export function AuditTab({ sessionId }: TabProps) {
             <TableBody>
               {log.data.map((e) => (
                 <TableRow key={e.id}>
-                  <TableCell dir="ltr" className="whitespace-nowrap text-start text-xs">{new Date(e.created_at).toLocaleString()}</TableCell>
-                  <TableCell className="text-sm">{e.actor_name || "—"}<span className="block text-xs text-muted-foreground">{e.actor_role}</span></TableCell>
-                  <TableCell className="font-mono text-xs" dir="ltr">{e.action}</TableCell>
-                  <TableCell className="max-w-md truncate font-mono text-xs" dir="ltr" title={e.after ? JSON.stringify(e.after) : ""}>{e.after ? JSON.stringify(e.after) : ""}</TableCell>
+                  <TableCell className="whitespace-nowrap text-xs tabular-nums"><bdi dir="ltr">{fmtTime(e.created_at)}</bdi></TableCell>
+                  <TableCell className="text-sm">{e.actor_name || "—"}<span className="block text-xs text-muted-foreground">{auditRole(e.actor_role, t)}</span></TableCell>
+                  <TableCell className="text-sm">{auditAction(e.action, t)}</TableCell>
+                  <TableCell className="max-w-md text-xs" dir="auto">
+                    {auditDetails(e.before, e.after, t).map((line, i) => <span key={i} className="block">{line}</span>)}
+                  </TableCell>
                 </TableRow>
               ))}
             </TableBody>

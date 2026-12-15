@@ -2,6 +2,7 @@ import { Response, NextFunction } from 'express'
 import { AuthRequest } from './auth.middleware'
 import { supabase } from '../config/supabase'
 import { TtlCache } from '../utils/ttl-cache'
+import { onTableWrite } from '../utils/write-invalidation'
 
 // Whether Hifzi is enabled for a (school, campus) pair changes only when an
 // admin toggles the module — cached with a short TTL so this check, which
@@ -10,6 +11,8 @@ import { TtlCache } from '../utils/ttl-cache'
 // toggle is an explicit, acceptable trade-off (see settings.service.ts for
 // the equivalent, invalidated cache where staleness isn't acceptable).
 const pluginGateCache = new TtlCache<boolean>(60_000)
+// A module switched on/off applies at once: any backend write to school_settings clears it.
+onTableWrite(['school_settings'], () => pluginGateCache.clear())
 
 /**
  * Gates every Hifzi route behind school_settings.active_plugins.hifzi —

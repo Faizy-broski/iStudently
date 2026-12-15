@@ -17,6 +17,8 @@ import { jgDataApi, type JgAttendanceCalendar, type JgAttendanceEntry, type JgDa
 import { cn } from "@/lib/utils"
 import { JgBlocked, SectionPage, Tile, useJgContext, useSectionResource, type JgBase } from "./shared"
 import { cellKey, fillPresent, setCell, shownCode, tapCell, type Drafts } from "./attendance-draft"
+import { useUnsavedFlag } from "@/components/unsaved-changes/UnsavedChangesProvider"
+import { JgDateInput } from "./DateInput"
 
 const CODES: JgDayCode[] = ["ح", "غ", "ع", "ت"]
 const CODE_CLASS: Record<JgDayCode, string> = {
@@ -55,6 +57,8 @@ function AttendanceBody({ sectionId, campusId, isAdmin }: { sectionId: string; c
   const [saving, setSaving] = useState(false)
 
   const err = res.error as (Error & { code?: string }) | undefined
+  // Before any early return: hooks must run in the same order on every render.
+  useUnsavedFlag(Object.keys(draft).length > 0)
   if (err) return <JgBlocked code={err.code} message={err.message} isAdmin={isAdmin} />
   const data = res.data
   if (!data) return <Skeleton className="h-96 w-full" />
@@ -144,7 +148,7 @@ function AttendanceBody({ sectionId, campusId, isAdmin }: { sectionId: string; c
         <Tile label={t("alertCount")} value={data.alert_count} tone={data.alert_count ? "destructive" : "muted"} />
       </div>
 
-      <div className="overflow-auto rounded-xl border" style={{ maxHeight: "calc(100vh - 320px)" }}>
+      <div data-no-unsaved-warning className="overflow-auto rounded-xl border" style={{ maxHeight: "calc(100vh - 320px)" }}>
         <table className="w-max min-w-full border-collapse text-sm">
           <thead className="sticky top-0 z-20 bg-card">
             {monthGroups.length > 1 ? (
@@ -188,7 +192,7 @@ function AttendanceBody({ sectionId, campusId, isAdmin }: { sectionId: string; c
             {data.rows.map((row, i) => (
               <tr key={row.student.id} className={cn("even:bg-muted/30", row.alert && "bg-destructive/5")}>
                 <td className="sticky start-0 z-10 border bg-card p-1 text-center tabular-nums">{i + 1}</td>
-                <td className="sticky start-10 z-10 whitespace-nowrap border bg-card p-1" dir="rtl">
+                <td className="sticky start-10 z-10 whitespace-nowrap border bg-card p-1" dir="auto">
                   {row.student.name}
                   {row.alert ? <AlertTriangle className="ms-1 inline size-3.5 text-destructive" aria-label={t("alert")} /> : null}
                 </td>
@@ -205,7 +209,7 @@ function AttendanceBody({ sectionId, campusId, isAdmin }: { sectionId: string; c
                       <button
                         type="button"
                         disabled={!data.can_edit || future}
-                        onClick={() => setDraft((d) => tapCell(d, k, loaded))}
+                        onClick={() => setDraft((d) => tapCell(d, k, loaded, cell?.source ?? null))}
                         aria-label={`${row.student.name} — ${c.date}`}
                         title={future ? t("futureDay") : fromPlatform ? t("fromPlatform") : undefined}
                         className={cn("h-8 w-full font-semibold disabled:cursor-default", code ? CODE_CLASS[code] : "", fromPlatform && "italic opacity-70", k in draft && "ring-2 ring-inset ring-primary")}
@@ -229,7 +233,7 @@ function AttendanceBody({ sectionId, campusId, isAdmin }: { sectionId: string; c
         <Card>
           <CardHeader><CardTitle className="flex items-center gap-2 text-base text-destructive"><AlertTriangle className="size-4" />{t("alertList")}</CardTitle></CardHeader>
           <CardContent className="space-y-1">
-            {alerts.map((r) => <p key={r.student.id} className="text-sm" dir="rtl">{r.student.name} — {t("unexcusedN", { count: r.unexcused_total })}</p>)}
+            {alerts.map((r) => <p key={r.student.id} className="text-sm" dir="auto">{r.student.name} — {t("unexcusedN", { count: r.unexcused_total })}</p>)}
           </CardContent>
         </Card>
       ) : null}
@@ -278,16 +282,16 @@ function CalendarCard({ campusId }: { campusId: string | null }) {
             {[0, 1, 2].map((i) => (
               <div key={i} className="space-y-1">
                 <Label>{t("stageStart", { n: i + 1 })}</Label>
-                <Input type="date" value={value.stage_starts[i] ?? ""} onChange={(e) => {
+                <JgDateInput value={value.stage_starts[i] ?? ""} onChange={(v) => {
                   const next = [...value.stage_starts] as JgAttendanceCalendar["stage_starts"]
-                  next[i] = e.target.value || null
+                  next[i] = v || null
                   patch({ stage_starts: next })
                 }} />
               </div>
             ))}
             <div className="space-y-1">
               <Label>{t("yearEnd")}</Label>
-              <Input type="date" value={value.year_end ?? ""} onChange={(e) => patch({ year_end: e.target.value || null })} />
+              <JgDateInput value={value.year_end ?? ""} onChange={(v) => patch({ year_end: v || null })} />
             </div>
           </div>
           <div className="space-y-1">

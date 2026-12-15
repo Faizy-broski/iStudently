@@ -4,6 +4,7 @@ import { Archive, FileText, Plus, Printer, RotateCcw, Save, Search, Trash2, Uplo
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Pressable, View } from 'react-native';
+import { useSWRConfig } from 'swr';
 
 import { useConfirm } from '@/components/app/confirm';
 import { FilterChips } from '@/components/app/filter-chips';
@@ -17,7 +18,7 @@ import { Button } from '@/components/ui/button';
 import { Icon } from '@/components/ui/icon';
 import { Input } from '@/components/ui/input';
 import { Text } from '@/components/ui/text';
-import { JcError, MiniTile, Note, pct, useOverview, useSessionId } from '@/features/exam-control/shared';
+import { defaultGradeId, JcError, MiniTile, Note, pct, useOverview, useSessionId } from '@/features/exam-control/shared';
 import { jahbadhAssessment, jahbadhControl } from '@/lib/api';
 import { useApi } from '@/lib/data';
 import { shareApiFile } from '@/lib/share-file';
@@ -72,6 +73,13 @@ function KeysSection({ sessionId, overview }: { sessionId: string; overview: JcO
   const { t } = useTranslation();
   const toast = useToast();
   const keys = useApi(['ja', 'keys', sessionId] as const, ([, , s]) => jahbadhAssessment.keys(s));
+  const { mutate } = useSWRConfig();
+  // A saved key changes the grading: refetch the key list and everything computed from it in this
+  // session (answer sheets, analysis, mastery, similarity, fairness), as the web does.
+  const refreshAfterSave = () => {
+    void keys.mutate();
+    void mutate((k) => Array.isArray(k) && k[0] === 'ja' && k[2] === sessionId && ['sheets', 'analysis', 'mastery', 'similarity', 'fairness'].includes(k[1] as string));
+  };
   const [keyId, setKeyId] = useState<string | null>(null);
   const [creating, setCreating] = useState(false);
   const control = overview.rights.manage;
@@ -118,7 +126,7 @@ function KeysSection({ sessionId, overview }: { sessionId: string; overview: JcO
           sessionId={sessionId}
           answerKey={current}
           overview={overview}
-          onSaved={() => void keys.mutate()}
+          onSaved={refreshAfterSave}
           onDeleted={() => {
             setKeyId(null);
             void keys.mutate();
@@ -131,7 +139,7 @@ function KeysSection({ sessionId, overview }: { sessionId: string; overview: JcO
 
 function NewKey({ grades, onCancel, onCreate }: { grades: JcGrade[]; onCancel: () => void; onCreate: (body: Parameters<typeof jahbadhAssessment.saveKey>[1]) => void }) {
   const { t } = useTranslation();
-  const [gradeId, setGradeId] = useState<string | null>(grades[0]?.grade_level_id ?? null);
+  const [gradeId, setGradeId] = useState<string | null>(() => defaultGradeId(grades));
   const grade = grades.find((g) => g.grade_level_id === gradeId);
   const [subjectKey, setSubjectKey] = useState<string | null>(null);
   const subject = grade?.subjects.find((s) => s.key === subjectKey);
@@ -217,7 +225,7 @@ function KeyWorkspace({ sessionId, answerKey, overview, onSaved, onDeleted }: { 
         ) : undefined
       }>
       <FilterChips<KeyTab> value={tab} onChange={setTab} options={tabs} />
-      {tab === 'key' ? <KeyEditor sessionId={sessionId} answerKey={answerKey} editable={r.manage} onSaved={onSaved} /> : null}
+      {tab === 'key' ? <KeyEditor key={`${answerKey.id}-${answerKey.updated_at}`} sessionId={sessionId} answerKey={answerKey} editable={r.manage} onSaved={onSaved} /> : null}
       {tab === 'answers' ? <AnswersPanel sessionId={sessionId} answerKey={answerKey} /> : null}
       {tab === 'analysis' ? <AnalysisPanel sessionId={sessionId} keyId={keyId} /> : null}
       {tab === 'mastery' ? <MasteryPanel sessionId={sessionId} keyId={keyId} /> : null}
@@ -677,7 +685,7 @@ function PrintsPanel({ sessionId, keyId, canBubble }: { sessionId: string; keyId
 
 function FairnessSection({ sessionId, grades }: { sessionId: string; grades: JcGrade[] }) {
   const { t } = useTranslation();
-  const [gradeId, setGradeId] = useState<string | null>(grades[0]?.grade_level_id ?? null);
+  const [gradeId, setGradeId] = useState<string | null>(() => defaultGradeId(grades));
   const [threshold, setThreshold] = useState('0.05');
   const res = useApi(gradeId ? (['ja', 'fairness', sessionId, gradeId, threshold] as const) : null, ([, , s, g, th]) => jahbadhAssessment.fairness(s, g, Number(th) || undefined));
   const f = res.data;
@@ -726,7 +734,7 @@ function ArchiveSection({ sessionId, grades, chief, onRecalled }: { sessionId: s
   const confirm = useConfirm();
   const list = useApi(['ja', 'archive', sessionId] as const, ([, , s]) => jahbadhAssessment.archive(s));
   const [recall, setRecall] = useState<string | null>(null);
-  const [gradeId, setGradeId] = useState<string | null>(grades[0]?.grade_level_id ?? null);
+  const [gradeId, setGradeId] = useState<string | null>(() => defaultGradeId(grades));
   const [subjectKey, setSubjectKey] = useState<string | null>(null);
   const grade = grades.find((g) => g.grade_level_id === gradeId);
 

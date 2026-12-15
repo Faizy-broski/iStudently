@@ -8,6 +8,8 @@ import { getAlerts, getCurrentAndForecast, type WeatherApiAlert, type WeatherFor
 import { weatherConfigService, type WeatherAlertConfig } from './weather-config.service';
 import { pushNotificationsService } from '../push-notifications.service';
 import { portalService } from '../portal.service';
+import { TtlCache } from '../../utils/ttl-cache';
+import { onTableWrite, perfCachesOn } from '../../utils/write-invalidation';
 
 export type AlertSeverity = 'minor' | 'moderate' | 'severe' | 'extreme';
 export type AlertStatus = 'draft' | 'approved' | 'sent' | 'rejected' | 'expired';
@@ -51,6 +53,11 @@ function computeDedupeKey(schoolId: string, campusId: string | null, alert: Weat
   return crypto.createHash('sha256').update(parts).digest('hex');
 }
 
+const weatherCachesOn = () => perfCachesOn() && !process.env.JEST_WORKER_ID
+const locationCache = new TtlCache<string>(weatherCachesOn() ? 10 * 60 * 1000 : 0)
+const forecastCache = new TtlCache<WeatherForecastResult>(weatherCachesOn() ? 15 * 60 * 1000 : 0)
+onTableWrite(['schools', 'weather_alert_configs'], () => locationCache.clear())
+
 class WeatherAlertService {
   /** School's own city/state/address (or the config's manual override) as a weatherapi.com query string. */
   async resolveLocationQuery(schoolId: string, campusId?: string | null): Promise<string> {
@@ -72,8 +79,21 @@ class WeatherAlertService {
   }
 
   async getWidgetData(schoolId: string, campusId?: string | null): Promise<WeatherForecastResult> {
-    const query = await this.resolveLocationQuery(schoolId, campusId);
-    return getCurrentAndForecast(query, 3);
+    // Every dashboard of every role showed this: the location is cached (cleared when a school or
+    // the weather settings are saved) and the forecast for a location is reused for 15 minutes
+    // instead of calling weatherapi.com on each page load.
+    const locKey = `${schoolId}:${campusId ?? ''}`
+    let query = locationCache.get(locKey)
+    if (query === undefined) {
+      query = await this.resolveLocationQuery(schoolId, campusId)
+      locationCache.set(locKey, query)
+    }
+    const hit = forecastCache.get(query)
+    if (hit) return hit
+    const forecast = await getCurrentAndForecast(query, 3)
+    if (forecastCache.size > 1_000) forecastCache.clear()
+    forecastCache.set(query, forecast)
+    return forecast
   }
 
   /**

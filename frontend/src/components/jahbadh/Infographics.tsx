@@ -23,6 +23,7 @@ import { JgBlocked, SectionPage, useJgContext, type JgBase } from "./shared"
 import { availability, buildPages, type BuiltPage, type PageCtx } from "./infographics/pages"
 import { exportImages, installPrintStyle, printStage, STAGE_ID, STAGE_ROOT_ID, waitForPaint } from "./infographics/export"
 import { PAGE_H, PAGE_W, type PageMeta } from "./infographics/palette"
+import { ltrIso } from "@/lib/jahbadh-dates"
 
 /** «إنفوجرافيك جهبذ» (brief B6-62): 12 designed A4-landscape reports from the class data. Web: /admin|teacher/jahbadh-grades/infographics. */
 export function Infographics({ base }: { base: JgBase }) {
@@ -77,7 +78,7 @@ function Body({ sectionId, campusId }: { sectionId: string; campusId: string | n
       school: h.school_name ?? "",
       office: h.education_office ?? "",
       municipality: h.municipality ?? "",
-      year: o?.academic_year.name ?? "",
+      year: ltrIso(o?.academic_year.name),
       teacher: h.homeroom_teacher ?? "",
       principal: h.principal ?? "",
       grade: o?.section.grade_level_name ?? "",

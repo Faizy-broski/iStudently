@@ -80,9 +80,9 @@ export const jahbadhAssessmentController = {
   quizTargets: handle(async (req) => qg.quizTargets(await jgCtx(req))),
   listQuizKeys: handle(async (req) => qg.listQuizKeys(await jgCtx(req))),
   saveQuizKey: handle(async (req) => qg.saveQuizKey(await jgCtx(req), req.body ?? {}, jgActor(req))),
-  getQuizKey: handle(async (req) => qg.getQuizKey(await jgCtx(req), req.params.quizKeyId)),
+  getQuizKey: handle(async (req) => qg.getQuizKey(await jgCtx(req), req.params.quizKeyId, req.query.month)),
   deleteQuizKey: handle(async (req) => qg.deleteQuizKey(await jgCtx(req), req.params.quizKeyId, jgActor(req))),
   saveQuizAnswers: handle(async (req) => qg.saveQuizAnswers(await jgCtx(req), req.params.quizKeyId, req.body?.entries ?? [], jgActor(req))),
-  commitPreview: handle(async (req) => qg.commitQuizKey(await jgCtx(req), req.params.quizKeyId, jgActor(req), true)),
-  commit: handle(async (req) => qg.commitQuizKey(await jgCtx(req), req.params.quizKeyId, jgActor(req), false)),
+  commitPreview: handle(async (req) => qg.commitQuizKey(await jgCtx(req), req.params.quizKeyId, jgActor(req), true, req.query.month)),
+  commit: handle(async (req) => qg.commitQuizKey(await jgCtx(req), req.params.quizKeyId, jgActor(req), false, req.body?.month_idx ?? req.query.month)),
 }

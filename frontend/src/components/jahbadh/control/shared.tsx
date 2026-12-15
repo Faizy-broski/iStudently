@@ -40,6 +40,11 @@ export async function jcRun<T>(p: Promise<Res<T>>, ok?: string): Promise<T | nul
   return (res.data ?? null) as T | null
 }
 
+/** The grade a tab opens on: the first with papers (a grade without papers shows «0 of 0»). */
+export function defaultGradeId<G extends { grade_level_id: string; subjects: unknown[] }>(grades: G[]): string {
+  return (grades.find((g) => g.subjects.length) ?? grades[0])?.grade_level_id ?? ""
+}
+
 export const pct = (v: number | null | undefined, digits = 1) => (v === null || v === undefined ? "—" : `${(v * 100).toFixed(digits).replace(/\.0+$/, "")}%`)
 
 export const JC_STATUSES: JcStatus[] = ["draft", "registration", "committees_locked", "exam_running", "grading", "unmasked", "published", "archived"]
@@ -72,13 +77,19 @@ export function EmptyCard({ text }: { text: string }) {
   )
 }
 
-export function DocButton({ sessionId, doc, committeeId, dayId, withSessionId, label, variant = "outline" }: { sessionId: string; doc: JcDoc; committeeId?: string | null; dayId?: string | null; withSessionId?: string | null; label?: string; variant?: "outline" | "default" | "ghost" }) {
+export function DocButton({ sessionId, doc, committeeId, dayId, withSessionId, label, variant = "outline", disabled, confirm }: { sessionId: string; doc: JcDoc; committeeId?: string | null; dayId?: string | null; withSessionId?: string | null; label?: string; variant?: "outline" | "default" | "ghost"; disabled?: boolean; /** Asked before printing; resolve false to cancel. */ confirm?: () => Promise<boolean> }) {
   const t = useTranslations("examControl")
+  const open = async () => {
+    if (confirm && !(await confirm())) return
+    // 404 = nothing to print yet (no committee with students, no results…): the server text is English.
+    await openJcDoc(sessionId, doc, { committeeId, dayId, withSessionId }).catch((e: Error & { status?: number }) => toast.error(e.status === 404 ? t("docNothingToPrint") : e.message))
+  }
   return (
     <Button
       variant={variant}
       size="sm"
-      onClick={() => openJcDoc(sessionId, doc, { committeeId, dayId, withSessionId }).catch((e: Error) => toast.error(e.message))}
+      disabled={disabled}
+      onClick={() => void open()}
     >
       <Printer className="size-4" />
       {label ?? t(`doc_${doc}`)}

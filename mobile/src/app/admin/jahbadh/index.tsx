@@ -16,6 +16,7 @@ import { Text } from '@/components/ui/text';
 import { SectionDataTools } from '@/features/jahbadh/data';
 import { JgBlocked, SectionPicker, useJg, useJgSections } from '@/features/jahbadh/shared';
 import { jahbadhGrades } from '@/lib/api';
+import { ltrIso } from '@/features/jahbadh/dates';
 import { useApi } from '@/lib/data';
 import { shareApiFile } from '@/lib/share-file';
 
@@ -91,7 +92,7 @@ export default function JahbadhHome() {
                 <StatusChip label={ov.rule.system_name} tone="info" />
               </View>
               <Text variant="muted" className="text-xs">
-                {`${t('grades.academicYear')}: ${ov.academic_year.name ?? '—'}`}
+                {`${t('grades.academicYear')}: ${ov.academic_year.name ? ltrIso(ov.academic_year.name) : '—'}`}
               </Text>
               <Text className="bg-muted rounded-xl p-3 text-xs leading-5">{ov.rule.rule_text}</Text>
             </Panel>

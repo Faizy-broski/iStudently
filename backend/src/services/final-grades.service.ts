@@ -6,6 +6,7 @@ import type {
   GradesCompleted,
   SaveFinalGradeDTO,
 } from '../types/grades.types'
+import { mapLimit } from '../utils/map-limit'
 
 // ============================================================================
 // FINAL GRADES SERVICE
@@ -167,7 +168,8 @@ class FinalGradesService {
     let saved = 0
     const errors: string[] = []
 
-    for (const student of students) {
+    // Students are independent: 5 at a time (one after another, a class could pass the timeout).
+    await mapLimit(students, 5, async (student) => {
       try {
         // Calculate gradebook average
         const gradebookResult = await gradebookService.calculateStudentAverage(student.id, coursePeriodId)
@@ -204,7 +206,7 @@ class FinalGradesService {
           gradeSource = 'exam_only'
         }
 
-        if (finalPercent === null) continue
+        if (finalPercent === null) return
 
         await this.saveFinalGrade(schoolId, {
           student_id: student.id,
@@ -227,7 +229,7 @@ class FinalGradesService {
       } catch (err: any) {
         errors.push(`Student ${student.id}: ${err.message}`)
       }
-    }
+    })
 
     return { saved, errors }
   }
@@ -420,11 +422,12 @@ class FinalGradesService {
     const errors: string[] = []
 
     // 4. Average each student's grades and save the parent MP grade
-    for (const [studentId, grades] of studentMap) {
+    // Students are independent: 5 at a time.
+    await mapLimit([...studentMap], 5, async ([studentId, grades]) => {
       try {
         // Filter out null percent grades
         const validGrades = grades.filter((g) => g.percent_grade !== null && g.percent_grade !== undefined)
-        if (validGrades.length === 0) continue
+        if (validGrades.length === 0) return
 
         // Equal-weight average of percent grades (RosarioSIS style)
         const avgPercent = Math.round(
@@ -474,7 +477,7 @@ class FinalGradesService {
       } catch (err: any) {
         errors.push(`Student ${studentId}: ${err.message}`)
       }
-    }
+    })
 
     return { saved, errors }
   }

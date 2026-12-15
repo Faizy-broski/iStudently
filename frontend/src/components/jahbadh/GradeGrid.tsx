@@ -9,6 +9,7 @@ import { ArrowRight, CalendarRange, CheckCircle2, ChevronsLeftRight, CloudOff, L
 import { toast } from "sonner"
 
 import { Button } from "@/components/ui/button"
+import { useUnsavedFlag } from "@/components/unsaved-changes/UnsavedChangesProvider"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
 import { Skeleton } from "@/components/ui/skeleton"
 import { jgApi, openGridPdf, type JgCellInput, type JgComponent, type JgEffectiveCell, type JgGrid, type JgSubItemCellInput } from "@/lib/api/jahbadh-grades"
@@ -17,7 +18,6 @@ import {
   fmtMark,
   fmtPct,
   JG_RESULT_LABELS,
-  learnerWord,
   round2Need,
   stats,
   subItemsValue,
@@ -26,7 +26,8 @@ import {
   type JgComponentInput,
 } from "@/lib/jahbadh"
 import { cn } from "@/lib/utils"
-import { JgBlocked, ResultChip, useJgContext, type JgBase } from "./shared"
+import { JgBlocked, ResultChip, useJgContext, useLearnerWord, type JgBase } from "./shared"
+import { ltrIso } from "@/lib/jahbadh-dates"
 
 type Parsed = { ok: true; value: number | null; absent: boolean } | { ok: false }
 
@@ -50,6 +51,7 @@ type Slot = { kind: "comp" | "sub"; id: string; max: number; stage: number }
 /** Grade entry grid for one section × subject (brief B4), with live totals from the shared engine. */
 export function GradeGrid({ base }: { base: JgBase }) {
   const t = useTranslations("grades")
+  const learner = useLearnerWord()
   const params = useSearchParams()
   const sectionId = params.get("section")
   const subjectId = params.get("subject")
@@ -72,6 +74,8 @@ export function GradeGrid({ base }: { base: JgBase }) {
   const [r2Draft, setR2Draft] = useState<Record<string, string>>({})
   const [invalid, setInvalid] = useState<Set<string>>(new Set())
   const [status, setStatus] = useState<"idle" | "pending" | "saving" | "saved" | "error">("idle")
+  // "Leave site?" only while something is not saved (test report issue 5).
+  useUnsavedFlag(status === "pending" || status === "saving" || status === "error")
   // undefined = the stage the server opened (?stage= or the school default); null = «كل الكشف».
   const [stageSel, setStageSel] = useState<number | null | undefined>(stageParam ? (stageParam === ALL ? null : Number(stageParam)) : undefined)
   const [showSub, setShowSub] = useState(true)
@@ -200,41 +204,50 @@ export function GradeGrid({ base }: { base: JgBase }) {
     if (!cells.length && !subCells.length && !r2Entries.length) return setStatus("idle")
     setStatus("saving")
     let latest: JgGrid | null = null
-    const fail = (res: { error?: string; code?: string; details?: unknown }, back: string[], r2 = false) => {
-      setStatus("error")
-      back.forEach((k) => (r2 ? pendingR2 : pending).current.add(k))
-      const details = (res.details as { student_id: string; component_id?: string; subitem_id?: string }[] | undefined) ?? []
-      setInvalid((prev) => new Set([...prev, ...details.map((d) => key(d.student_id, d.subitem_id ? subKey(d.subitem_id) : d.component_id ?? ""))]))
-      const msg = res.code === "computed_component" ? t("errComputed") : res.code === "monthly_component" || res.code === "monthly_subitem" ? t("errMonthly") : res.code === "not_migrated" ? t("notMigratedBody") : res.error
-      toast.error(msg)
-    }
+    const compKeys = keys.filter((k) => !k.split("|")[1].startsWith("s:"))
+    const subKeys = keys.filter((k) => k.split("|")[1].startsWith("s:"))
+    // Keys whose save went through: their drafts are dropped below even when a later call fails.
+    const savedKeys: string[] = []
+    let savedR2 = false
+    let failed: { error?: string; code?: string; details?: unknown } | null = null
     if (cells.length) {
       const res = await jgApi.saveMarks(sectionId, subjectId, cells, campusId)
-      if (!res.success) return fail(res, keys.filter((k) => !k.split("|")[1].startsWith("s:")))
-      latest = res.data!
-    }
-    if (subCells.length) {
+      if (res.success) { latest = res.data!; savedKeys.push(...compKeys) } else failed = res
+    } else savedKeys.push(...compKeys)
+    if (!failed && subCells.length) {
       const res = await jgApi.saveSubItemMarks(sectionId, subjectId, subCells, campusId)
-      if (!res.success) return fail(res, keys.filter((k) => k.split("|")[1].startsWith("s:")))
-      latest = res.data!
-    }
-    if (r2Entries.length) {
+      if (res.success) { latest = res.data!; savedKeys.push(...subKeys) } else failed = res
+    } else if (!failed) savedKeys.push(...subKeys)
+    if (!failed && r2Entries.length) {
       const res = await jgApi.saveRound2(sectionId, subjectId, r2Entries, campusId)
-      if (!res.success) return fail(res, r2Keys, true)
-      latest = res.data!
-    }
+      if (res.success) { latest = res.data!; savedR2 = true } else failed = res
+    } else if (!failed) savedR2 = true
     if (latest) setGrid(latest)
     // Drop drafts that were saved and not edited since.
+    const saved = new Set(savedKeys)
     setDraft((d) => {
       const next = { ...d }
-      for (const [k, text] of Object.entries(sentText)) if (next[k] === text) delete next[k]
+      for (const [k, text] of Object.entries(sentText)) if (saved.has(k) && next[k] === text) delete next[k]
       return next
     })
-    setR2Draft((d) => {
-      const next = { ...d }
-      for (const e of r2Entries) delete next[e.student_id]
-      return next
-    })
+    if (savedR2) {
+      setR2Draft((d) => {
+        const next = { ...d }
+        for (const e of r2Entries) delete next[e.student_id]
+        return next
+      })
+    }
+    if (failed) {
+      // Nothing entered is lost: every key not saved goes back in the queue (test report issue 3).
+      for (const k of keys) if (!saved.has(k)) pending.current.add(k)
+      if (!savedR2) for (const k of r2Keys) pendingR2.current.add(k)
+      setStatus("error")
+      const details = (failed.details as { student_id: string; component_id?: string; subitem_id?: string }[] | undefined) ?? []
+      setInvalid((prev) => new Set([...prev, ...details.map((d) => key(d.student_id, d.subitem_id ? subKey(d.subitem_id) : d.component_id ?? ""))]))
+      const msg = failed.code === "computed_component" ? t("errComputed") : failed.code === "monthly_component" || failed.code === "monthly_subitem" ? t("errMonthly") : failed.code === "not_migrated" ? t("notMigratedBody") : failed.error
+      toast.error(msg)
+      return
+    }
     setStatus(pending.current.size || pendingR2.current.size ? "pending" : "saved")
   }, [grid, sectionId, subjectId, campusId, t])
 
@@ -403,7 +416,7 @@ export function GradeGrid({ base }: { base: JgBase }) {
 
   const stageName = (s: number) => grid.rule.stage_names[s - 1] ?? `${s}`
   const stageMax = (s: number) => grid.subject.meta.stageMax[s] ?? 0
-  const word = learnerWord(grid.rule.grade_code)
+  const word = learner(grid.rule.grade_code)
   const canEnter = grid.can_enter
   const showRound2 = !grid.rule.no_fail
   const r2Cols = showRound2 ? (r2Items.length ? r2Items.length + 1 : 1) : 0
@@ -419,16 +432,16 @@ export function GradeGrid({ base }: { base: JgBase }) {
             <Link href={`${base}?section=${sectionId}`} aria-label={t("back")}><ArrowRight className="size-4 ltr:rotate-180" /></Link>
           </Button>
           <div>
-            <h1 className="text-xl font-bold" dir="rtl">
+            <h1 className="text-xl font-bold" dir="auto">
               {grid.subject.short_name} — {grid.rule.name} — {grid.section.name}
             </h1>
             <p className="text-xs text-muted-foreground">
-              {grid.academic_year.name} · {grid.rule.system_name} · {t("memoYear", { version: grid.version })} · {t("absentHint")}
+              <bdi dir="ltr">{grid.academic_year.name}</bdi> · {grid.rule.system_name} · {t("memoYear", { version: ltrIso(grid.version) })} · {t("absentHint")}
             </p>
           </div>
         </div>
         <div className="flex flex-wrap items-center gap-2">
-          <SaveStatus status={status} />
+          <SaveStatus status={status} onRetry={() => void flush()} />
           <Select value={viewStage ? String(viewStage) : ALL} onValueChange={(v) => setStageSel(v === ALL ? null : Number(v))}>
             <SelectTrigger className="h-8 w-40" aria-label={t("stageView")}><SelectValue /></SelectTrigger>
             <SelectContent>
@@ -462,7 +475,7 @@ export function GradeGrid({ base }: { base: JgBase }) {
       {!canEnter ? <p className="rounded-lg bg-muted p-2 text-sm text-muted-foreground">{t("viewOnlyHint")}</p> : null}
       {hasMonthly || hasSub ? <p className="text-xs text-muted-foreground">{t("derivedHint")}</p> : null}
 
-      <div className="overflow-auto rounded-xl border" style={{ maxHeight: "calc(100vh - 240px)" }}>
+      <div className="overflow-auto rounded-xl border" style={{ maxHeight: "calc(100vh - 240px)" }} data-no-unsaved-warning>
         <table className="w-max min-w-full border-collapse text-sm">
           <thead className="sticky top-0 z-20 bg-card">
             <tr>
@@ -470,7 +483,7 @@ export function GradeGrid({ base }: { base: JgBase }) {
               <th rowSpan={3} className="sticky start-10 z-30 min-w-48 border bg-card p-1 text-start">{t("studentName", { word })}</th>
               {stages.map((s) => (
                 <th key={s} colSpan={stageColumns(s).length + 1} className="border bg-primary/10 p-1">
-                  <span className="inline-flex items-center gap-1" dir="rtl">{locked.has(s) ? <Lock className="size-3" /> : null}{stageName(s)}</span>
+                  <span className="inline-flex items-center gap-1" dir="auto">{locked.has(s) ? <Lock className="size-3" /> : null}{stageName(s)}</span>
                 </th>
               ))}
               <th colSpan={4 + r2Cols + 3} className="border bg-muted p-1">{t("summaryColumns")}</th>
@@ -480,7 +493,7 @@ export function GradeGrid({ base }: { base: JgBase }) {
                 <Fragment key={s}>
                   {stageColumns(s).map((c) => (
                     <th key={c.id} className={cn("h-28 min-w-12 border p-1 align-bottom text-xs font-medium", c.type === "sub" && "bg-muted/40 font-normal", c.type === "comp" && !compEnterable(c.comp) && "bg-primary/5")}>
-                      <span className="inline-block max-h-24 [writing-mode:vertical-rl] rotate-180" dir="rtl">{c.name}</span>
+                      <span className="inline-block max-h-24 [writing-mode:vertical-rl] rotate-180" dir="auto">{c.name}</span>
                     </th>
                   ))}
                   <th className="min-w-14 border bg-primary/10 p-1 text-xs">{t("stageTotal")}</th>
@@ -492,7 +505,7 @@ export function GradeGrid({ base }: { base: JgBase }) {
               {showRound2 && r2Items.length
                 ? r2Items.map((si) => (
                     <th key={si.id} className="h-28 min-w-12 border bg-warning/10 p-1 align-bottom text-xs font-normal">
-                      <span className="inline-block max-h-24 [writing-mode:vertical-rl] rotate-180" dir="rtl">{si.name}</span>
+                      <span className="inline-block max-h-24 [writing-mode:vertical-rl] rotate-180" dir="auto">{si.name}</span>
                     </th>
                   ))
                 : null}
@@ -563,7 +576,7 @@ export function GradeGrid({ base }: { base: JgBase }) {
               return (
                 <tr key={row.student.id} id={`jg-row-${row.student.id}`} className={cn("even:bg-muted/30", focusStudent === row.student.id && "outline outline-2 outline-primary")}>
                   <td className="sticky start-0 z-10 border bg-card p-1 text-center tabular-nums">{r + 1}</td>
-                  <td className="sticky start-10 z-10 border bg-card p-1 whitespace-nowrap" dir="rtl">{row.student.name}</td>
+                  <td className="sticky start-10 z-10 border bg-card p-1 whitespace-nowrap" dir="auto">{row.student.name}</td>
                   {stages.map((s) => {
                     const st = result.stageTotals[s] ?? null
                     const low = st !== null && st < followRate * stageMax(s)
@@ -626,7 +639,7 @@ export function GradeGrid({ base }: { base: JgBase }) {
                     </td>
                   ) : null}
                   <td className="border bg-primary/5 p-1 text-center font-bold tabular-nums">{fmtMark(result.final)}</td>
-                  <td className="border p-1 text-center" dir="rtl">{result.estimate ?? ""}</td>
+                  <td className="border p-1 text-center" dir="auto">{result.estimate ?? ""}</td>
                   <td className="border p-1 text-center">
                     {result.result ? <ResultChip result={result.result} label={JG_RESULT_LABELS[result.result]} /> : null}
                   </td>
@@ -700,7 +713,7 @@ function DerivedValue({ cell, monthlyHref }: { cell?: JgEffectiveCell | null; mo
   return monthlyHref ? <Link href={monthlyHref} className="block hover:bg-primary/10">{body}</Link> : body
 }
 
-function SaveStatus({ status }: { status: "idle" | "pending" | "saving" | "saved" | "error" }) {
+function SaveStatus({ status, onRetry }: { status: "idle" | "pending" | "saving" | "saved" | "error"; onRetry?: () => void }) {
   const t = useTranslations("grades")
   if (status === "idle") return null
   const map = {
@@ -710,8 +723,11 @@ function SaveStatus({ status }: { status: "idle" | "pending" | "saving" | "saved
     error: { icon: <CloudOff className="size-4 text-destructive" />, label: t("saveError") },
   }[status]
   return (
-    <span className="inline-flex items-center gap-1 text-xs text-muted-foreground" role="status" aria-live="polite">
+    <span className={`inline-flex items-center gap-1 text-xs ${status === "error" ? "text-destructive" : "text-muted-foreground"}`} role="status" aria-live="polite">
       {map.icon}{map.label}
+      {status === "error" && onRetry ? (
+        <Button type="button" size="sm" variant="outline" className="ms-1 h-6 px-2 text-xs" onClick={onRetry}>{t("retrySave")}</Button>
+      ) : null}
     </span>
   )
 }

@@ -20,6 +20,7 @@ import { fmtPct } from "@/lib/jahbadh"
 import { cn } from "@/lib/utils"
 import { ResultChip, Tile, useJgContext, useSectionResource, type JgBase } from "./shared"
 import { CampusPage, InsightPage, Loading, PdfButton, pascal, uniqueGradeLevels, useGradeLevels } from "./insight-shared"
+import { jgDate } from "@/lib/jahbadh-dates"
 
 /** Workflow item → page under /jahbadh-grades (the class home hosts the subject grids). */
 const ITEM_PATH: Record<string, string> = { grid: "", edge: "edge-students", "excellence-points": "excellence" }
@@ -44,9 +45,9 @@ function WorkflowBody({ base, sectionId, campusId }: { base: JgBase; sectionId: 
   const d = data.data
   if (!d) return <Loading error={data.error} isAdmin={isAdmin} />
   const badge = (key: string) => {
-    if (key === "entry-progress") return d.badges.entry_pct === null ? null : <ResultChip label={`${d.badges.entry_pct}%${d.badges.late ? ` · ${t("insLate", { n: d.badges.late })}` : ""}`} tone={d.badges.late ? "destructive" : "muted"} />
+    if (key === "entry-progress") return d.badges.entry_pct === null ? null : <ResultChip label={`${fmtPct(d.badges.entry_pct, 0)}${d.badges.late ? ` · ${t("insLate", { n: d.badges.late })}` : ""}`} tone={d.badges.late ? "destructive" : "muted"} />
     if (key === "entry-audit") return d.badges.audit_errors === null ? null : <ResultChip label={`${d.badges.audit_errors} ✖ · ${d.badges.audit_warnings ?? 0} ⚠`} tone={d.badges.audit_errors ? "destructive" : "success"} />
-    if (key === "approval") return d.badges.approved_at ? <ResultChip label={new Date(d.badges.approved_at).toLocaleDateString()} tone="success" /> : <ResultChip label={t("insNotApprovedYet")} tone="muted" />
+    if (key === "approval") return d.badges.approved_at ? <ResultChip label={jgDate(d.badges.approved_at)} tone="success" /> : <ResultChip label={t("insNotApprovedYet")} tone="muted" />
     return null
   }
   const query = `?section=${sectionId}`
@@ -128,7 +129,7 @@ export function PrincipalDashboard({ base }: { base: JgBase }) {
             <Tile label={t("passed")} value={d.totals.passed} tone="success" />
             <Tile label={t("round2")} value={d.totals.round2} tone="warning" />
             <Tile label={t("failed")} value={d.totals.failed} tone="destructive" />
-            <Tile label={t("passRate")} value={d.totals.pass_rate === null ? "—" : fmtPct(d.totals.pass_rate, 1)} tone="success" />
+            <Tile label={t("passRateGeneral")} value={d.totals.pass_rate === null ? "—" : fmtPct(d.totals.pass_rate, 1)} tone="success" />
             <Tile label={t("insExcellent")} value={d.totals.excellent} />
             <Tile label={t("insNeedsSupport")} value={d.totals.needs_support} tone="warning" />
             <Tile label={t("insEntryErrors")} value={d.totals.entry_errors} tone={d.totals.entry_errors ? "destructive" : "muted"} />
@@ -151,7 +152,7 @@ export function PrincipalDashboard({ base }: { base: JgBase }) {
                   <TableHead>{t("passed")}</TableHead>
                   <TableHead>{t("round2")}</TableHead>
                   <TableHead>{t("failed")}</TableHead>
-                  <TableHead>{t("passRate")}</TableHead>
+                  <TableHead>{t("passRateGeneral")}</TableHead>
                   <TableHead>{t("insExcellent")}</TableHead>
                   <TableHead>{t("insNeedsSupport")}</TableHead>
                   <TableHead>{t("insEntry")}</TableHead>

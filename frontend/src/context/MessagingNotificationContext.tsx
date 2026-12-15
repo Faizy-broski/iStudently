@@ -17,11 +17,13 @@ const MessagingNotificationContext = React.createContext<MessagingNotificationCo
 
 export function MessagingNotificationProvider({ children }: { children: React.ReactNode }) {
   const { profile } = useAuth()
+  // Polling restarts only when the signed-in user changes (not on every profile object refresh).
+  const profileId = profile?.id ?? null
   const [unreadCount, setUnreadCount] = React.useState(0)
   const lastUnreadCountRef = React.useRef<number | null>(null)
 
   const poll = React.useCallback(async () => {
-    if (!profile) return
+    if (!profileId) return
 
     const res = await messagingApi.getUnreadCount()
     if (!res.success || !res.data) return
@@ -34,10 +36,10 @@ export function MessagingNotificationProvider({ children }: { children: React.Re
       toast.info(count - lastUnreadCountRef.current === 1 ? 'New message received' : 'New messages received')
     }
     lastUnreadCountRef.current = count
-  }, [profile])
+  }, [profileId])
 
   React.useEffect(() => {
-    if (!profile) {
+    if (!profileId) {
       setUnreadCount(0)
       lastUnreadCountRef.current = null
       return
@@ -53,7 +55,7 @@ export function MessagingNotificationProvider({ children }: { children: React.Re
       clearInterval(interval)
       document.removeEventListener('visibilitychange', tick)
     }
-  }, [profile, poll])
+  }, [profileId, poll])
 
   const value = React.useMemo(() => ({ unreadCount, refresh: poll }), [unreadCount, poll])
 

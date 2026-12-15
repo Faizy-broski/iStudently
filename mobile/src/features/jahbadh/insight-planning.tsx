@@ -130,7 +130,7 @@ function EdgeBody({ sectionId, cid }: { sectionId: string; cid: string }) {
                 <Text className="flex-1 text-sm font-semibold" numberOfLines={1}>{`${r.name} — ${r.subject}`}</Text>
                 <StatusChip label={`${r.gap > 0 ? '+' : ''}${r.gap}`} tone={r.status === 'below' ? 'destructive' : 'success'} />
               </View>
-              <Text variant="muted" className="text-xs">{`${t('grades.insPct')} ${fmtPct(r.pct, 1)}${r.needed > 0 ? ` · ${t('grades.insNeeded')} ${r.needed}/${r.remaining}` : ''}`}</Text>
+              <Text variant="muted" className="text-xs">{`${t('grades.insPct')} ${fmtPct(r.pct, 1)}${r.needed > 0 ? ` · ${t('grades.insNeedOf', { needed: r.needed, remaining: r.remaining })}` : ''}`}</Text>
               <Text className="text-xs">{r.intervention}</Text>
             </View>
           ))}

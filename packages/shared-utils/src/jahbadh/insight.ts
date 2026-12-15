@@ -9,6 +9,7 @@ import {
   computeSubject,
   decisionTone,
   estimateFor,
+  fmtPct,
   resolveStudent,
   type JgCell,
   type JgComponentInput,
@@ -281,6 +282,9 @@ export function edgeStudents(cls: JgInsClass, opts: { margin?: number; needMax?:
     const near = Math.abs(gap) <= margin + EPS
     const smallNeed = needed > 0 && needed <= needMax && needed <= remaining
     if (!near && !smallNeed) continue
+    // More needed than marks still to come: the subject can no longer reach the line this year, so it
+    // is not "on the edge" («يحتاج 1 من 0» was listed; test report issue 15).
+    if (needed > remaining + EPS) continue
     const status = gap < 0 ? 'below' : 'above'
     out.push({
       student_id: st.id, name: st.name, subject_id: s.id, subject: s.name, pct: r.pct, pass_line: line, gap: r2(gap), status, needed, remaining: r2(remaining),
@@ -510,7 +514,7 @@ export function whatIf(cls: JgInsClass, sc: JgWhatIfScenario) {
 export type JgAuditKind =
   | 'partial_components' | 'partial_subitems' | 'empty_subject' | 'round2_passed' | 'round2_early'
   | 'far_from_average' | 'jump' | 'zero_stage'
-  | 'duplicate_name' | 'missing_gender' | 'no_marks'
+  | 'duplicate_name' | 'missing_gender' | 'student_no_marks'
 
 export const JG_AUDIT_AR: Record<JgAuditKind, string> = {
   partial_components: 'مكوّنات المرحلة مرصودة جزئياً',
@@ -523,7 +527,7 @@ export const JG_AUDIT_AR: Record<JgAuditKind, string> = {
   zero_stage: 'كل درجات المرحلة صفر (غياب؟)',
   duplicate_name: 'اسم مكرر',
   missing_gender: 'الجنس غير محدد',
-  no_marks: 'لا درجات له بينما رُصدت لزملائه',
+  student_no_marks: 'لم تُرصد له أي درجة بينما رُصدت لزملائه',
 }
 
 export interface JgAuditIssue {
@@ -587,7 +591,9 @@ export function auditEntries(cls: JgInsClass, t: Partial<JgAuditThresholds> = {}
       }
     }
     if (!st.gender) push({ level: 'roster', kind: 'missing_gender', student_id: st.id, name: st.name })
-    if (classHasMarks && !anyMarks(st)) push({ level: 'roster', kind: 'no_marks', student_id: st.id, name: st.name })
+    // No mark at all while classmates have marks: an error (publishing needs the admin to confirm the list;
+    // test report issues 11, 35), not a roster note that let a half-empty class pass.
+    if (classHasMarks && !anyMarks(st)) push({ level: 'error', kind: 'student_no_marks', student_id: st.id, name: st.name })
   }
   const names = new Map<string, JgInsStudent[]>()
   for (const st of cls.students) { const k = st.name.trim().replace(/\s+/g, ' '); if (k) names.set(k, [...(names.get(k) ?? []), st]) }
@@ -681,7 +687,9 @@ export function certificates(cls: JgInsClass, scope: number | 'final', stars: { 
     const b = stagePct(cls, st, ss[ss.length - 1])
     return a !== null && b !== null ? { st, gain: (b - a) * 100, b } : null
   }).filter((x): x is { st: JgInsStudent; gain: number; b: number } => !!x && x.gain >= 5 - EPS).sort((a, b) => b.gain - a.gain).slice(0, 5)
-  const improved = gains.map((g) => row(g.st, 'improved', g.b, null, `+${r2(g.gain)}`))
+  // The percentage on a final-scope certificate is the year's overall share (as on the results sheet):
+  // the last-stage share only goes on stage certificates (test report issue 8).
+  const improved = gains.map((g) => row(g.st, 'improved', scope === 'final' ? g.st.pct : g.b, null, `+${r2(g.gain)}`))
   const attendance = cls.students
     .filter((st) => st.absence && (scope === 'final'
       ? st.absence.excused + st.absence.unexcused === 0
@@ -930,7 +938,7 @@ export function endOfYear(cls: JgInsClass, opts: { schoolDays?: number } = {}) {
   const plans = supportPlans(cls).length
   const recs: string[] = []
   const weakest = [...subjects].filter((s) => s.average !== null).sort((a, b) => a.average! - b.average!)[0]
-  if (weakest) recs.push(`أضعف المواد «${weakest.name}» بمتوسط ${Math.round(weakest.average! * 1000) / 10}%: يُقترح تعزيزها في العام القادم.`)
+  if (weakest) recs.push(`أضعف المواد «${weakest.name}» بمتوسط ${fmtPct(weakest.average!, 1)}: يُقترح تعزيزها في العام القادم.`)
   const low = subjects.filter((s) => s.pass_rate !== null && s.pass_rate < 0.7)
   if (low.length) recs.push(`مواد نسبة النجاح فيها دون 70%: ${low.map((s) => `«${s.name}»`).join('، ')}.`)
   const flagged = inf.subjects.filter((s) => s.verdict === 'large' || s.verdict === 'noticeable')

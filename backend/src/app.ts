@@ -201,6 +201,8 @@ app.use((req: Request, res: Response, next: NextFunction) => {
   next();
 });
 app.use(requestTimeout(30000));
+// Opt-in request timing (PERF_LOG=1): Server-Timing header + slow-request log.
+app.use(perfMiddleware);
 
 // CORS headers are already set above - don't use cors package to avoid conflicts
 
@@ -480,11 +482,14 @@ import hadithFortyProgressRoutes from "./routes/hadith-forty/progress.routes";
 import hadithFortyQuizRoutes from "./routes/hadith-forty/quiz.routes";
 import hadithFortyClassRoutes from "./routes/hadith-forty/class.routes";
 import hadithFortyContentRoutes from "./routes/hadith-forty/content.routes";
+import { perfMiddleware } from "./utils/perf-context";
 
-registerRoutes("/hadith-forty", hadithFortyProgressRoutes);
+// Sub-routers first: the progress router is mounted at /hadith-forty with router.use(authenticate)
+// + the module gate, so every quiz/class/content request used to run both twice.
 registerRoutes("/hadith-forty/quiz", hadithFortyQuizRoutes);
 registerRoutes("/hadith-forty/class", hadithFortyClassRoutes);
 registerRoutes("/hadith-forty/content", hadithFortyContentRoutes);
+registerRoutes("/hadith-forty", hadithFortyProgressRoutes);
 
 // Parent agreement: sign-in gate for parents/students and the admin setting.
 registerRoutes("/parent-agreement", parentAgreementRoutes);

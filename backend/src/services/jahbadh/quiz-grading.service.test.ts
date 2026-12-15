@@ -68,12 +68,16 @@ jest.mock('./grades.service', () => {
     ]),
     loadMarks: jest.fn(async () => [{ id: 'm1', student_id: 'st3', component_id: 'c-act', value: 3, is_absent: false }]),
     loadSubItemMarks: jest.fn(async () => []),
+    loadMonthlyMarks: jest.fn(async () => [{ id: 'mm1', student_id: 'st1', component_id: 'c-mon', subitem_id: null, month_idx: 1, value: 6, is_absent: false }]),
     saveMarks: jest.fn(async () => ({ ok: true })),
     saveSubItemMarks: jest.fn(async () => ({ ok: true })),
   }
 })
 
+jest.mock('./monthly.service', () => ({ ...jest.requireActual('./monthly.service'), saveMonthly: jest.fn(async () => ({ ok: true })) }))
+
 import * as gs from './grades.service'
+import * as ms from './monthly.service'
 import * as qg from './quiz-grading.service'
 
 const comp = (id: string, name: string, max: number, extra: Partial<gs.JgComponentRow> = {}): gs.JgComponentRow =>
@@ -159,5 +163,29 @@ describe('quiz auto-grading into a grade column (#61)', () => {
     const st1 = view.rows.find((r) => r.student_id === 'st1')!
     expect(st1.score).toBe(4) // 7/10 × 6 = 4.2 → 4
     expect(view.rows.find((r) => r.student_id === 'st2')!.score).toBeNull()
+  })
+
+  it('a monthly column writes the picked month through the monthly log; nothing new answers no_change (issue 32)', async () => {
+    const mctx = {
+      ...ctx,
+      settings: { month_names: [['سبتمبر', 'أكتوبر', 'نوفمبر', 'ديسمبر'], [], []] },
+      grade: { ...ctx.grade, subjects: [{ ...ctx.grade.subjects[0], components: [comp('c-mon', 'الأنشطة الشهرية', 6, { monthly_kind: 'activity' })] }] },
+    } as unknown as gs.JgSectionContext
+    const t = qg.quizTargets(mctx)
+    expect(t).toEqual([expect.objectContaining({ id: 'c-mon', monthly: true })])
+    const view = await qg.saveQuizKey(mctx, { jg_subject_id: 'subj-sci', target_kind: 'component', target_id: 'c-mon', question_count: 2, key_a: ['أ', 'ب'] }, actor)
+    expect(view.month).toMatchObject({ idx: 0, options: [{ idx: 0, name: 'سبتمبر' }, { idx: 1, name: 'أكتوبر' }, { idx: 2, name: 'نوفمبر' }, { idx: 3, name: 'ديسمبر' }] })
+    await qg.saveQuizAnswers(mctx, view.key.id, [{ student_id: 'st1', answers: 'أب' }, { student_id: 'st2', answers: 'أ-' }], actor)
+    // The month must be picked: no silent default.
+    await expect(qg.commitQuizKey(mctx, view.key.id, actor)).rejects.toMatchObject({ status: 400, code: 'month_required' })
+    const preview = await qg.commitQuizKey(mctx, view.key.id, actor, true, 1)
+    expect(preview).toMatchObject({ month: { idx: 1, name: 'أكتوبر' }, unchanged: 1 }) // st1 already has 6 in October
+    const res = await qg.commitQuizKey(mctx, view.key.id, actor, false, 1)
+    expect(res).toMatchObject({ written: 1, unchanged: 1 })
+    expect(ms.saveMonthly).toHaveBeenCalledWith(mctx, 'subj-sci', { stage: 1, monthIdx: 1, kind: 'all' }, [{ student_id: 'st2', target_id: 'c-mon', value: 3 }], actor)
+    expect(gs.saveMarks).not.toHaveBeenCalled()
+    // Everything already written: 409, never a silent 200.
+    await qg.saveQuizAnswers(mctx, view.key.id, [{ student_id: 'st2', answers: null }], actor)
+    await expect(qg.commitQuizKey(mctx, view.key.id, actor, false, 1)).rejects.toMatchObject({ status: 409, code: 'no_change' })
   })
 })

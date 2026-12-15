@@ -1,7 +1,7 @@
 "use client"
 
 import Link from "next/link"
-import { useState } from "react"
+import { useMemo, useState } from "react"
 import { useTranslations } from "next-intl"
 import useSWR from "swr"
 import { ArrowRight, Save } from "lucide-react"
@@ -45,15 +45,42 @@ export function Activities({ base }: { base: JgBase }) {
   const d = data.data
   const patch = (id: string, p: Partial<Row>) => setRows((s) => ({ ...s, [id]: { ...s[id], ...p } }))
   const num = (v: string) => (v.trim() === "" ? null : Number(v))
+  /** Cells the server refused on the last save (`${studentId}|${field}`). */
+  const [serverBad, setServerBad] = useState<Set<string>>(new Set())
+
+  // Absence checks before saving (test report issue 34): whole numbers, excused + unexcused ≤ school days.
+  const limit = num(days) ?? d?.school_days ?? null
+  const badCells = useMemo(() => {
+    const out = new Set<string>()
+    for (const r of Object.values(rows)) {
+      const e = num(r.excused_days)
+      const u = num(r.unexcused_days)
+      if (e !== null && !(Number.isInteger(e) && e >= 0)) out.add(`${r.student_id}|excused_days`)
+      if (u !== null && !(Number.isInteger(u) && u >= 0)) out.add(`${r.student_id}|unexcused_days`)
+      if (limit !== null && (e ?? 0) + (u ?? 0) > limit) {
+        if (e) out.add(`${r.student_id}|excused_days`)
+        if (u) out.add(`${r.student_id}|unexcused_days`)
+      }
+    }
+    return out
+  }, [rows, limit])
 
   const save = async () => {
+    if (badCells.size) return toast.error(limit !== null ? t("absenceOverDays", { days: limit }) : t("absenceWhole"))
     setSaving(true)
     const res = await jgApi.saveActivities(sectionId!, stage, {
       school_days: num(days),
       entries: Object.values(rows).map((r) => ({ ...r, excused_days: num(r.excused_days), unexcused_days: num(r.unexcused_days) })),
     }, campusId)
     setSaving(false)
-    if (!res.success) return toast.error(res.error)
+    if (!res.success) {
+      const det = res.details as { cells?: { student_id: string; field: string }[]; school_days?: number | null } | undefined
+      setServerBad(new Set((det?.cells ?? []).map((c) => `${c.student_id}|${c.field}`)))
+      return toast.error(
+        res.code === "too_many_days" ? t("absenceOverDays", { days: det?.school_days ?? limit ?? 0 }) : res.code === "invalid_days" ? t("absenceWhole") : res.error,
+      )
+    }
+    setServerBad(new Set())
     toast.success(t("saved"))
     data.mutate(res.data, false)
   }
@@ -103,13 +130,17 @@ export function Activities({ base }: { base: JgBase }) {
             </div>
             <Button onClick={save} disabled={saving}><Save className="size-4" />{saving ? t("saving") : t("save")}</Button>
           </div>
-          <div className="overflow-auto rounded-xl border">
+          {badCells.size ? (
+            <p role="alert" className="text-sm text-destructive">{limit !== null ? t("absenceOverDays", { days: limit }) : t("absenceWhole")}</p>
+          ) : null}
+          {/* Name column stays put on horizontal scroll (test report issue 43). */}
+          <div className="overflow-auto rounded-xl border" style={{ maxHeight: "calc(100vh - 260px)" }}>
             <table className="w-max min-w-full border-collapse text-sm">
-              <thead className="bg-card">
+              <thead className="sticky top-0 z-20 bg-card">
                 <tr>
-                  <th className="border p-2">#</th>
-                  <th className="min-w-48 border p-2 text-start">{t("student")}</th>
-                  {d.activity_subjects.map((n) => <th key={n} className="border p-2 text-xs" dir="rtl">{n}</th>)}
+                  <th className="sticky start-0 z-30 w-10 border bg-card p-2">#</th>
+                  <th className="sticky start-10 z-30 min-w-48 border bg-card p-2 text-start">{t("student")}</th>
+                  {d.activity_subjects.map((n) => <th key={n} className="border p-2 text-xs" dir="auto">{n}</th>)}
                   <th className="border p-2 text-xs">{t("excusedDays")}</th>
                   <th className="border p-2 text-xs">{t("unexcusedDays")}</th>
                   <th className="min-w-64 border p-2 text-xs">{t("teacherNote")}</th>
@@ -118,14 +149,17 @@ export function Activities({ base }: { base: JgBase }) {
               <tbody>
                 {d.rows.map((r, i) => (
                   <tr key={r.student.id} className="even:bg-muted/30">
-                    <td className="border p-1 text-center tabular-nums">{i + 1}</td>
-                    <td className="border p-1 whitespace-nowrap" dir="rtl">{r.student.name}</td>
+                    <td className="sticky start-0 z-10 w-10 border bg-card p-1 text-center tabular-nums">{i + 1}</td>
+                    <td className="sticky start-10 z-10 min-w-48 border bg-card p-1 whitespace-nowrap" dir="auto">{r.student.name}</td>
                     <td className="border p-1">{levelSelect(r.student.id, "art")}</td>
                     <td className="border p-1">{levelSelect(r.student.id, "music")}</td>
                     <td className="border p-1">{levelSelect(r.student.id, "pe")}</td>
                     {(["excused_days", "unexcused_days"] as const).map((k) => (
                       <td key={k} className="border p-1">
-                        <Input className="h-8 w-20 text-center" type="number" min={0} aria-label={t(k === "excused_days" ? "excusedDays" : "unexcusedDays")}
+                        <Input className={`h-8 w-20 text-center ${badCells.has(`${r.student.id}|${k}`) || serverBad.has(`${r.student.id}|${k}`) ? "border-destructive bg-destructive/10 text-destructive" : ""}`}
+                          type="number" min={0} max={limit ?? undefined} step={1}
+                          aria-invalid={badCells.has(`${r.student.id}|${k}`) || serverBad.has(`${r.student.id}|${k}`)}
+                          aria-label={t(k === "excused_days" ? "excusedDays" : "unexcusedDays")}
                           value={rows[r.student.id]?.[k] ?? ""} onChange={(e) => patch(r.student.id, { [k]: e.target.value } as Partial<Row>)} />
                       </td>
                     ))}

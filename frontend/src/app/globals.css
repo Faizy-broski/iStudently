@@ -5,9 +5,12 @@
 /* Print-only-the-timetable-grid helper. Any element with class "print-area"
    becomes the only thing rendered when the user prints; everything else
    (nav, filters, buttons) is hidden. Used by the timetable export/print
-   actions (per-section / per-teacher / per-room views). */
+   actions (per-section / per-teacher / per-room views).
+   Only when the page has a .print-area: pages that print themselves another
+   way (their own print CSS, e.g. the Jahbadh infographics, ID cards) used to
+   come out blank because everything was hidden (Jahbadh test report, issue 25). */
 @media print {
-  body * {
+  body:has(.print-area) * {
     visibility: hidden;
   }
   .print-area,

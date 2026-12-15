@@ -345,12 +345,15 @@ export async function getStaffScore(
 }
 
 /** Zero-trust: get score for the authenticated staff member */
-export async function getMyScore(profileId: string, schoolId: string): Promise<PerformanceScore> {
+export async function getMyScore(profileId: string, schoolId: string, campusId?: string | null): Promise<PerformanceScore> {
+  // A campus teacher's staff row is on the campus while profile.school_id is the main school:
+  // accept either (it answered "Staff record not found" for every campus teacher).
   const { data: staffRow, error } = await supabase
     .from('staff')
     .select('id')
     .eq('profile_id', profileId)
-    .eq('school_id', schoolId)
+    .in('school_id', [...new Set([schoolId, campusId].filter(Boolean) as string[])])
+    .limit(1)
     .maybeSingle()
   if (error) throw error
   if (!staffRow) throw new Error('Staff record not found for this profile')

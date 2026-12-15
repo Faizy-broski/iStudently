@@ -14,13 +14,14 @@ import {
   vlabyApi,
   quizApi,
   studentDashboardApi,
-  type AccountGate, adminSchoolApi, campusesApi, schoolDashboardApi, twoFaApi, agreementApi, adminStudentsApi, adminAcademicsApi, adminParentsApi, adminCustomFieldsApi, adminEmployeesApi, adminFieldOrdersApi, adminSignupsApi, adminSchoolDataImportApi, exportTemplatesApi, adminParentAgreementApi, adminGroupAssignApi, adminMailApi, adminAnalyticsApi, adminDesignationsApi, adminFeesApi, adminBillingElementsApi, adminAccountingApi, adminSalaryApi, adminGradesApi, adminSchedulingApi, adminQuizApi, adminOnlineClassesApi, adminActivitiesApi, adminAttendanceApi, adminStaffAbsencesApi, adminDisciplineApi, adminEntryExitApi, adminMiqatApi, adminInspectionsApi, adminPerformanceApi, adminTimetableApi, adminPeriodsApi, adminCalendarsApi, adminGeneratorApi, adminPortalApi, adminRolloverApi, adminCalculationsApi, adminTrainingApi, adminWeatherApi, adminServicesApi, adminUserProfilesApi, adminPushApi, adminPublicPagesApi, adminHostelApi, adminLibraryApi, adminTextbooksApi, adminQirtasiApi, adminResourcesApi, adminVaultApi, adminHifziApi, quranApi, finaApi, adminSpeedReadingApi, hadithFortyApi, adminCoursesApi, adminTeacherProgramsApi, jitsiApi, adminHistoricalGradesApi, adminHumanResourcesApi, adminLetterTemplatesApi, portalApi, learningResourcesApi, teacherInspectionsApi, readingLogsApi, inspectorApi, librarianApi, jahbadhGradesApi, jahbadhControlApi, jahbadhOfficialApi, jahbadhAssessmentApi, idCardsApi } from '@studently/api-client'
+  type AccountGate, type ApiClient, type ApiResponse, type RequestOptions, adminSchoolApi, campusesApi, schoolDashboardApi, twoFaApi, agreementApi, adminStudentsApi, adminAcademicsApi, adminParentsApi, adminCustomFieldsApi, adminEmployeesApi, adminFieldOrdersApi, adminSignupsApi, adminSchoolDataImportApi, exportTemplatesApi, adminParentAgreementApi, adminGroupAssignApi, adminMailApi, adminAnalyticsApi, adminDesignationsApi, adminFeesApi, adminBillingElementsApi, adminAccountingApi, adminSalaryApi, adminGradesApi, adminSchedulingApi, adminQuizApi, adminOnlineClassesApi, adminActivitiesApi, adminAttendanceApi, adminStaffAbsencesApi, adminDisciplineApi, adminEntryExitApi, adminMiqatApi, adminInspectionsApi, adminPerformanceApi, adminTimetableApi, adminPeriodsApi, adminCalendarsApi, adminGeneratorApi, adminPortalApi, adminRolloverApi, adminCalculationsApi, adminTrainingApi, adminWeatherApi, adminServicesApi, adminUserProfilesApi, adminPushApi, adminPublicPagesApi, adminHostelApi, adminLibraryApi, adminTextbooksApi, adminQirtasiApi, adminResourcesApi, adminVaultApi, adminHifziApi, quranApi, finaApi, adminSpeedReadingApi, hadithFortyApi, adminCoursesApi, adminTeacherProgramsApi, jitsiApi, adminHistoricalGradesApi, adminHumanResourcesApi, adminLetterTemplatesApi, portalApi, learningResourcesApi, teacherInspectionsApi, readingLogsApi, inspectorApi, librarianApi, jahbadhGradesApi, jahbadhControlApi, jahbadhOfficialApi, jahbadhAssessmentApi, idCardsApi } from '@studently/api-client'
 import Constants from 'expo-constants'
 import { Platform } from 'react-native'
 
 import i18n from '@/i18n'
 
 import { env } from './env'
+import { localizeJgError } from './jahbadh-errors'
 import { supabase } from './supabase'
 
 type GateListener = (gate: AccountGate, message?: string) => void
@@ -80,7 +81,7 @@ function xhrFetch(input: RequestInfo | URL, init?: RequestInit): Promise<Respons
   })
 }
 
-export const api = createApiClient({
+const baseClient = createApiClient({
   baseUrl: env.apiUrl,
   fetch: xhrFetch,
   async getToken() {
@@ -98,6 +99,28 @@ export const api = createApiClient({
     'Accept-Language': i18n.language,
   }),
 })
+
+/** Codes the app shows its own text for (offline, session, account gates): left as they are. */
+const KEEP_ERROR_CODES = new Set(['NETWORK_ERROR', 'TIMEOUT', 'AUTH_REQUIRED', 'SESSION_EXPIRED', 'TWO_FA_REQUIRED', 'TWO_FA_SETUP_REQUIRED', 'SCHOOL_SUSPENDED', 'TRIAL_EXPIRED', 'AGREEMENT_REJECTED'])
+
+/**
+ * The Jahbadh / exam-control API answers in English; the Arabic app shows those errors in Arabic
+ * (same table as the web, `lib/jahbadh-errors.ts`). Only paths under /jahbadh-…, other modules unchanged.
+ */
+async function request<T = unknown>(endpoint: string, options?: RequestOptions): Promise<ApiResponse<T>> {
+  const res = await baseClient.request<T>(endpoint, options)
+  if (res.success || !endpoint.startsWith('/jahbadh-') || (res.code && KEEP_ERROR_CODES.has(res.code))) return res
+  return { ...res, error: localizeJgError(res.error, i18n.language === 'ar' ? 'ar' : 'en') }
+}
+
+export const api: ApiClient = {
+  request,
+  get: <T>(endpoint: string, options?: RequestOptions) => request<T>(endpoint, { ...options, method: 'GET' }),
+  post: <T>(endpoint: string, body?: unknown, options?: RequestOptions) => request<T>(endpoint, { ...options, method: 'POST', body }),
+  put: <T>(endpoint: string, body?: unknown, options?: RequestOptions) => request<T>(endpoint, { ...options, method: 'PUT', body }),
+  patch: <T>(endpoint: string, body?: unknown, options?: RequestOptions) => request<T>(endpoint, { ...options, method: 'PATCH', body }),
+  del: <T>(endpoint: string, options?: RequestOptions) => request<T>(endpoint, { ...options, method: 'DELETE' }),
+}
 
 export const auth = authApi(api)
 export const twoFa = twoFaApi(api)

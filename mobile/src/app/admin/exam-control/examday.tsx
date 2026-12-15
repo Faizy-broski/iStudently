@@ -21,13 +21,13 @@ import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Switch } from '@/components/ui/switch';
 import { Text } from '@/components/ui/text';
-import { locale } from '@/i18n';
 import { Textarea } from '@/components/ui/textarea';
 import { ScanField, useScanError } from '@/features/exam-control/scan';
 import { JcError, MiniTile, Note, PrintButton, pickDefaultDay, useDays, useOverview, usePrintDoc, useSessionId } from '@/features/exam-control/shared';
 import { jahbadhControl } from '@/lib/api';
 import { useApi } from '@/lib/data';
 import { useAction } from '@/lib/use-action';
+import { jgDateTime, jgTime } from '@/features/jahbadh/dates';
 
 type Pane = 'dashboard' | 'attendance' | 'violations' | 'envelopes' | 'receipt' | 'minutes';
 const STATES: JcAttendanceState[] = ['present', 'absent', 'late', 'exit'];
@@ -350,7 +350,7 @@ function Violations({ id, dayId, manage, camera }: { id: string; dayId: string; 
             ) : null}
           </View>
           <Text variant="muted" className="text-xs">
-            {`${new Date(v.recorded_at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })} · ${label(JC_VIOLATION_AR, 'vio', v.type)} · ${label(JC_ACTION_AR, 'act', v.action_taken)}`}
+            {`${jgTime(v.recorded_at)} · ${label(JC_VIOLATION_AR, 'vio', v.type)} · ${label(JC_ACTION_AR, 'act', v.action_taken)}`}
           </Text>
           {v.notes ? <Text className="text-xs">{v.notes}</Text> : null}
         </View>
@@ -542,7 +542,7 @@ function TimerMinutes({ id, dayId }: { id: string; dayId: string }) {
       {list.data.map((m) => (
         <View key={m.id} className="bg-card border-border gap-2 rounded-2xl border p-3">
           <View className="flex-row items-center gap-2">
-            <Text className="flex-1 text-sm font-semibold">{`${m.committee_name ?? t('examControl.allCommittees')} · ${new Date(m.created_at).toLocaleString(locale)}`}</Text>
+            <Text className="flex-1 text-sm font-semibold">{`${m.committee_name ?? t('examControl.allCommittees')} · ${jgDateTime(m.created_at)}`}</Text>
             <Pressable
               onPress={() => Clipboard.setStringAsync(m.text).then(() => toast.success(t('examControl.copy')))}
               accessibilityRole="button"

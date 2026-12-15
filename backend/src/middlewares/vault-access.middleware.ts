@@ -3,6 +3,7 @@ import { AuthRequest } from './auth.middleware'
 import { supabase } from '../config/supabase'
 import { TtlCache } from '../utils/ttl-cache'
 import { VAULT_ALLOWED_ROLES } from '../services/vault/types'
+import { onTableWrite } from '../utils/write-invalidation'
 
 /**
  * Gates every /vault/* route behind BOTH the caller's role AND
@@ -23,6 +24,8 @@ import { VAULT_ALLOWED_ROLES } from '../services/vault/types'
  * after an admin toggles the plugin.
  */
 const pluginGateCache = new TtlCache<boolean>(60_000)
+// A module switched on/off applies at once: any backend write to school_settings clears it.
+onTableWrite(['school_settings'], () => pluginGateCache.clear())
 
 const NOT_FOUND = { success: false, error: 'Not found' }
 

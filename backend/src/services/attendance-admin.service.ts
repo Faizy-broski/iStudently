@@ -1,4 +1,5 @@
 import { supabase } from '../config/supabase'
+import { mapLimit } from '../utils/map-limit'
 import {
   AddAbsencesDTO,
   AttendanceOverrideDTO,
@@ -36,27 +37,30 @@ export const addAbsences = async (
     let created = 0
     let updated = 0
 
-    for (const studentId of dto.student_ids) {
+    // Same for every row: the code's legacy status (it was read once per student and period).
+    const { data: code } = await supabase
+      .from('attendance_codes')
+      .select('state_code')
+      .eq('id', dto.attendance_code_id)
+      .single()
+
+    const legacyStatus = code?.state_code === 'P' ? 'present'
+      : code?.state_code === 'H' ? 'late'
+      : 'absent'
+
+    // Students are independent: 5 at a time. Each student's section is read once (not per period);
+    // the unused "any entry for this period" lookup is gone.
+    await mapLimit(dto.student_ids, 5, async (studentId) => {
+      // Get the student's section
+      const { data: student } = await supabase
+        .from('students')
+        .select('section_id')
+        .eq('id', studentId)
+        .single()
+
+      if (!student?.section_id) return
+
       for (const periodId of dto.period_ids) {
-        // Find the timetable_entry for this student's section + period + date
-        // We need the timetable_entry_id that matches
-        let timetableQ = supabase
-          .from('timetable_entries')
-          .select('id, section_id')
-          .eq('period_id', periodId)
-          .eq('school_id', dto.school_id)
-        if (dto.campus_id) timetableQ = timetableQ.eq('campus_id', dto.campus_id)
-        const { data: timetableEntry } = await timetableQ.limit(1)
-
-        // Get the student's section
-        const { data: student } = await supabase
-          .from('students')
-          .select('section_id')
-          .eq('id', studentId)
-          .single()
-
-        if (!student?.section_id) continue
-
         // Find the matching timetable entry for the student's section and period
         let matchQ = supabase
           .from('timetable_entries')
@@ -77,17 +81,6 @@ export const addAbsences = async (
           .eq('timetable_entry_id', matchingEntry.id)
           .eq('attendance_date', dto.attendance_date)
           .single()
-
-        // Determine legacy status from attendance_code's state_code
-        const { data: code } = await supabase
-          .from('attendance_codes')
-          .select('state_code')
-          .eq('id', dto.attendance_code_id)
-          .single()
-
-        const legacyStatus = code?.state_code === 'P' ? 'present'
-          : code?.state_code === 'H' ? 'late'
-          : 'absent'
 
         if (existing) {
           // Update existing record
@@ -126,7 +119,7 @@ export const addAbsences = async (
           created++
         }
       }
-    }
+    })
 
     return { success: true, data: { created, updated }, error: null }
   } catch (error: any) {

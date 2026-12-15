@@ -13,10 +13,11 @@ import { Card, CardContent } from "@/components/ui/card"
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select"
 import { Skeleton } from "@/components/ui/skeleton"
 import { jgApi, openMonthlyPdf, type JgMonthlyCellInput, type JgMonthlyKindFilter, type JgMonthlyLog } from "@/lib/api/jahbadh-grades"
-import { fmtMark, learnerWord, type JgMonthlyKind } from "@/lib/jahbadh"
+import { fmtMark, type JgMonthlyKind } from "@/lib/jahbadh"
 import { cn } from "@/lib/utils"
+import { useUnsavedFlag } from "@/components/unsaved-changes/UnsavedChangesProvider"
 import { cellText, parseCell } from "./GradeGrid"
-import { JgBlocked, SectionPicker, SectionsBlocked, sectionsReady, useJgContext, useJgSection, type JgBase } from "./shared"
+import { JgBlocked, SectionPicker, SectionsBlocked, sectionsReady, useJgContext, useJgSection, useLearnerWord, type JgBase } from "./shared"
 
 /** Workbook colours of the three monthly lists: the subject list, «المادة — التطبيقات الشهرية», grades 1–3 «سجل الرصد الشهري». */
 export const MONTHLY_KIND_CLASS: Record<JgMonthlyKind, string> = {
@@ -62,6 +63,8 @@ export function MonthlyLog({ base }: { base: JgBase }) {
   const [draft, setDraft] = useState<Record<string, string>>({})
   const [invalid, setInvalid] = useState<Set<string>>(new Set())
   const [saving, setSaving] = useState(false)
+  /** Last save failed: the message, and the cells it carried (kept in the draft, outlined). */
+  const [saveFailed, setSaveFailed] = useState<{ message: string; keys: Set<string> } | null>(null)
   // A new month / list starts with an empty draft.
   const [seenKey, setSeenKey] = useState<string>("")
   const viewKey = `${sectionId}|${subjectId}|${log.data?.stage}|${log.data?.month_idx}|${log.data?.kind}`
@@ -69,11 +72,14 @@ export function MonthlyLog({ base }: { base: JgBase }) {
     setSeenKey(viewKey)
     setDraft({})
     setInvalid(new Set())
+    setSaveFailed(null)
   }
 
   const data = log.data
   const editable = !!data && data.can_enter && !data.locked
   const dirty = Object.keys(draft).length
+  // "Leave site?" exactly while entries are not saved (test report issues 4, 5, 22).
+  useUnsavedFlag(dirty > 0)
 
   const edit = (studentId: string, colId: string, max: number, text: string) => {
     const k = key(studentId, colId)
@@ -99,15 +105,21 @@ export function MonthlyLog({ base }: { base: JgBase }) {
     })
     if (!cells.length) return
     setSaving(true)
+    const sent = { ...draft }
     const res = await jgApi.saveMonthly(sectionId, subjectId, { stage: data.stage, month_idx: data.month_idx, kind: data.kind, cells }, campusId)
     setSaving(false)
     if (!res.success) {
       const details = (res.details as { student_id: string; target_id: string }[] | undefined) ?? []
       if (details.length) setInvalid(new Set(details.map((d) => key(d.student_id, d.target_id))))
-      return toast.error(res.code === "locked" ? t("monthlyLocked") : res.code === "not_migrated" ? t("notMigratedBody") : res.error)
+      const message = res.code === "locked" ? t("monthlyLocked") : res.code === "not_migrated" ? t("notMigratedBody") : res.error ?? t("saveError")
+      // The entries stay in the draft; the banner keeps the failure visible until it is saved.
+      setSaveFailed({ message, keys: new Set(Object.keys(sent)) })
+      return toast.error(message)
     }
     toast.success(t("saved"))
-    setDraft({})
+    setSaveFailed(null)
+    // Keep cells edited while the save was running.
+    setDraft((d) => Object.fromEntries(Object.entries(d).filter(([k, v]) => sent[k] !== v)))
     log.mutate(res.data!, false)
   }
 
@@ -142,6 +154,13 @@ export function MonthlyLog({ base }: { base: JgBase }) {
           </div>
         ) : null}
       </div>
+
+      {saveFailed && dirty ? (
+        <div role="alert" className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-destructive/40 bg-destructive/10 p-3 text-sm text-destructive">
+          <span>{t("saveError")} {saveFailed.message}</span>
+          <Button size="sm" variant="outline" onClick={save} disabled={saving}>{t("retrySave")}</Button>
+        </div>
+      ) : null}
 
       {!sectionsReady(sections) ? <SectionsBlocked sections={sections} isAdmin={isAdmin} /> : (
         <div className="flex flex-wrap gap-2">
@@ -188,31 +207,34 @@ export function MonthlyLog({ base }: { base: JgBase }) {
       ) : !data ? (
         <Skeleton className="h-96 w-full" />
       ) : (
-        <MonthlyTable data={data} draft={draft} invalid={invalid} editable={editable} onEdit={edit} />
+        <MonthlyTable data={data} draft={draft} invalid={invalid} failed={saveFailed?.keys} editable={editable} onEdit={edit} />
       )}
     </div>
   )
 }
 
-function MonthlyTable({ data, draft, invalid, editable, onEdit }: {
+function MonthlyTable({ data, draft, invalid, failed, editable, onEdit }: {
   data: JgMonthlyLog
   draft: Record<string, string>
   invalid: Set<string>
+  /** Cells the last (failed) save carried. */
+  failed?: Set<string>
   editable: boolean
   onEdit: (studentId: string, colId: string, max: number, text: string) => void
 }) {
   const t = useTranslations("grades")
-  const word = learnerWord(data.grade_code)
+  const learner = useLearnerWord()
+  const word = learner(data.grade_code)
   const shown = new Set(data.columns.map((c) => c.component_id))
   const monthMax = data.components.filter((c) => shown.has(c.id)).reduce((a, c) => a + Number(c.max), 0)
   return (
     <div className="space-y-2">
-      <p className="text-sm" dir="rtl">
+      <p className="text-sm" dir="auto">
         <span className="font-semibold">{data.subject.name}</span> — {data.stage_name} — {data.month_name}
         <span className="ms-2 text-xs text-muted-foreground">{t("monthlyActMode", { mode: data.act_mode === "best_of_avg_last" ? t("actBest") : t("actAverage") })}</span>
       </p>
       {data.locked ? <p className="rounded-lg bg-muted p-2 text-sm text-muted-foreground">{t("monthlyLocked")}</p> : !data.can_enter ? <p className="rounded-lg bg-muted p-2 text-sm text-muted-foreground">{t("viewOnlyHint")}</p> : null}
-      <div className="overflow-auto rounded-xl border" style={{ maxHeight: "calc(100vh - 300px)" }}>
+      <div className="overflow-auto rounded-xl border" style={{ maxHeight: "calc(100vh - 300px)" }} data-no-unsaved-warning>
         <table className="w-max min-w-full border-collapse text-sm">
           <thead className="sticky top-0 z-20 bg-card">
             <tr>
@@ -220,7 +242,7 @@ function MonthlyTable({ data, draft, invalid, editable, onEdit }: {
               <th className="sticky start-10 z-30 min-w-48 border bg-card p-1 text-start">{t("studentName", { word })}</th>
               {data.columns.map((c) => (
                 <th key={c.id} className={cn("min-w-24 border p-1 text-xs font-medium", MONTHLY_KIND_CLASS[c.monthly_kind])}>
-                  <div dir="rtl">{c.kind === "subitem" ? `${c.component_name} — ${c.name}` : c.name}</div>
+                  <div dir="auto">{c.kind === "subitem" ? `${c.component_name} — ${c.name}` : c.name}</div>
                   <div className="font-bold">{fmtMark(c.max)}</div>
                 </th>
               ))}
@@ -231,7 +253,7 @@ function MonthlyTable({ data, draft, invalid, editable, onEdit }: {
             {data.rows.map((row, r) => (
               <tr key={row.student.id} className="even:bg-muted/30">
                 <td className="sticky start-0 z-10 border bg-card p-1 text-center tabular-nums">{r + 1}</td>
-                <td className="sticky start-10 z-10 border bg-card p-1 whitespace-nowrap" dir="rtl">{row.student.name}</td>
+                <td className="sticky start-10 z-10 border bg-card p-1 whitespace-nowrap" dir="auto">{row.student.name}</td>
                 {data.columns.map((c) => {
                   const k = key(row.student.id, c.id)
                   const value = k in draft ? draft[k] : cellText(row.values[c.id])
@@ -250,6 +272,7 @@ function MonthlyTable({ data, draft, invalid, editable, onEdit }: {
                           "h-8 w-full bg-transparent text-center tabular-nums outline-none focus:bg-primary/10 focus:ring-2 focus:ring-primary disabled:cursor-not-allowed disabled:opacity-70",
                           invalid.has(k) && "bg-destructive/15 text-destructive",
                           k in draft && !invalid.has(k) && "bg-warning/10",
+                          k in draft && failed?.has(k) && !invalid.has(k) && "ring-2 ring-inset ring-destructive/60",
                         )}
                       />
                       <div className="flex items-center justify-center gap-1 pb-0.5 text-[10px] text-muted-foreground" title={t("markSoFar")}>

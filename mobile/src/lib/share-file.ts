@@ -39,7 +39,8 @@ export async function shareApiFile(path: string, name: string, mimeType: string,
   });
   if (!res.ok) {
     const err = await res.json().catch(() => null);
-    throw new Error(err?.error || `Download failed (${res.status})`);
+    // `status` lets callers word known cases (e.g. 404: nothing to print yet).
+    throw Object.assign(new Error(err?.error || `Download failed (${res.status})`), { status: res.status });
   }
   const bytes = new Uint8Array(await res.arrayBuffer());
   const file = new File(Paths.cache, name);

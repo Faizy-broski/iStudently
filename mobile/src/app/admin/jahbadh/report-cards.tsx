@@ -11,6 +11,8 @@ import { FormSection } from '@/components/app/layout';
 import { Panel } from '@/components/app/panel';
 import { Picker } from '@/components/app/picker';
 import { StatusChip } from '@/components/app/status-chip';
+import { useConfirm } from '@/components/app/confirm';
+import { confirmMissingMarks } from '@/features/jahbadh/missing-marks';
 import { useToast } from '@/components/app/toast';
 import { Button } from '@/components/ui/button';
 import { Icon } from '@/components/ui/icon';
@@ -18,17 +20,18 @@ import { Input } from '@/components/ui/input';
 import { Skeleton } from '@/components/ui/skeleton';
 import { Switch } from '@/components/ui/switch';
 import { Text } from '@/components/ui/text';
-import { locale } from '@/i18n';
 import { chipTone, JgBlocked, useJg, SectionHeader, useJgSection } from '@/features/jahbadh/shared';
 import { jahbadhInsight } from '@/features/jahbadh/insight-shared';
 import { jahbadhGrades } from '@/lib/api';
 import { useApi } from '@/lib/data';
 import { shareApiFile } from '@/lib/share-file';
+import { jgDate } from '@/features/jahbadh/dates';
 
 /** Report cards (web: /admin/jahbadh-grades/report-cards): scope, options, print range, publishing, preview. */
 export default function JahbadhReportCards() {
   const { t } = useTranslation();
   const toast = useToast();
+  const confirm = useConfirm();
   const { isAdmin, campusId, href } = useJg();
   const { sections, sectionId, setSection } = useJgSection(campusId);
   const cid = campusId ?? 'own';
@@ -86,12 +89,14 @@ export default function JahbadhReportCards() {
       setBusy(false);
     }
   };
-  const togglePublish = async () => {
+  const togglePublish = async (forceMissing = false): Promise<void> => {
     const sid = sectionId;
     if (!sid) return;
     const pubId = published?.id ?? null;
-    const res = pubId ? await jahbadhGrades.unpublish(sid, pubId, campusId) : await jahbadhGrades.publish(sid, scope, campusId);
+    const res = pubId ? await jahbadhGrades.unpublish(sid, pubId, campusId) : await jahbadhGrades.publish(sid, scope, campusId, forceMissing);
     if (!res.success) {
+      const ok = await confirmMissingMarks(res, confirm, t);
+      if (ok !== null) return ok ? togglePublish(true) : undefined;
       if (res.code === 'audit_errors') {
         const details = res.errorData?.details as { issues?: JgAuditIssue[] } | undefined;
         setBlocked(details?.issues ?? []);
@@ -172,11 +177,11 @@ export default function JahbadhReportCards() {
                   return (
                     <View key={s.value} className="flex-row items-center justify-between">
                       <Text className="text-sm">{s.label}</Text>
-                      <StatusChip label={p ? t('grades.publishedOn', { date: new Date(p.published_at).toLocaleDateString(locale) }) : t('grades.notPublished')} tone={p ? 'success' : 'muted'} />
+                      <StatusChip label={p ? t('grades.publishedOn', { date: jgDate(p.published_at) }) : t('grades.notPublished')} tone={p ? 'success' : 'muted'} />
                     </View>
                   );
                 })}
-                <Button variant={published ? 'outline' : 'default'} onPress={togglePublish}>
+                <Button variant={published ? 'outline' : 'default'} onPress={() => togglePublish()}>
                   <Icon as={published ? EyeOff : Send} className={published ? 'text-foreground size-4' : 'text-primary-foreground size-4'} />
                   <Text>{published ? t('grades.unpublishScope') : t('grades.publishScope')}</Text>
                 </Button>

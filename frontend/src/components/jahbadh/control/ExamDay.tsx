@@ -19,6 +19,9 @@ import { cn } from "@/lib/utils"
 import { Tile } from "../shared"
 import { ScanInput, useScanError } from "./ScanInput"
 import { DocButton, EmptyCard, Note, jcRun, useJc, type TabProps } from "./shared"
+import { useUnsavedFlag } from "@/components/unsaved-changes/UnsavedChangesProvider"
+import { jcConfirm } from "../dialogs"
+import { jgDateTime } from "@/lib/jahbadh-dates"
 
 const ALL = "__all"
 
@@ -175,6 +178,7 @@ function Attendance({ sessionId, dayId, camera }: { sessionId: string; dayId: st
     }
   }
   const dirty = Object.keys(changes).length
+  useUnsavedFlag(dirty > 0)
   const scanError = useScanError()
   const [door, setDoor] = useState(false)
   const [scanned, setScanned] = useState<string[]>([])
@@ -190,7 +194,7 @@ function Attendance({ sessionId, dayId, camera }: { sessionId: string; dayId: st
   }
   const finishDoor = async () => {
     const rest = rows.filter((r) => !scanned.includes(r.id))
-    if (!window.confirm(t("confirmDoorFinish", { n: rest.length }))) return
+    if (!(await jcConfirm(t("confirmDoorFinish", { n: rest.length })))) return
     const entries = [
       ...rows.filter((r) => scanned.includes(r.id)).map((r) => ({ id: r.id, state: "present" as JcAttendanceState, minutes_late: null })),
       ...rest.map((r) => ({ id: r.id, state: "absent" as JcAttendanceState, minutes_late: null })),
@@ -234,7 +238,7 @@ function Attendance({ sessionId, dayId, camera }: { sessionId: string; dayId: st
       </div>
       {!data.data ? <Skeleton className="h-64" /> : !rows.length ? <EmptyCard text={t("noStudentsToday")} /> : (
         <Card>
-          <CardContent className="max-h-[65vh] overflow-auto p-0">
+          <CardContent data-no-unsaved-warning className="max-h-[65vh] overflow-auto p-0">
             <Table>
               <TableHeader className="sticky top-0 z-10 bg-background">
                 <TableRow>
@@ -321,7 +325,7 @@ function Violations({ sessionId, dayId, manage, camera }: { sessionId: string; d
     }
   }
   const remove = async (id: string) => {
-    if (!window.confirm(t("confirmDeleteViolation"))) return
+    if (!(await jcConfirm(t("confirmDeleteViolation")))) return
     const res = await jcRun(jcApi.deleteViolation(sessionId, id))
     if (res) list.mutate()
   }
@@ -550,15 +554,15 @@ function EnvelopeReceipt({ sessionId, dayId, camera }: { sessionId: string; dayI
     if (r.unknown.includes(secret)) return { ok: false, message: t("scanErr_unknown_secret") }
     return { ok: true, message: t("env_ok_one", { secret, n: r.received.length, expected: r.expected }) }
   }
-  const clear = () => {
-    if (!key || !window.confirm(t("confirmClearScans"))) return
+  const clear = async () => {
+    if (!key || !(await jcConfirm(t("confirmClearScans")))) return
     setPayloads([])
     setCheck(null)
     saveScans(key, [])
   }
   const seal = async () => {
     if (!cid || !check) return
-    if (check.missing.length && !window.confirm(t("confirmSealMissing", { n: check.missing.length }))) return
+    if (check.missing.length && !(await jcConfirm(t("confirmSealMissing", { n: check.missing.length })))) return
     const res = await jcRun(jcApi.saveEnvelope(sessionId, dayId, { committee_id: cid, booklet_count: check.received.length, sealed: true, scanned: check.received }), t("envelopeSealed"))
     if (res) {
       committees.mutate(res, false)
@@ -633,7 +637,7 @@ function TimerMinutesList({ sessionId, dayId }: { sessionId: string; dayId: stri
       {list.data.map((m) => (
         <Card key={m.id}>
           <CardHeader className="flex-row items-center justify-between gap-2 pb-2">
-            <CardTitle className="text-sm">{m.committee_name ?? t("allCommittees")} · <span dir="ltr">{new Date(m.created_at).toLocaleString()}</span></CardTitle>
+            <CardTitle className="text-sm">{m.committee_name ?? t("allCommittees")} · <span dir="ltr">{jgDateTime(m.created_at)}</span></CardTitle>
             <Button variant="ghost" size="icon" aria-label={t("copy")} onClick={() => navigator.clipboard?.writeText(m.text)}><Copy className="size-4" /></Button>
           </CardHeader>
           <CardContent><pre className="whitespace-pre-wrap text-xs leading-relaxed" dir="auto">{m.text}</pre></CardContent>

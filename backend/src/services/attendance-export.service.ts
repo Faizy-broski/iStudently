@@ -2,6 +2,7 @@ import ExcelJS from 'exceljs'
 import JSZip from 'jszip'
 import { supabase } from '../config/supabase'
 import { AttendanceSheetParams } from '../types'
+import { mapLimit } from '../utils/map-limit'
 
 // ============================================================================
 // ATTENDANCE EXPORT SERVICE
@@ -588,9 +589,10 @@ export const generateCoursePeriodSheets = async (
   const zip = new JSZip()
   let fileCount = 0
 
-  for (const cp of coursePeriods) {
-    // Get students enrolled in this section
-    const { data: students } = await supabase
+  // Students of every course period's section, read 6 at a time (one after another before); the
+  // workbooks are still built in the original order.
+  const studentsByCp = await mapLimit(coursePeriods, 6, async (cp) => {
+    const { data } = await supabase
       .from('students')
       .select(`
         id,
@@ -599,6 +601,12 @@ export const generateCoursePeriodSheets = async (
       `)
       .eq('school_id', schoolId)
       .eq('section_id', cp.section_id)
+    return data
+  })
+
+  for (const [cpIndex, cp] of coursePeriods.entries()) {
+    // Get students enrolled in this section
+    const students = studentsByCp[cpIndex]
 
     if (!students || students.length === 0) continue
 

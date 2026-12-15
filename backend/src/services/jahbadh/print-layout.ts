@@ -2,6 +2,7 @@ import { createHmac } from 'node:crypto'
 
 import QRCode from 'qrcode'
 
+import { pctRound } from '../../lib/jahbadh'
 import { escapeHtml as esc } from '../../utils/html-pdf.util'
 import type { JgSettings } from './grades.service'
 
@@ -40,7 +41,7 @@ export const FIT_SCRIPT = `<script>(function(){function fit(){document.querySele
 /** «89.86%» — two decimals, as on the official card (brief B7). */
 export function fmtPct2(p: number | null | undefined): string {
   if (p === null || p === undefined || Number.isNaN(p)) return '—'
-  return `${(Math.round(p * 10000) / 100).toFixed(2)}%`
+  return `${pctRound(p * 100, 2).toFixed(2)}%`
 }
 
 /** «للعام الدراسي 1447 / 1448 هـ الموافق 2025 - 2026 م» (Hijri year from the school settings). */

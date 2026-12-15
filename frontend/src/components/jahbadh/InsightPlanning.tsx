@@ -184,7 +184,7 @@ function EdgeBody({ sectionId, campusId }: { sectionId: string; campusId: string
                   <TableCell>{r.subject}</TableCell>
                   <TableCell className="tabular-nums">{fmtPct(r.pct, 1)}</TableCell>
                   <TableCell><ResultChip label={`${r.gap > 0 ? "+" : ""}${r.gap}`} tone={r.status === "below" ? "destructive" : "success"} /></TableCell>
-                  <TableCell className="tabular-nums">{r.needed > 0 ? `${r.needed} / ${r.remaining}` : "—"}</TableCell>
+                  <TableCell className="tabular-nums">{r.needed > 0 ? t("insNeedOf", { needed: r.needed, remaining: r.remaining }) : "—"}</TableCell>
                   <TableCell className="max-w-xs text-sm" dir="auto">{r.intervention}</TableCell>
                 </TableRow>
               ))}

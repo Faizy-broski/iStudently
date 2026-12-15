@@ -1,7 +1,7 @@
 import { jgOfficialPdfPath, type JgReviewFlag, type JgRound2TimetableRow, type JgSplit } from '@studently/api-client';
 import { decisionTone, fmtMark, fmtPct } from '@studently/shared-utils';
 import { router, Stack } from 'expo-router';
-import { Award, BarChart3, CalendarDays, ClipboardCheck, FileSpreadsheet, LineChart as LineIcon, MessageCircle, PieChart, Printer, ScrollText, Send, TableProperties } from 'lucide-react-native';
+import { Award, BadgeCheck, BarChart3, BookOpenCheck, CalendarDays, ClipboardCheck, FileSpreadsheet, FileText, LineChart as LineIcon, MessageCircle, PieChart, Printer, ScrollText, Send, TableProperties } from 'lucide-react-native';
 import { useState, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Linking, Pressable, View } from 'react-native';
@@ -104,6 +104,10 @@ export function OfficialHubScreen() {
     ['/jahbadh/marking-sheets', 'markingSheets', FileSpreadsheet],
     ['/jahbadh/second-round', 'secondRound', ScrollText],
     ['/jahbadh/infographics', 'infographics', PieChart],
+    // Also official outputs (same as the web hub): reachable from here, not only from the menu.
+    ['/jahbadh/report-cards', 'reportCards', FileText],
+    ['/jahbadh/certificates', 'insCertificates', BadgeCheck],
+    ['/jahbadh/end-of-year', 'insEndOfYear', BookOpenCheck],
   ] as const;
   return (
     <OfficialScreen title={t('grades.officialOutputs')}>
@@ -139,7 +143,7 @@ function StatisticsBody({ sectionId, cid }: { sectionId: string; cid: string }) 
     <>
       <StatTiles>
         <StatTile label={t('grades.overallAverage')} value={fmtPct(ind.average_pct, 1) || '—'} />
-        <StatTile label={t('grades.passRate')} value={fmtPct(d.overall.pass_rate, 1) || '—'} tone="success" />
+        <StatTile label={t('grades.passRateGeneral')} value={fmtPct(d.overall.pass_rate, 1) || '—'} tone="success" />
       </StatTiles>
       <StatTiles>
         <StatTile label={t('grades.highest')} value={fmtPct(ind.highest_pct, 1) || '—'} tone="success" />
@@ -247,7 +251,7 @@ function FinalBody({ sectionId, cid }: { sectionId: string; cid: string }) {
       <StatTiles>
         <StatTile label={t('grades.failed')} value={String(s.failed)} tone="destructive" />
         <StatTile label={t('grades.incomplete')} value={String(s.incomplete)} />
-        <StatTile label={t('grades.passRate')} value={fmtPct(s.pass_rate, 1) || '—'} />
+        <StatTile label={t('grades.passRateGeneral')} value={fmtPct(s.pass_rate, 1) || '—'} />
       </StatTiles>
       <Panel>
         {d.results.students.map((r, i, all) => (
@@ -428,6 +432,9 @@ function MonthlyCardsBody(p: { sectionId: string; campusId: string | null; cid: 
     <>
       <Picker value={d ? String(d.stage) : p.stage} onChange={p.setStage} options={stages} placeholder={t('grades.stageView')} />
       {d ? <Picker value={String(d.month_idx)} onChange={p.setMonth} options={d.months.map((m) => ({ value: String(m.idx), label: m.name }))} placeholder={t('grades.month')} /> : null}
+      {d?.skipped?.length ? (
+        <Text variant="muted" className="text-sm">{`${t('grades.monthlyNoMarks', { count: d.skipped.length })} ${d.skipped.map((x) => `${x.list_number}. ${x.name}`).join('، ')}`}</Text>
+      ) : null}
       {!d ? (
         <Loading error={res.error} />
       ) : (

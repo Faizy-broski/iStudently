@@ -38,9 +38,11 @@ import {
 import { schoolRootId } from '../../../utils/campus-validation'
 import { pushNotificationsService } from '../../push-notifications.service'
 import { logJgAudit } from '../audit.service'
-import { JgError, listSections, sectionContext, type JgActor, type JgSectionContext } from '../grades.service'
+import { JgError, jgWriteGeneration, listSections, sectionContext, type JgActor, type JgSectionContext } from '../grades.service'
 import { gradeStages } from '../report-cards.service'
 import { computedClass, infographicModel, infScopes, parseInfScope } from './model'
+import { mapLimit } from '../../../utils/map-limit'
+import { TtlCache } from '../../../utils/ttl-cache'
 
 /**
  * Wave 5 of the Jahbadh grades plugin (brief B6-30 … B6-50, B6-62): smart insight and school
@@ -306,11 +308,28 @@ export async function getAudit(ctx: JgSectionContext) {
   return { ...sectionInfo(ctx), ...auditEntries(cls, { farFromAverage: s.audit_far, jump: s.audit_jump }) }
 }
 
-/** Throws 409 `audit_errors` while the auditor finds errors (report cards are not published then). */
-export async function assertPublishable(ctx: JgSectionContext) {
+/**
+ * Throws 409 `audit_errors` while the auditor finds entry errors (report cards are not published then).
+ * Students with no mark at all are listed separately: 409 `students_without_marks` with their names,
+ * unless the admin confirmed that list (`forceMissing`), which is written to the audit log.
+ */
+export async function assertPublishable(ctx: JgSectionContext, opts: { forceMissing?: boolean; actor?: JgActor; action?: string } = {}) {
   const a = await getAudit(ctx)
-  if (a.errors > 0) {
-    throw new JgError(409, `Entry errors must be fixed before publishing (${a.errors})`, 'audit_errors', { errors: a.errors, issues: a.issues.filter((i) => i.level === 'error').slice(0, 50) })
+  const errors = a.issues.filter((i) => i.level === 'error')
+  const hard = errors.filter((i) => i.kind !== 'student_no_marks')
+  if (hard.length) {
+    throw new JgError(409, `Entry errors must be fixed before publishing (${hard.length})`, 'audit_errors', { errors: hard.length, issues: hard.slice(0, 50) })
+  }
+  const missing = errors.filter((i) => i.kind === 'student_no_marks').map((i) => ({ id: i.student_id, name: i.name }))
+  if (!missing.length) return
+  if (!opts.forceMissing) {
+    throw new JgError(409, `${missing.length} students have no marks at all: confirm to continue`, 'students_without_marks', { count: missing.length, students: missing })
+  }
+  if (opts.actor) {
+    await logJgAudit({
+      schoolId: ctx.rootId, actorId: opts.actor.profileId, actorRole: opts.actor.role, action: `${opts.action ?? 'publish'}.force_missing`,
+      entity: 'jg_audit', sectionId: ctx.section.id, after: { count: missing.length, students: missing },
+    })
   }
 }
 
@@ -352,12 +371,42 @@ export async function getApproval(ctx: JgSectionContext) {
     status: diff.length ? ('changed' as const) : ('matches' as const),
     status_label: diff.length ? `${diff.length} تعديل بعد الاعتماد` : 'مطابق للنسخة المعتمدة',
     changes: diff.map((d) => ({ ...d, name: names.get(d.student_id) ?? '', subject: subj.get(d.subject_id) ?? '' })),
-    log: ((log ?? []) as any[]).filter((r) => String(r.action).startsWith('mark') || String(r.action).startsWith('round2') || String(r.action).startsWith('monthly') || String(r.action).startsWith('subitem')),
+    log: await readableLog(ctx, ((log ?? []) as any[]).filter((r) => String(r.action).startsWith('mark') || String(r.action).startsWith('round2') || String(r.action).startsWith('monthly') || String(r.action).startsWith('subitem')), names),
   }
 }
 
-export async function approve(ctx: JgSectionContext, note: string | null, actor: JgActor) {
-  await assertPublishable(ctx)
+/**
+ * Change-log rows with the actor's and student's names and the mark's place («المادة — المكوّن»), so
+ * the page never shows ids or raw JSON (test report issue 41). Names only, never other profile columns.
+ */
+async function readableLog(ctx: JgSectionContext, rows: any[], studentNames: Map<string, string>) {
+  const actorIds = [...new Set(rows.map((r) => r.actor_id).filter(Boolean))]
+  const { data: people } = actorIds.length ? await supabase.from('profiles').select('id, first_name, last_name').in('id', actorIds) : { data: [] as any[] }
+  const actorName = new Map((people ?? []).map((p: any) => [p.id, [p.first_name, p.last_name].filter(Boolean).join(' ')]))
+  const place = new Map<string, string>()
+  for (const s of ctx.grade.subjects) {
+    place.set(s.id, s.short_name)
+    for (const c of s.components) {
+      place.set(c.id, `${s.short_name} — ${c.name}`)
+      for (const x of c.subitems) place.set(x.id, `${s.short_name} — ${c.name} — ${x.name}`)
+    }
+    for (const x of s.round2_subitems) place.set(x.id, `${s.short_name} — ${x.name}`)
+  }
+  const targetOf = (v: any) => (v && typeof v === 'object' ? place.get(v.subitem_id ?? v.component_id ?? v.target_id ?? v.jg_subject_id ?? v.subject_id ?? '') ?? null : null)
+  const valueOf = (v: any) => (v && typeof v === 'object' ? (v.is_absent ? 'غ' : v.value ?? null) : null)
+  return rows.map(({ actor_id, student_id, before, after, ...r }) => ({
+    ...r,
+    actor_name: actorName.get(actor_id) ?? '',
+    student_name: studentNames.get(student_id) ?? '',
+    target: targetOf(after) ?? targetOf(before),
+    month: (after ?? before)?.month_idx ?? null,
+    before: valueOf(before),
+    after: valueOf(after),
+  }))
+}
+
+export async function approve(ctx: JgSectionContext, note: string | null, actor: JgActor, forceMissing = false) {
+  await assertPublishable(ctx, { forceMissing, actor, action: 'approval' })
   const { cls } = await computedClass(ctx)
   const snapshot = approvalRows(cls, shortHash)
   const { error } = await supabase.from('jg_approvals').insert({
@@ -731,21 +780,39 @@ async function assertCampus(campusId: string, callerSchoolId: string) {
 async function sectionContexts(campusId: string, callerSchoolId: string, actor: JgActor, filter?: (s: { grade_level_id: string }) => boolean) {
   await assertCampus(campusId, callerSchoolId)
   const sections = (await listSections(campusId, actor)).filter((s) => !filter || filter(s))
-  const out: JgSectionContext[] = []
-  for (const s of sections) {
-    try { out.push(await sectionContext(s.id, callerSchoolId, actor)) } catch { /* not set up / not mapped: skipped */ }
-  }
-  return out
+  // A few sections at a time (each is ~20 queries): one after another timed out (report issue 2).
+  const ctxs = await mapLimit(sections, SECTION_CONCURRENCY, (s) => sectionContext(s.id, callerSchoolId, actor).catch(() => null /* not set up / not mapped: skipped */))
+  return ctxs.filter((c): c is JgSectionContext => !!c)
 }
 
+/** Sections computed at once for campus-wide pages: fast without flooding the database. */
+const SECTION_CONCURRENCY = 10
+
+/**
+ * The finished dashboard per campus for a minute; any Jahbadh write (marks, monthly, activities,
+ * attendance, setup) changes the generation in the key, so a save shows at once (report issue 2).
+ */
+const dashboardCache = new TtlCache<Promise<unknown>>(process.env.NODE_ENV === 'test' ? 0 : 60_000)
+
 export async function getPrincipalDashboard(campusId: string, callerSchoolId: string, actor: JgActor) {
-  const ctxs = await sectionContexts(campusId, callerSchoolId, actor)
-  const rows = []
-  for (const ctx of ctxs) {
-    const { cls } = await computedClass(ctx)
-    rows.push(principalRow(cls, ctx.section.id))
+  await assertCampus(campusId, callerSchoolId)
+  const key = `${campusId}|${jgWriteGeneration()}`
+  let pending = dashboardCache.get(key) as Promise<ReturnType<typeof principalDashboard>> | undefined
+  if (!pending) {
+    pending = (async () => {
+      const sections = await listSections(campusId, actor)
+      // Context and class together per section: no wait for the slowest context before computing.
+      const rows = await mapLimit(sections, SECTION_CONCURRENCY, async (s) => {
+        const ctx = await sectionContext(s.id, callerSchoolId, actor).catch(() => null /* not set up / not mapped: skipped */)
+        return ctx ? principalRow((await computedClass(ctx)).cls, ctx.section.id) : null
+      })
+      return principalDashboard(rows.filter((r): r is NonNullable<typeof r> => !!r))
+    })()
+    if (dashboardCache.size > 200) dashboardCache.prune()
+    dashboardCache.set(key, pending)
+    pending.catch(() => dashboardCache.invalidate(key))
   }
-  return { campus_id: campusId, ...principalDashboard(rows) }
+  return { campus_id: campusId, ...(await pending) }
 }
 
 /**

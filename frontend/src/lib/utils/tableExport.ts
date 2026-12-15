@@ -12,9 +12,9 @@
  * needed and that this one avoids entirely).
  */
 
-import jsPDF from 'jspdf'
-import autoTable from 'jspdf-autotable'
-import * as XLSX from 'xlsx'
+// jspdf, jspdf-autotable and xlsx are loaded when an export runs, not with every list page that
+// shows an Export button (they were part of each such page's download).
+import type { jsPDF } from 'jspdf'
 import { qrToPngDataUrl } from './qrImage'
 
 // jsPDF's built-in fonts (helvetica/times/courier) only cover WinAnsi —
@@ -143,7 +143,8 @@ export async function exportRowsToPdf<T>(
   options: ExportPdfOptions = {}
 ): Promise<void> {
   const { title, branding, locale = 'en', orientation = columns.length > 6 ? 'landscape' : 'portrait' } = options
-  const pdf = new jsPDF({ orientation })
+  const [{ default: JsPDF }, { default: autoTable }] = await Promise.all([import('jspdf'), import('jspdf-autotable')])
+  const pdf = new JsPDF({ orientation })
   await applyUnicodeFont(pdf)
   const pageWidth = pdf.internal.pageSize.getWidth()
 
@@ -213,12 +214,13 @@ export async function exportRowsToPdf<T>(
   pdf.save(filename.endsWith('.pdf') ? filename : `${filename}.pdf`)
 }
 
-export function exportRowsToExcel<T>(
+export async function exportRowsToExcel<T>(
   columns: ExportColumn<T>[],
   rows: T[],
   filename: string,
   options: { locale?: 'en' | 'ar'; sheetName?: string } = {}
-): void {
+): Promise<void> {
+  const XLSX = await import('xlsx')
   const { locale = 'en', sheetName = 'Export' } = options
   columns = columns.filter((c) => !c.qr)
   const header = columns.map((c) => resolveLabel(c, locale))
@@ -241,7 +243,7 @@ export async function exportRowsToExcelAsync<T>(
   options: { locale?: 'en' | 'ar'; sheetName?: string } = {}
 ): Promise<void> {
   if (!columns.some((c) => c.qr)) {
-    exportRowsToExcel(columns, rows, filename, options)
+    await exportRowsToExcel(columns, rows, filename, options)
     return
   }
   const { locale = 'en', sheetName = 'Export' } = options

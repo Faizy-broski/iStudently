@@ -8,7 +8,10 @@ import type {
   JgStageParam, JgSubItemCellInput, JgMonthlyLog, JgMonthlyQuery, JgMonthlyKindFilter, JgMonthlyCellInput, JgUpgradePreview, JgUpgradeResult,
 } from "@studently/api-client/modules/jahbadh-grades";
 import { API_URL } from "@/config/api";
-import { apiRequest, type ApiResponse } from "./index";
+import type { ApiResponse } from "./index";
+import { simpleFetch } from "./abortable-fetch";
+import { handleSessionExpiry } from "@/context/AuthContext";
+import { localizeJgError } from "@/lib/jahbadh-errors";
 import { getAuthToken } from "./schools";
 
 export type * from "@studently/api-client/modules/jahbadh-grades";
@@ -27,39 +30,90 @@ const sec = (id: string) => `${BASE}/sections/${encodeURIComponent(id)}`;
 const subj = (sectionId: string, subjectId: string) => `${sec(sectionId)}/subjects/${encodeURIComponent(subjectId)}`;
 const json = (method: string, body: unknown) => ({ method, body: JSON.stringify(body) });
 
-/** Like apiRequest, but keeps the error code and details the grades API returns. */
-export async function jgRequest<T>(endpoint: string, options: RequestInit = {}): Promise<ApiResponse<T> & { code?: string; details?: unknown }> {
+/** Transport failures in the page's language (the request never reached a clear answer). */
+const TRANSPORT_ERRORS: Record<"network" | "timeout" | "server" | "session", { ar: string; en: string }> = {
+  network: { ar: "تعذّر الاتصال بالخادم. تحقّق من الاتصال ثم أعد المحاولة.", en: "Could not reach the server. Check the connection and try again." },
+  timeout: { ar: "استغرق الطلب وقتاً طويلاً. لم يُحفظ شيء بعد، أعد المحاولة.", en: "The request took too long. Nothing is saved yet, try again." },
+  server: { ar: "الخادم مشغول حالياً. أعد المحاولة بعد قليل.", en: "The server is busy right now. Try again in a moment." },
+  session: { ar: "انتهت الجلسة. سجّل الدخول من جديد.", en: "Your session ended. Please sign in again." },
+};
+const pageLang = () => (typeof document !== "undefined" ? document.documentElement.lang : "en");
+function transportError(kind: keyof typeof TRANSPORT_ERRORS) {
+  const ar = pageLang() === "ar";
+  return { success: false as const, error: TRANSPORT_ERRORS[kind][ar ? "ar" : "en"], code: kind };
+}
+
+/** Gateway / overload answers worth one more try. */
+const RETRY_STATUS = new Set([502, 503, 504]);
+const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
+
+/**
+ * Like apiRequest, but keeps the error code and details the grades API returns. Reliability (test
+ * report issues 3, 4): a 401 refreshes the session and retries once; GET and PUT (idempotent upserts)
+ * are retried once on a network error, timeout or 502/503/504. POST is never repeated automatically
+ * (it can send notices or regenerate numbers). Failures carry a code: network, timeout, server, session.
+ */
+export async function jgRequest<T>(
+  endpoint: string,
+  options: RequestInit & { timeout?: number } = {},
+  attempt = 0,
+): Promise<ApiResponse<T> & { code?: string; details?: unknown }> {
   const token = await getAuthToken();
-  if (!token) return { success: false, error: "Authentication required" };
+  if (!token) return transportError("session");
+  const method = (options.method ?? "GET").toUpperCase();
+  const retryable = attempt === 0 && (method === "GET" || method === "PUT");
+  const { timeout = method === "GET" ? 30000 : 45000, ...fetchOptions } = options;
+  let res: Response;
   try {
-    const res = await fetch(`${API_URL}${endpoint}`, {
-      ...options,
-      headers: { "Content-Type": "application/json", Authorization: `Bearer ${token}`, ...(options.headers ?? {}) },
+    res = await simpleFetch(`${API_URL}${endpoint}`, {
+      ...fetchOptions,
+      timeout,
+      headers: { "Content-Type": "application/json", Authorization: `Bearer ${token}`, ...(fetchOptions.headers as Record<string, string> | undefined) },
     });
-    const body = await res.json().catch(() => ({}));
-    if (!res.ok || body.success === false) return { success: false, error: body.error || `HTTP ${res.status}`, code: body.code, details: body.details };
-    return { success: true, data: body.data as T };
   } catch (e) {
-    return { success: false, error: e instanceof Error ? e.message : "Network error" };
+    const timedOut = e instanceof Error && e.message === "TIMEOUT";
+    if (retryable) {
+      await sleep(800);
+      return jgRequest<T>(endpoint, options, attempt + 1);
+    }
+    return transportError(timedOut ? "timeout" : "network");
   }
+  if (res.status === 401) {
+    if (attempt === 0) {
+      // Refreshes the session when it is still valid (signs out only when it is really gone).
+      await handleSessionExpiry();
+      return jgRequest<T>(endpoint, options, attempt + 1);
+    }
+    return transportError("session");
+  }
+  if (RETRY_STATUS.has(res.status) && retryable) {
+    await sleep(1000);
+    return jgRequest<T>(endpoint, options, attempt + 1);
+  }
+  if (RETRY_STATUS.has(res.status)) return transportError(res.status === 504 ? "timeout" : "server");
+  const body = await res.json().catch(() => ({}));
+  if (!res.ok || body.success === false) {
+    return { success: false, error: localizeJgError(body.error || `HTTP ${res.status}`, pageLang()), code: body.code, details: body.details };
+  }
+  return { success: true, data: body.data as T };
 }
 
 export const jgApi = {
-  rules: (campusId?: string | null) => apiRequest<{ source: "school" | "template"; grades: JgGrade[] }>(`${BASE}/rules${q({ campus_id: campusId })}`),
-  rule: (gradeCode: number, campusId?: string | null) => apiRequest<JgGrade>(`${BASE}/rules/${gradeCode}${q({ campus_id: campusId })}`),
+  rules: (campusId?: string | null) => jgRequest<{ source: "school" | "template"; grades: JgGrade[] }>(`${BASE}/rules${q({ campus_id: campusId })}`),
+  rule: (gradeCode: number, campusId?: string | null) => jgRequest<JgGrade>(`${BASE}/rules/${gradeCode}${q({ campus_id: campusId })}`),
   updateRule: (gradeCode: number, body: JgRuleUpdate, campusId?: string | null) => jgRequest<JgGrade>(`${BASE}/rules/${gradeCode}${q({ campus_id: campusId })}`, json("PUT", body)),
   setup: (campusId?: string | null) => jgRequest<{ created: boolean; grades: number }>(`${BASE}/setup${q({ campus_id: campusId })}`, json("POST", {})),
 
-  settings: (campusId?: string | null) => apiRequest<JgSettings>(`${BASE}/settings${q({ campus_id: campusId })}`),
+  settings: (campusId?: string | null) => jgRequest<JgSettings>(`${BASE}/settings${q({ campus_id: campusId })}`),
   saveSettings: (body: Partial<JgSettings>, campusId?: string | null) => jgRequest<JgSettings>(`${BASE}/settings`, json("PUT", { ...body, campus_id: campusId ?? null })),
-  gradeMap: (campusId?: string | null) => apiRequest<JgGradeMapEntry[]>(`${BASE}/grade-map${q({ campus_id: campusId })}`),
-  saveGradeMap: (entries: { grade_level_id: string; grade_code: number | null }[], campusId?: string | null) =>
+  gradeMap: (campusId?: string | null) => jgRequest<JgGradeMapEntry[]>(`${BASE}/grade-map${q({ campus_id: campusId })}`),
+  saveGradeMap: (entries: { grade_level_id: string; grade_code: number | null; is_preschool?: boolean }[], campusId?: string | null) =>
     jgRequest<JgGradeMapEntry[]>(`${BASE}/grade-map`, json("PUT", { entries, campus_id: campusId ?? undefined })),
   subjectLinks: (gradeLevelId: string, campusId?: string | null) => jgRequest<JgSubjectLinks>(`${BASE}/subject-links${q({ grade_level_id: gradeLevelId, campus_id: campusId })}`),
   saveSubjectLinks: (gradeLevelId: string, entries: { jg_subject_id: string; subject_id: string | null }[], campusId?: string | null) =>
     jgRequest<JgSubjectLinks>(`${BASE}/subject-links`, json("PUT", { grade_level_id: gradeLevelId, entries, campus_id: campusId ?? undefined })),
 
-  sections: (campusId?: string | null) => apiRequest<JgSectionListItem[]>(`${BASE}/sections${q({ campus_id: campusId })}`),
+  sections: (campusId?: string | null) => jgRequest<JgSectionListItem[]>(`${BASE}/sections${q({ campus_id: campusId })}`),
   sectionSubjects: (sectionId: string, campusId?: string | null) => jgRequest<JgSectionOverview>(`${sec(sectionId)}/subjects${q({ campus_id: campusId })}`),
   upgradePreview: (target?: string, academicYearId?: string | null) =>
     jgRequest<JgUpgradePreview>(`${BASE}/setup/upgrade-preview${q({ target, academic_year_id: academicYearId })}`),
@@ -78,7 +132,7 @@ export const jgApi = {
     jgRequest<JgMonthlyLog>(`${subj(sectionId, subjectId)}/monthly${q({ stage: query.stage, month: query.month, kind: query.kind, campus_id: campusId })}`),
   saveMonthly: (sectionId: string, subjectId: string, body: { stage: number; month_idx: number; kind?: JgMonthlyKindFilter; cells: JgMonthlyCellInput[] }, campusId?: string | null) =>
     jgRequest<JgMonthlyLog>(`${subj(sectionId, subjectId)}/monthly${q({ campus_id: campusId })}`, json("PUT", body)),
-  locks: (sectionId: string, campusId?: string | null) => apiRequest<JgLock[]>(`${sec(sectionId)}/locks${q({ campus_id: campusId })}`),
+  locks: (sectionId: string, campusId?: string | null) => jgRequest<JgLock[]>(`${sec(sectionId)}/locks${q({ campus_id: campusId })}`),
   addLock: (sectionId: string, stage: number, subjectId: string | null, campusId?: string | null) =>
     jgRequest<JgLock[]>(`${sec(sectionId)}/locks${q({ campus_id: campusId })}`, json("POST", { stage, subject_id: subjectId })),
   removeLock: (sectionId: string, lockId: string, campusId?: string | null) =>
@@ -94,7 +148,9 @@ export const jgApi = {
   reportCards: (sectionId: string, scope: JgScope, campusId?: string | null) =>
     jgRequest<{ cards: JgReportCardPreview[]; options: JgReportCardOptions }>(`${sec(sectionId)}/report-cards${q({ scope, campus_id: campusId })}`),
   publications: (sectionId: string, campusId?: string | null) => jgRequest<JgPublication[]>(`${sec(sectionId)}/publications${q({ campus_id: campusId })}`),
-  publish: (sectionId: string, scope: JgScope, campusId?: string | null) => jgRequest<JgPublication[]>(`${sec(sectionId)}/publications${q({ campus_id: campusId })}`, json("POST", { scope })),
+  /** 409 `audit_errors` (entry errors) or `students_without_marks` (details.students; resend with forceMissing to confirm). */
+  publish: (sectionId: string, scope: JgScope, campusId?: string | null, forceMissing = false) =>
+    jgRequest<JgPublication[]>(`${sec(sectionId)}/publications${q({ campus_id: campusId })}`, json("POST", forceMissing ? { scope, force_missing: true } : { scope })),
   unpublish: (sectionId: string, id: string, campusId?: string | null) =>
     jgRequest<JgPublication[]>(`${sec(sectionId)}/publications/${encodeURIComponent(id)}${q({ campus_id: campusId })}`, { method: "DELETE" }),
   dashboard: (sectionId: string, campusId?: string | null) => jgRequest<JgDashboard>(`${sec(sectionId)}/dashboard${q({ campus_id: campusId })}`),
@@ -121,10 +177,11 @@ export const jgApi = {
       : jgRequest<JgRubric>(`${sec(sectionId)}/rubrics${q({ campus_id: campusId })}`, json("POST", body)),
   deleteRubric: (sectionId: string, id: string, campusId?: string | null) =>
     jgRequest<JgRubricSummary[]>(`${sec(sectionId)}/rubrics/${encodeURIComponent(id)}${q({ campus_id: campusId })}`, { method: "DELETE" }),
-  applyRubric: (sectionId: string, id: string, subjectId: string, componentId: string, campusId?: string | null) =>
-    jgRequest<{ applied: number; component: string }>(`${sec(sectionId)}/rubrics/${encodeURIComponent(id)}/apply${q({ campus_id: campusId })}`, json("POST", { subject_id: subjectId, component_id: componentId })),
+  /** A monthly component needs `monthIdx` (400 `month_required`); 409 `no_change` when every mark already matches. */
+  applyRubric: (sectionId: string, id: string, subjectId: string, componentId: string, campusId?: string | null, monthIdx?: number | null) =>
+    jgRequest<{ applied: number; unchanged: number; component: string; month_idx: number | null }>(`${sec(sectionId)}/rubrics/${encodeURIComponent(id)}/apply${q({ campus_id: campusId })}`, json("POST", { subject_id: subjectId, component_id: componentId, ...(monthIdx == null ? {} : { month_idx: monthIdx }) })),
   myReportCards: () => jgRequest<JgMyReportCard[]>(`${BASE}/my/report-cards`),
-  audit: (sectionId: string, campusId?: string | null) => apiRequest<JgAuditEntry[]>(`${sec(sectionId)}/audit${q({ campus_id: campusId })}`),
+  audit: (sectionId: string, campusId?: string | null) => jgRequest<JgAuditEntry[]>(`${sec(sectionId)}/audit${q({ campus_id: campusId })}`),
 };
 
 export type AnalysisQuery = { subject?: string; measure?: string; compare?: string; pass?: number }
@@ -183,7 +240,7 @@ export async function jgOpenPdfPath(pathWithQuery: string) {
   if (!res.ok) {
     win?.close();
     const body = await res.json().catch(() => ({}));
-    throw new Error(body.error || `HTTP ${res.status}`);
+    throw Object.assign(new Error(localizeJgError(body.error || `HTTP ${res.status}`, pageLang())), { status: res.status, code: body.code as string | undefined });
   }
   const url = URL.createObjectURL(await res.blob());
   if (win) win.location.href = url;

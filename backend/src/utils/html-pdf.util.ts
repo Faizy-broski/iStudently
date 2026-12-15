@@ -45,7 +45,11 @@ export async function renderHtmlToPdf(html: string, options?: PDFOptions): Promi
   const browser = await getSharedBrowser()
   const page = await browser.newPage()
   try {
-    await page.setContent(html, { waitUntil: 'domcontentloaded' })
+    // Wait for images (logos, photos, QR) so they are never missing from the PDF, but never more
+    // than 15 s: a slow image prints as blank rather than failing the document.
+    await page.setContent(html, { waitUntil: 'load', timeout: 15000 }).catch((e: Error) => {
+      if (e?.name !== 'TimeoutError') throw e
+    })
     const pdf = await page.pdf({ format: 'A4', printBackground: true, margin: { top: '20px', bottom: '20px' }, ...options })
     return Buffer.from(pdf)
   } finally {

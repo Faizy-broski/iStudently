@@ -1,5 +1,5 @@
 import type { JgGradeMapEntry, JgSettings, JgSubjectLinks, JgUpgradePreview } from '@studently/api-client';
-import { JG_ACT_MODE_LABELS, JG_DEFAULT_MONTH_NAMES, JG_DISTRIBUTION, JG_NO_MONTH, type JgActMode } from '@studently/shared-utils';
+import { JG_ACT_MODE_LABELS, JG_DEFAULT_MONTH_NAMES, JG_DISTRIBUTION, JG_DISTRIBUTION_VERSION, JG_NO_MONTH, type JgActMode } from '@studently/shared-utils';
 import { Stack } from 'expo-router';
 import { ArrowUpCircle, CheckCircle2, Plus, Sparkles, Trash2 } from 'lucide-react-native';
 import { useState } from 'react';
@@ -22,8 +22,11 @@ import { Text } from '@/components/ui/text';
 import { useJg } from '@/features/jahbadh/shared';
 import { jahbadhGrades } from '@/lib/api';
 import { useApi } from '@/lib/data';
+import { ltrIso } from '@/features/jahbadh/dates';
 
 const NONE = '__none__';
+/** Pre-school level: grade 1 memo, rolls over to grade 1. */
+const PRESCHOOL = '__preschool__';
 type Tab = 'map' | 'links' | 'settings';
 
 /** Admin setup (web: /admin/jahbadh-grades/setup): copy the memo, map grade levels, link subjects, settings. */
@@ -52,7 +55,7 @@ export default function JahbadhSetup() {
         <Text variant="muted" className="text-sm">
           {t('grades.setupSubtitle')}
         </Text>
-        <FormSection title={t('grades.step1Title')} description={t('grades.step1Body')}>
+        <FormSection title={t('grades.step1Title')} description={t('grades.step1Body', { version: JG_DISTRIBUTION_VERSION })}>
           {rules.isLoading ? (
             <Skeleton className="h-12 rounded-full" />
           ) : ready ? (
@@ -91,12 +94,20 @@ function GradeMap({ campusId }: { campusId: string | null }) {
   const [seen, setSeen] = useState<unknown>(null);
   if (map.data && map.data !== seen) {
     setSeen(map.data);
-    setValues(Object.fromEntries(map.data.map((m: JgGradeMapEntry) => [m.grade_level_id, String(m.grade_code ?? m.suggested_code ?? NONE)])));
+    setValues(Object.fromEntries(map.data.map((m: JgGradeMapEntry) => {
+      const code = m.grade_code ?? m.suggested_code;
+      return [m.grade_level_id, code === 1 && m.is_preschool ? PRESCHOOL : String(code ?? NONE)];
+    })));
   }
-  const options = [{ value: NONE, label: t('grades.notFollowing') }, ...JG_DISTRIBUTION.map((g) => ({ value: String(g.code), label: `${g.code}. ${g.name}` }))];
+  const options = [{ value: NONE, label: t('grades.notFollowing') }, { value: PRESCHOOL, label: t('grades.preschoolOption') }, ...JG_DISTRIBUTION.map((g) => ({ value: String(g.code), label: `${g.code}. ${g.name}` }))];
 
   const save = async () => {
-    const entries = (map.data ?? []).map((m) => ({ grade_level_id: m.grade_level_id, grade_code: values[m.grade_level_id] && values[m.grade_level_id] !== NONE ? Number(values[m.grade_level_id]) : null }));
+    // Pre-school is marked with the grade 1 memo and rolls over to grade 1 (never grade 2).
+    const entries = (map.data ?? []).map((m) => {
+      const v = values[m.grade_level_id];
+      if (v === PRESCHOOL) return { grade_level_id: m.grade_level_id, grade_code: 1, is_preschool: true };
+      return { grade_level_id: m.grade_level_id, grade_code: v && v !== NONE ? Number(v) : null, is_preschool: false };
+    });
     const res = await jahbadhGrades.saveGradeMap(entries, campusId);
     if (!res.success) return toast.error(res.error ?? t('app.error_title'));
     toast.success(t('grades.saved'));
@@ -340,7 +351,7 @@ function MemoUpgrade({ onDone }: { onDone: () => void }) {
   const apply = async () => {
     const p = preview;
     if (!p) return;
-    if (!(await confirm({ title: t('grades.upgradeApply'), body: t('grades.upgradeConfirm', { from: p.from, to: p.to }), confirmLabel: t('grades.upgradeApply') }))) return;
+    if (!(await confirm({ title: t('grades.upgradeApply'), body: t('grades.upgradeConfirm', { from: ltrIso(p.from), to: ltrIso(p.to) }), confirmLabel: t('grades.upgradeApply') }))) return;
     setBusy(true);
     const res = await jahbadhGrades.upgrade(UPGRADE_TARGET, p.academic_year.id);
     setBusy(false);
@@ -361,7 +372,7 @@ function MemoUpgrade({ onDone }: { onDone: () => void }) {
         </Button>
       ) : (
         <>
-          <Text className="text-sm">{t('grades.upgradeYear', { year: preview.academic_year.name ?? '', from: preview.from, to: preview.to })}</Text>
+          <Text className="text-sm">{t('grades.upgradeYear', { year: ltrIso(preview.academic_year.name), from: ltrIso(preview.from), to: ltrIso(preview.to) })}</Text>
           {preview.grades.map((g) => (
             <View key={g.grade_code} className="border-info-soft dark:border-border gap-1 border-b pb-2">
               <Text className="text-sm font-semibold">{g.name}</Text>

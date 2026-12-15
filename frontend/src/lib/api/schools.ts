@@ -2,6 +2,7 @@ import { createClient } from '@/lib/supabase/client'
 import { API_URL } from '@/config/api'
 import { simpleFetch } from './abortable-fetch'
 import { handleSessionExpiry, waitForSessionValidation } from '@/context/AuthContext'
+import { cachedAuthToken, onAuthEvent, rememberSession } from '@/lib/auth/token-cache'
 
 interface ApiResponse<T = unknown> {
   success: boolean
@@ -42,10 +43,27 @@ export async function getAuthToken(): Promise<string | null> {
   // Wait for any ongoing session validation (e.g., after tab becomes visible)
   // This ensures we don't use a stale token during refresh
   await waitForSessionValidation()
-  
+
+  // The in-memory token (lib/auth/token-cache) spares the session lock on every call.
+  const hit = cachedAuthToken()
+  if (hit) return hit
+
   const supabase = createClient()
-  const { data } = await supabase.auth.getSession()
+  watchAuthEvents(supabase)
+  // Parallel misses share one session read.
+  sessionRead ??= supabase.auth.getSession().finally(() => { sessionRead = null })
+  const { data } = await sessionRead
+  rememberSession(data.session)
   return data.session?.access_token || null
+}
+
+let sessionRead: ReturnType<ReturnType<typeof createClient>['auth']['getSession']> | null = null
+let watching = false
+/** Keeps the token copy in step with Supabase (refresh, sign-in, sign-out in this or another tab). */
+function watchAuthEvents(supabase: ReturnType<typeof createClient>) {
+  if (watching || typeof window === 'undefined') return
+  watching = true
+  supabase.auth.onAuthStateChange((event, session) => onAuthEvent(event, session))
 }
 
 async function apiRequest<T = unknown>(

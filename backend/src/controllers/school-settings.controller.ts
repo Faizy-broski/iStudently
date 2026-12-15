@@ -5,6 +5,16 @@ import { createTransporter, SmtpConfig } from '../config/mail'
 import { getMainSchoolId } from '../utils/campus.util'
 import { withoutSettingsSecrets } from '../utils/settings-secrets'
 import { UserProfilesService } from '../services/user-profiles.service'
+import { TtlCache } from '../utils/ttl-cache'
+import { onTableWrite, perfCachesOn } from '../utils/write-invalidation'
+
+const settingsResponseCache = new TtlCache<Record<string, unknown>>(60_000)
+let settingsGeneration = 0
+onTableWrite(['school_settings', 'schools'], () => {
+  settingsGeneration++
+  settingsResponseCache.clear()
+})
+const settingsResponseOn = () => perfCachesOn() && !process.env.JEST_WORKER_ID
 
 interface AuthRequest extends Request {
   user?: {
@@ -41,14 +51,27 @@ export class SchoolSettingsController {
 
       const campusId = req.query.campus_id as string | undefined
 
-      const settings = await this.reminderService.getSettings(schoolId, campusId || null)
+      // Read on every page load: the answer is cached per school/campus and cleared by any backend
+      // write to school_settings or schools (utils/write-invalidation).
+      const cacheKey = `${schoolId}:${campusId || ''}`
+      const cached = settingsResponseOn() ? settingsResponseCache.get(cacheKey) : undefined
+      if (cached) {
+        res.json({ success: true, data: cached })
+        return
+      }
+      const generation = settingsGeneration
 
       // allowed_modules only ever lives on the ROOT school's school-wide row. A campus row
       // (or a campus-bound user) would otherwise read it as null = unrestricted, letting
       // that campus bypass the super admin's module restriction.
-      const rootSchoolId = await getMainSchoolId(schoolId)
-      const allowedModules = await this.reminderService.getAllowedModules(rootSchoolId)
-      const deniedModules = await this.reminderService.getDeniedModules(rootSchoolId)
+      const [settings, rootSchoolId] = await Promise.all([
+        this.reminderService.getSettings(schoolId, campusId || null),
+        getMainSchoolId(schoolId),
+      ])
+      const [allowedModules, deniedModules] = await Promise.all([
+        this.reminderService.getAllowedModules(rootSchoolId),
+        this.reminderService.getDeniedModules(rootSchoolId),
+      ])
 
       const formattedSettings = settings ? {
         ...withoutSettingsSecrets(settings),
@@ -77,6 +100,11 @@ export class SchoolSettingsController {
         denied_modules: deniedModules,
         enable_payment_reminder: true,
         auto_dismiss_seconds: 5,
+      }
+
+      if (settingsResponseOn() && generation === settingsGeneration) {
+        if (settingsResponseCache.size > 2_000) settingsResponseCache.clear()
+        settingsResponseCache.set(cacheKey, formattedSettings)
       }
 
       res.json({

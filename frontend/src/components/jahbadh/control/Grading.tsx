@@ -19,7 +19,10 @@ import { jcApi, type JcEntryGrid, type JcQualitySchoolRow } from "@/lib/api/jahb
 import { cn } from "@/lib/utils"
 import { ShareBar, Tile } from "../shared"
 import { ScanInput, useScanError } from "./ScanInput"
-import { DocButton, EmptyCard, Note, jcColumnName, jcColumns, jcRun, pct, useJc, type TabProps } from "./shared"
+import { defaultGradeId, DocButton, EmptyCard, Note, jcColumnName, jcColumns, jcRun, pct, useJc, type TabProps } from "./shared"
+import { useUnsavedFlag } from "@/components/unsaved-changes/UnsavedChangesProvider"
+import { jcConfirm } from "../dialogs"
+import { jgDateTime } from "@/lib/jahbadh-dates"
 
 const NONE = "__none"
 const ABSENT = /^(غ|a|A|abs)$/
@@ -40,7 +43,7 @@ const cellText = (c: { score: number | null; absent: boolean; entered: boolean }
 
 export function EntryTab({ sessionId, overview: o }: TabProps) {
   const t = useTranslations("examControl")
-  const [grade, setGrade] = useState<string | null>(o.grades[0]?.grade_level_id ?? null)
+  const [grade, setGrade] = useState<string | null>(() => defaultGradeId(o.grades) || null)
   const [entry, setEntry] = useState<1 | 2>(1)
   const grid = useJc(grade ? ["jc-entry", sessionId, grade, entry] : null, () => jcApi.entryGrid(sessionId, grade!, entry))
   if (!o.grades.length) return <EmptyCard text={t("noGradesYet")} />
@@ -73,7 +76,17 @@ function EntryGrid({ sessionId, data, readOnly, camera, onSaved }: { sessionId: 
   const t = useTranslations("examControl")
   // Entry columns: a subject, or one column per exam part («المادة — الجزء», key `subject~n`).
   const subjects = data.columns?.length ? data.columns : data.grade.subjects
-  const [edits, setEdits] = useState<Record<string, string>>({})
+  // Students recorded absent on the exam day start as «غ» (saved by autosave like any edit; test report issue 38).
+  const [prefilled] = useState(() =>
+    readOnly ? 0 : data.rows.reduce((n, r) => n + Object.values(r.cells).filter((c) => !c.entered && c.exam_day_absent).length, 0),
+  )
+  const [edits, setEdits] = useState<Record<string, string>>(() =>
+    readOnly
+      ? {}
+      : Object.fromEntries(
+          data.rows.flatMap((r) => Object.entries(r.cells).filter(([, c]) => !c.entered && c.exam_day_absent).map(([subj]) => [`${r.secret}|${subj}`, "غ"])),
+        ),
+  )
   const [last, setLast] = useState<Record<string, string> | null>(null)
   const [saving, setSaving] = useState(false)
   const [lock, setLock] = useState<string>(NONE)
@@ -91,31 +104,37 @@ function EntryGrid({ sessionId, data, readOnly, camera, onSaved }: { sessionId: 
     [edits, subjects],
   )
   const dirty = Object.keys(edits).length
+  useUnsavedFlag(dirty > 0)
 
+  // Saves every valid edit; an invalid cell (e.g. 7 of 6) stays pending on its own and is shown,
+  // it never holds back the others (test report issue 33).
   const save = async () => {
-    if (invalid.size) return
-    const cells = Object.entries(edits).map(([k, v]) => {
+    const valid = Object.entries(edits).filter(([k]) => !invalid.has(k))
+    if (!valid.length) return
+    const cells = valid.map(([k, v]) => {
       const [secret, subj] = k.split("|")
       const p = parseScore(v, subjects.find((s) => s.key === subj)!.max) as { score: number | null; absent: boolean }
       return { secret: Number(secret), subject_key: subj, score: p.score, absent: p.absent }
     })
-    const previous = Object.fromEntries(Object.keys(edits).map((k) => {
+    const previous = Object.fromEntries(valid.map(([k]) => {
       const [secret, subj] = k.split("|")
       const c = cellOf(Number(secret), subj)
       return [k, c ? cellText(c) : ""]
     }))
+    const sent = Object.fromEntries(valid)
     setSaving(true)
     const res = await jcRun(jcApi.saveEntry(sessionId, data.entry, cells), t("savedCells", { n: cells.length }))
     setSaving(false)
     if (res) {
       setLast(previous)
-      setEdits({})
+      // Keep invalid cells and anything typed while saving.
+      setEdits((e) => Object.fromEntries(Object.entries(e).filter(([k, v]) => sent[k] !== v)))
       onSaved()
     }
   }
-  // Autosave 1.5 s after the last keystroke when every edited cell is valid.
+  // Autosave 1.5 s after the last keystroke for the valid cells.
   useEffect(() => {
-    if (!dirty || invalid.size || readOnly) return
+    if (dirty <= invalid.size || readOnly) return
     const id = setTimeout(save, 1500)
     return () => clearTimeout(id)
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -177,10 +196,12 @@ function EntryGrid({ sessionId, data, readOnly, camera, onSaved }: { sessionId: 
 
   return (
     <div className="space-y-3">
+      {prefilled ? <Note tone="warning">{t("examDayAbsentPrefilled", { n: prefilled })}</Note> : null}
       <div className="flex flex-wrap items-center gap-2">
         {!readOnly ? (
           <>
-            <Button onClick={save} disabled={!dirty || saving || invalid.size > 0}><Save className="size-4" />{saving ? t("saving") : dirty ? t("saveN", { n: dirty }) : t("saved")}</Button>
+            <Button onClick={save} disabled={dirty <= invalid.size || saving}><Save className="size-4" />{saving ? t("saving") : dirty ? t("saveN", { n: dirty }) : t("saved")}</Button>
+            {invalid.size ? <span role="alert" className="text-sm text-destructive">{t("invalidPending", { n: invalid.size })}</span> : null}
             <Button variant="outline" onClick={undo} disabled={!last}><Undo2 className="size-4" />{t("undo")}</Button>
           </>
         ) : null}
@@ -202,7 +223,7 @@ function EntryGrid({ sessionId, data, readOnly, camera, onSaved }: { sessionId: 
       <p className="text-xs text-muted-foreground">{t("entryKeysHint")}</p>
       {!data.rows.length ? <EmptyCard text={t("noNumbersYet")} /> : (
         <Card>
-          <CardContent className="max-h-[70vh] overflow-auto p-0">
+          <CardContent data-no-unsaved-warning className="max-h-[70vh] overflow-auto p-0">
             <table className="w-full border-collapse text-sm">
               <thead className="sticky top-0 z-10 bg-background">
                 <tr className="border-b">
@@ -346,15 +367,15 @@ function GateCard({ sessionId, overview: o, refresh }: TabProps) {
             </label>
             {!g.input.chiefApproved ? <Button variant="outline" onClick={() => after(jcApi.approveUnmask(sessionId))}>{t("approveUnmask")}</Button> : null}
             {!g.unmasked ? (
-              <Button disabled={!g.open} onClick={() => window.confirm(t("confirmUnmask")) && after(jcApi.unmask(sessionId))}><ShieldCheck className="size-4" />{t("unmask")}</Button>
+              <Button disabled={!g.open} onClick={async () => (await jcConfirm(t("confirmUnmask"))) && after(jcApi.unmask(sessionId))}><ShieldCheck className="size-4" />{t("unmask")}</Button>
             ) : (
-              <Button variant="destructive" onClick={() => window.confirm(t("confirmRevoke")) && after(jcApi.revokeUnmask(sessionId))}><ShieldOff className="size-4" />{t("revokeUnmask")}</Button>
+              <Button variant="destructive" onClick={async () => (await jcConfirm(t("confirmRevoke"))) && after(jcApi.revokeUnmask(sessionId))}><ShieldOff className="size-4" />{t("revokeUnmask")}</Button>
             )}
           </div>
         ) : <Note>{t("chiefOnlyGate")}</Note>}
         {g.events.length ? (
           <div className="space-y-1 border-t pt-3 text-xs text-muted-foreground">
-            {g.events.map((e, i) => <p key={i}><span dir="ltr">{new Date(e.created_at).toLocaleString()}</span> — {t(`event_${e.kind}`)}</p>)}
+            {g.events.map((e, i) => <p key={i}><span dir="ltr">{jgDateTime(e.created_at)}</span> — {t(`event_${e.kind}`)}</p>)}
           </div>
         ) : null}
       </CardContent>
@@ -411,7 +432,7 @@ function Mismatches({ sessionId, overview: o }: TabProps) {
 
 function QualityReport({ sessionId, overview: o }: TabProps) {
   const t = useTranslations("examControl")
-  const [grade, setGrade] = useState<string>(o.grades[0]?.grade_level_id ?? "")
+  const [grade, setGrade] = useState<string>(() => defaultGradeId(o.grades))
   const q = useJc(["jc-quality", sessionId], () => jcApi.quality(sessionId))
   if (!q.data) return <Skeleton className="h-64" />
   const g = q.data.grades.find((x) => x.grade_level_id === grade) ?? q.data.grades[0]
@@ -669,7 +690,7 @@ function AuditSample({ sessionId, overview: o }: TabProps) {
   const list = useJc(["jc-audit-sample", sessionId], () => jcApi.auditSample(sessionId))
   const [notes, setNotes] = useState<Record<number, string>>({})
   const draw = async () => {
-    if (list.data?.length && !window.confirm(t("confirmRedraw"))) return
+    if (list.data?.length && !(await jcConfirm(t("confirmRedraw")))) return
     const res = await jcRun(jcApi.drawAuditSample(sessionId), t("drawn"))
     if (res) list.mutate(res, false)
   }
@@ -775,7 +796,7 @@ function Appeals({ sessionId, overview: o }: TabProps) {
               <TableBody>
                 {list.data.map((a) => (
                   <TableRow key={a.id}>
-                    <TableCell dir="ltr" className="text-start text-xs">{new Date(a.created_at).toLocaleString()}</TableCell>
+                    <TableCell dir="ltr" className="text-start text-xs">{jgDateTime(a.created_at)}</TableCell>
                     <TableCell dir="ltr" className="text-start font-mono">{a.secret}</TableCell>
                     {list.data!.some((x) => x.name !== undefined) ? <TableCell>{a.name}</TableCell> : null}
                     <TableCell>{subjectName(a.subject_key)}</TableCell>

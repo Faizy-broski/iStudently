@@ -2,6 +2,7 @@
 
 import { useMemo, useState } from "react"
 import { useTranslations } from "next-intl"
+import { toast } from "sonner"
 import { KeyRound, Lock, LockOpen, Plus, RefreshCw, Save, Search, Shuffle, Trash2, UserPlus, Users, Wand2 } from "lucide-react"
 
 import { Button } from "@/components/ui/button"
@@ -16,7 +17,9 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@
 import { Textarea } from "@/components/ui/textarea"
 import { jcApi, type JcCommittee, type JcDay, type JcInvigilator, type JcRole, type JcSettings, type JcStudent } from "@/lib/api/jahbadh-control"
 import { cn } from "@/lib/utils"
-import { DocButton, EmptyCard, Note, jcRun, pct, useJc, type TabProps } from "./shared"
+import { defaultGradeId, DocButton, EmptyCard, Note, jcRun, pct, useJc, type TabProps } from "./shared"
+import { jcConfirm } from "../dialogs"
+import { JgDateInput } from "../DateInput"
 
 const NONE = "__none"
 
@@ -106,10 +109,16 @@ function DetailsCard({ sessionId, overview: o, refresh }: TabProps) {
   const [stage, setStage] = useState(String(o.session.stage))
   const [date, setDate] = useState(o.session.issue_date)
   const save = async () => {
-    if (await jcRun(jcApi.updateSession(sessionId, { name, stage: Number(stage), issue_date: date }), t("saved"))) refresh()
+    const stageChanged = Number(stage) !== o.session.stage
+    // The papers follow the stage: the server rebuilds them (refused once scores exist).
+    if (stageChanged && o.grades.length && !(await jcConfirm(t("confirmStageChange")))) return
+    const res = await jcApi.updateSession(sessionId, { name, stage: Number(stage), issue_date: date })
+    if (!res.success) return void toast.error(res.code === "has_scores" ? t("stageHasScores") : res.error ?? t("error"))
+    toast.success(stageChanged && o.grades.length ? t("papersRefreshed") : t("saved"))
+    refresh()
   }
   const regenerate = async () => {
-    if (!window.confirm(t("confirmRegenerateCode"))) return
+    if (!(await jcConfirm(t("confirmRegenerateCode")))) return
     if (await jcRun(jcApi.regenerateCode(sessionId), t("codeRegenerated"))) refresh()
   }
   return (
@@ -124,7 +133,7 @@ function DetailsCard({ sessionId, overview: o, refresh }: TabProps) {
             <SelectContent>{[1, 2, 3].map((n) => <SelectItem key={n} value={String(n)}>{t("stageN", { n })}</SelectItem>)}</SelectContent>
           </Select>
         </div>
-        <div className="space-y-1"><Label>{t("issueDate")}</Label><Input type="date" value={date} onChange={(e) => setDate(e.target.value)} /></div>
+        <div className="space-y-1"><Label>{t("issueDate")}</Label><JgDateInput value={date} onChange={(v) => setDate(v)} /></div>
         <Button onClick={save}><Save className="size-4" />{t("save")}</Button>
         {o.rights.chief ? (
           <div className="flex flex-wrap items-center gap-2 border-t pt-3 md:col-span-4">
@@ -149,6 +158,13 @@ function GradesCard({ sessionId, overview: o, refresh }: TabProps) {
     const overrides = ids.filter((id) => codes[id]).map((id) => ({ grade_level_id: id, number_code: Number(codes[id]) }))
     if (await jcRun(jcApi.setGrades(sessionId, ids, overrides), t("saved"))) refresh()
   }
+  const refreshPapers = async () => {
+    if (!(await jcConfirm(t("confirmRefreshPapers")))) return
+    const res = await jcApi.refreshPapers(sessionId)
+    if (!res.success) return void toast.error(res.code === "has_scores" ? t("papersHaveScores") : res.error ?? t("error"))
+    toast.success(t("papersRefreshed"))
+    refresh()
+  }
   return (
     <Card>
       <CardHeader className="pb-2">
@@ -167,7 +183,11 @@ function GradesCard({ sessionId, overview: o, refresh }: TabProps) {
                   <Checkbox
                     checked={on}
                     disabled={!mapped || locked}
-                    onCheckedChange={(v) => setPicked((p) => { const n = new Set(p); if (v) n.add(g.grade_level_id); else n.delete(g.grade_level_id); return n })}
+                    onCheckedChange={(v) => {
+                      setPicked((p) => { const n = new Set(p); if (v) n.add(g.grade_level_id); else n.delete(g.grade_level_id); return n })
+                      // The numbering code defaults to the official grade code (the server does the same).
+                      if (v && g.grade_code !== null) setCodes((c) => (c[g.grade_level_id] ? c : { ...c, [g.grade_level_id]: String(g.grade_code) }))
+                    }}
                   />
                   <span className="flex-1 text-sm">
                     {g.name}
@@ -190,7 +210,17 @@ function GradesCard({ sessionId, overview: o, refresh }: TabProps) {
             })}
           </div>
         )}
-        {locked ? <Note tone="warning">{t("lockedNote")}</Note> : <Button onClick={save} disabled={!picked.size}><Save className="size-4" />{t("saveGrades")}</Button>}
+        {locked ? <Note tone="warning">{t("lockedNote")}</Note> : (
+          <div className="flex flex-wrap items-center gap-2">
+            <Button onClick={save} disabled={!picked.size}><Save className="size-4" />{t("saveGrades")}</Button>
+            {o.grades.length && o.rights.manage ? (
+              <>
+                <Button variant="outline" onClick={refreshPapers}><RefreshCw className="size-4" />{t("refreshPapers")}</Button>
+                <span className="text-xs text-muted-foreground">{t("refreshPapersHint")}</span>
+              </>
+            ) : null}
+          </div>
+        )}
       </CardContent>
     </Card>
   )
@@ -199,7 +229,7 @@ function GradesCard({ sessionId, overview: o, refresh }: TabProps) {
 /** Exam parts (C6.7): split a subject's exam into parts entered separately; parts must add up to the subject max. */
 function ExamPartsCard({ sessionId, overview: o, refresh }: TabProps) {
   const t = useTranslations("examControl")
-  const [grade, setGrade] = useState(o.grades[0]?.grade_level_id ?? "")
+  const [grade, setGrade] = useState(() => defaultGradeId(o.grades))
   const g = o.grades.find((x) => x.grade_level_id === grade) ?? o.grades[0]
   const [subject, setSubject] = useState<string>(g?.subjects[0]?.key ?? "")
   const subj = g?.subjects.find((x) => x.key === subject) ?? g?.subjects[0]
@@ -251,7 +281,7 @@ function ExamPartsCard({ sessionId, overview: o, refresh }: TabProps) {
         <div className="flex flex-wrap gap-2">
           <Button variant="outline" size="sm" onClick={() => setDraft([...parts, { name: t("partN", { n: parts.length + 1 }), max: "", subitem_id: null }])}><Plus className="size-4" />{t("addPart")}</Button>
           <Button size="sm" disabled={!draft || !ok} onClick={() => save()}><Save className="size-4" />{t("save")}</Button>
-          {subj.parts?.length ? <Button variant="ghost" size="sm" onClick={() => window.confirm(t("confirmRemoveParts")) && save([])}>{t("removeParts")}</Button> : null}
+          {subj.parts?.length ? <Button variant="ghost" size="sm" onClick={async () => (await jcConfirm(t("confirmRemoveParts"))) && save([])}>{t("removeParts")}</Button> : null}
         </div>
         <p className="text-xs text-muted-foreground">{t("partsLockedHint")}</p>
       </CardContent>
@@ -442,18 +472,18 @@ export function StudentsTab({ sessionId, overview: o, refresh }: TabProps) {
     if (res) {
       students.mutate(res.students, false)
       refresh()
-      window.alert(t("pulled", { n: res.added }))
+      toast.success(t("pulled", { n: res.added }))
     }
   }
   const numbers = async () => {
-    if (o.counts.numbered && !window.confirm(t("confirmRenumber"))) return
+    if (o.counts.numbered && !(await jcConfirm(t("confirmRenumber")))) return
     setBusy(true)
     const res = await jcRun(jcApi.generateNumbers(sessionId))
     setBusy(false)
     if (res) {
       students.mutate()
       refresh()
-      window.alert(t("numbersGenerated", { n: res.generated }))
+      toast.success(t("numbersGenerated", { n: res.generated }))
     }
   }
   const update = async (row: Partial<JcStudent> & { id: string }) => {
@@ -584,20 +614,22 @@ export function CommitteesTab({ sessionId, overview: o, refresh }: TabProps) {
     }
   }
   const distribute = async () => {
-    if (draft) return window.alert(t("saveFirst"))
+    if (draft) return void toast.warning(t("saveFirst"))
     setBusy(true)
     const res = await jcRun(jcApi.distribute(sessionId))
     setBusy(false)
     if (res) {
       reload()
-      window.alert(res.unassigned ? t("distributedShort", { placed: res.placed, unassigned: res.unassigned }) : t("distributed", { placed: res.placed }))
+      if (res.unassigned) toast.warning(t("distributedShort", { placed: res.placed, unassigned: res.unassigned }))
+      else toast.success(t("distributed", { placed: res.placed }))
     }
   }
   const lock = async (on: boolean) => {
-    if (!window.confirm(on ? t("confirmLock") : t("confirmUnlock"))) return
+    if (!(await jcConfirm(on ? t("confirmLock") : t("confirmUnlock")))) return
     if (await jcRun(on ? jcApi.lock(sessionId) : jcApi.unlock(sessionId), on ? t("lockedToast") : t("unlockedToast"))) reload()
   }
-  const addRow = () => setDraft([...list, { name: t("committeeN", { n: list.length + 1 }), capacity: 20, seat_columns: 4, is_special_needs: false }])
+  // Committee names are printed on the Arabic control documents, so the default is Arabic in any UI language.
+  const addRow = () => setDraft([...list, { name: `لجنة ${list.length + 1}`, capacity: 20, seat_columns: 4, is_special_needs: false }])
   const staffSelect = (value: string | null | undefined, onChange: (v: string | null) => void) => (
     <Select value={value ?? NONE} disabled={locked} onValueChange={(v) => onChange(v === NONE ? null : v)}>
       <SelectTrigger className="h-8 w-40"><SelectValue /></SelectTrigger>
@@ -765,7 +797,7 @@ function ScheduleCard({ sessionId, overview: o }: Omit<TabProps, "refresh">) {
           const subj = subjects.find((s) => s.key === d.subject_key)
           return (
             <div key={d.id ?? `new-${i}`} className="grid gap-2 rounded-md border p-3 md:grid-cols-[9rem_1fr_7rem_7rem_auto] md:items-end">
-              <div className="space-y-1"><Label>{t("date")}</Label><Input type="date" value={d.exam_date ?? ""} onChange={(e) => edit(i, { exam_date: e.target.value })} /></div>
+              <div className="space-y-1"><Label>{t("date")}</Label><JgDateInput value={d.exam_date ?? ""} onChange={(v) => edit(i, { exam_date: v })} /></div>
               <div className="space-y-1">
                 <Label>{t("subject")}</Label>
                 <Select value={d.subject_key ?? NONE} onValueChange={(v) => {
@@ -866,7 +898,7 @@ function InvigilatorsCard({ sessionId, overview: o }: Omit<TabProps, "refresh">)
                         <SelectTrigger className="h-8 w-36"><SelectValue /></SelectTrigger>
                         <SelectContent>
                           <SelectItem value={NONE}>—</SelectItem>
-                          {specs.map((k) => <SelectItem key={k} value={k}>{subjects.find((s) => s.key.split("#")[0] === k)?.name.replace(/\s*\(.*\)$/, "") ?? k}</SelectItem>)}
+                          {specs.map((k) => <SelectItem key={k} value={k}>{subjects.find((s) => s.key.split("#")[0] === k)?.name.split(" — ")[0].replace(/\s*\(.*\)$/, "") ?? k}</SelectItem>)}
                         </SelectContent>
                       </Select>
                     </TableCell>
@@ -909,7 +941,7 @@ function DutiesCard({ sessionId, overview: o }: Omit<TabProps, "refresh">) {
   const reserves = o.session.settings.reserve_per_day
   const nameOf = (id: string) => invs.data?.find((x) => x.staff_id === id)?.name ?? "?"
   const generate = async () => {
-    if (duties.data?.some((d) => !d.is_manual) && !window.confirm(t("confirmRegenerate"))) return
+    if (duties.data?.some((d) => !d.is_manual) && !(await jcConfirm(t("confirmRegenerate")))) return
     const res = await jcRun(jcApi.generateInvigilation(sessionId), t("generated"))
     if (res) {
       duties.mutate(res.duties, false)

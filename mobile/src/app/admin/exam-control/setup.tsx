@@ -12,6 +12,7 @@ import { FormSection } from '@/components/app/layout';
 import { Picker } from '@/components/app/picker';
 import { Segmented } from '@/components/app/segmented';
 import { LoadingList } from '@/components/app/states';
+import { useToast } from '@/components/app/toast';
 import { Button } from '@/components/ui/button';
 import { Checkbox } from '@/components/ui/checkbox';
 import { Icon } from '@/components/ui/icon';
@@ -20,7 +21,7 @@ import { Label } from '@/components/ui/label';
 import { Switch } from '@/components/ui/switch';
 import { Text } from '@/components/ui/text';
 import { Textarea } from '@/components/ui/textarea';
-import { JcError, Note, useOverview, useSessionId } from '@/features/exam-control/shared';
+import { defaultGradeId, JcError, Note, useOverview, useSessionId } from '@/features/exam-control/shared';
 import { jahbadhControl } from '@/lib/api';
 import { useApi } from '@/lib/data';
 import { useAction } from '@/lib/use-action';
@@ -115,8 +116,24 @@ function Details({ id, o, refresh }: P) {
   const [name, setName] = useState(o.session.name);
   const [stage, setStage] = useState(String(o.session.stage) as '1' | '2' | '3');
   const [date, setDate] = useState(o.session.issue_date);
-  const save = useAction(jahbadhControl.updateSession, { success: t('examControl.saved'), onSuccess: refresh });
+  const toast = useToast();
+  const [saving, setSaving] = useState(false);
   const confirm = useConfirm();
+  const save = async () => {
+    const stageChanged = Number(stage) !== o.session.stage;
+    const rebuild = stageChanged && o.grades.length > 0;
+    // The papers follow the stage: the server rebuilds them (refused once scores exist).
+    if (rebuild && !(await confirm({ title: t('examControl.dlgConfirmTitle'), body: t('examControl.confirmStageChange'), confirmLabel: t('examControl.dlgConfirm') }))) return;
+    setSaving(true);
+    const res = await jahbadhControl.updateSession(id, { name, stage: Number(stage), issue_date: date });
+    setSaving(false);
+    if (!res.success) {
+      toast.error(res.code === 'has_scores' ? t('examControl.stageHasScores') : res.error || t('examControl.error'));
+      return;
+    }
+    toast.success(rebuild ? t('examControl.papersRefreshed') : t('examControl.saved'));
+    refresh();
+  };
   const regen = useAction(jahbadhControl.regenerateCode, { success: t('examControl.codeRegenerated'), onSuccess: refresh });
   const regenerate = async () => {
     if (await confirm({ title: t('examControl.regenerateCode'), body: t('examControl.confirmRegenerateCode'), destructive: true })) regen.run(id);
@@ -129,7 +146,7 @@ function Details({ id, o, refresh }: P) {
       </View>
       <Segmented value={stage} onChange={setStage} options={(['1', '2', '3'] as const).map((n) => ({ value: n, label: t('examControl.stageN', { n }) }))} />
       <DateField label={t('examControl.issueDate')} value={date} onChange={setDate} />
-      <Button onPress={() => save.run(id, { name, stage: Number(stage), issue_date: date })} disabled={save.running}>
+      <Button onPress={save} disabled={saving}>
         <Text>{t('examControl.save')}</Text>
       </Button>
       {o.rights.chief ? (
@@ -154,6 +171,21 @@ function Grades({ id, o, refresh }: P) {
   const [codes, setCodes] = useState<Record<string, string>>(() => Object.fromEntries(o.grades.map((g) => [g.grade_level_id, String(g.number_code)])));
   const locked = !!o.session.committees_locked_at;
   const save = useAction(jahbadhControl.setGrades, { success: t('examControl.saved'), onSuccess: refresh });
+  const confirm = useConfirm();
+  const toast = useToast();
+  const [refreshing, setRefreshing] = useState(false);
+  const refreshPapers = async () => {
+    if (!(await confirm({ title: t('examControl.refreshPapers'), body: t('examControl.confirmRefreshPapers'), confirmLabel: t('examControl.dlgConfirm') }))) return;
+    setRefreshing(true);
+    const res = await jahbadhControl.refreshPapers(id);
+    setRefreshing(false);
+    if (!res.success) {
+      toast.error(res.code === 'has_scores' ? t('examControl.papersHaveScores') : res.error || t('examControl.error'));
+      return;
+    }
+    toast.success(t('examControl.papersRefreshed'));
+    refresh();
+  };
   const submit = () =>
     save.run(
       id,
@@ -172,7 +204,12 @@ function Grades({ id, o, refresh }: P) {
             <Checkbox
               checked={on}
               disabled={!mapped || locked}
-              onCheckedChange={(v) => setPicked((p) => (v ? [...p, g.grade_level_id] : p.filter((x) => x !== g.grade_level_id)))}
+              onCheckedChange={(v) => {
+                setPicked((p) => (v ? [...p, g.grade_level_id] : p.filter((x) => x !== g.grade_level_id)));
+                // The numbering code defaults to the official grade code (the server does the same).
+                const code = g.grade_code;
+                if (v && code !== null) setCodes((c) => (c[g.grade_level_id] ? c : { ...c, [g.grade_level_id]: String(code) }));
+              }}
             />
             <View className="flex-1">
               <Text className="text-sm">{g.name}</Text>
@@ -194,9 +231,21 @@ function Grades({ id, o, refresh }: P) {
       {locked ? (
         <Note tone="warning" text={t('examControl.lockedNote')} />
       ) : (
-        <Button onPress={submit} disabled={!picked.length || save.running}>
-          <Text>{t('examControl.saveGrades')}</Text>
-        </Button>
+        <>
+          <Button onPress={submit} disabled={!picked.length || save.running}>
+            <Text>{t('examControl.saveGrades')}</Text>
+          </Button>
+          {o.grades.length && o.rights.manage ? (
+            <>
+              <Button variant="outline" onPress={refreshPapers} disabled={refreshing}>
+                <Text>{t('examControl.refreshPapers')}</Text>
+              </Button>
+              <Text variant="muted" className="text-xs">
+                {t('examControl.refreshPapersHint')}
+              </Text>
+            </>
+          ) : null}
+        </>
       )}
     </FormSection>
   );
@@ -209,7 +258,7 @@ function ExamParts({ id, o, refresh }: P) {
   const { t } = useTranslation();
   const confirm = useConfirm();
   const [gradePick, setGrade] = useState<string | null>(null);
-  const g = o.grades.find((x) => x.grade_level_id === gradePick) ?? o.grades[0];
+  const g = o.grades.find((x) => x.grade_level_id === (gradePick ?? defaultGradeId(o.grades))) ?? o.grades[0];
   const [subjectPick, setSubject] = useState<string | null>(null);
   const subj = g?.subjects.find((x) => x.key === subjectPick) ?? g?.subjects[0];
   const [draft, setDraft] = useState<PartDraft[] | null>(null);

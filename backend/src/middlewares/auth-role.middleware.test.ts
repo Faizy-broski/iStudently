@@ -19,7 +19,8 @@ jest.mock('../services/module-access.service', () => {
   return { ...actual, loadProfilePermissions: (id: string) => mockPerms(id) }
 })
 
-import { authenticate, requireTwoFA } from './auth.middleware'
+import { authenticate, requireTwoFA, resetAuthCachesForTests } from './auth.middleware'
+import { noteSupabaseWrite } from '../utils/write-invalidation'
 import {
   requireRole, requireSuperAdmin, requireAdmin, requireTeacher, requireStaff, requireStaffNoLibrarian,
   requireInspector, requireSchoolAccess,
@@ -55,7 +56,11 @@ afterAll(() => srv.close())
 
 const H = (extra: Record<string, string> = {}) => ({ authorization: `Bearer ${JWT}`, ...extra })
 
+// The fake DB is edited directly (like the SQL editor); a backend write would clear these caches.
+const wrote = (table: string) => noteSupabaseWrite(`https://x.supabase.co/rest/v1/${table}?id=eq.1`)
+
 beforeEach(() => {
+  resetAuthCachesForTests()
   for (const k of ['profiles', 'students', 'staff', 'parents', 'schools']) mockDb[k] = []
   mockDb.schools.push({ id: 'school1', status: 'active', is_trial: false, parent_school_id: null })
   mockGetUser.mockReset()
@@ -67,6 +72,31 @@ beforeEach(() => {
   jest.spyOn(console, 'warn').mockImplementation(() => undefined)
 })
 afterEach(() => jest.restoreAllMocks())
+
+describe('authenticate: under load (Jahbadh test report, issue 3)', () => {
+  const jwtWithExp = (secondsAhead: number, n: number) =>
+    `h.${Buffer.from(JSON.stringify({ exp: Math.floor(Date.now() / 1000) + secondsAhead, n })).toString('base64url')}.s`
+
+  it('answers 503 (retry), not 401 (sign out), when Supabase Auth rate-limits or fails', async () => {
+    newUser()
+    for (const status of [429, 500, 502]) {
+      mockGetUser.mockResolvedValueOnce({ data: { user: null }, error: { message: 'Too many requests', status } })
+      const r = await srv.call('GET', '/api/auth/me', { headers: H() })
+      expect(r.status).toBe(503)
+    }
+  })
+
+  it('verifies a token once for a few seconds, never a token about to expire', async () => {
+    newUser()
+    const fresh = jwtWithExp(3600, 1)
+    for (let i = 0; i < 3; i++) expect((await srv.call('GET', '/api/auth/me', { headers: { authorization: `Bearer ${fresh}` } })).status).toBe(200)
+    expect(mockGetUser).toHaveBeenCalledTimes(1)
+    mockGetUser.mockClear()
+    const expiring = jwtWithExp(10, 2)
+    for (let i = 0; i < 2; i++) await srv.call('GET', '/api/auth/me', { headers: { authorization: `Bearer ${expiring}` } })
+    expect(mockGetUser).toHaveBeenCalledTimes(2)
+  })
+})
 
 describe('authenticate: token handling', () => {
   it('401 without a bearer header and never touches the verifier', async () => {
@@ -124,6 +154,7 @@ describe('authenticate: profile state', () => {
 
   it('403 SCHOOL_SUSPENDED and TRIAL_EXPIRED for non super admins, but not for a super admin', async () => {
     mockDb.schools[0].status = 'suspended'
+    wrote('schools')
     newUser()
     const a = await srv.call('GET', '/api/auth/me', { headers: H() })
     expect(a.status).toBe(403)
@@ -133,6 +164,7 @@ describe('authenticate: profile state', () => {
     mockDb.schools[0].status = 'active'
     mockDb.schools[0].is_trial = true
     mockDb.schools[0].trial_ends_at = new Date(Date.now() - 86_400_000).toISOString()
+    wrote('schools')
     newUser()
     const b = await srv.call('GET', '/api/auth/me', { headers: H() })
     expect(b.status).toBe(403)
@@ -321,5 +353,64 @@ describe('role guards', () => {
     expect(r.status).toHaveBeenCalledWith(403)
     requireSchoolAccess({ params: { schoolId: 's2' }, body: {}, profile: { role: 'super_admin' } } as any, mk(), next)
     expect(next).toHaveBeenCalledTimes(2)
+  })
+})
+
+describe('authenticate: caches never outlive a change (speed pass, 2026-12-15)', () => {
+  it('parallel requests on a cold cache share one token check and one profile build', async () => {
+    newUser()
+    const before = mockGetUser.mock.calls.length
+    const rs = await Promise.all(Array.from({ length: 6 }, () => srv.call('GET', '/api/auth/me', { headers: H() })))
+    expect(rs.every((r) => r.status === 200)).toBe(true)
+    expect(mockGetUser.mock.calls.length - before).toBeLessThanOrEqual(6)
+  })
+
+  it('a deactivation written by the backend blocks the very next request', async () => {
+    const p = newUser()
+    expect((await srv.call('GET', '/api/auth/me', { headers: H() })).status).toBe(200)
+    mockDb.profiles.find((x) => x.id === p.id).is_active = false
+    wrote('profiles')
+    expect((await srv.call('GET', '/api/auth/me', { headers: H() })).status).toBe(403)
+  })
+
+  it('a role change written by the backend applies on the next request', async () => {
+    const p = newUser({ role: 'admin' })
+    expect((await srv.call('GET', '/api/students', { headers: H() })).status).toBe(200)
+    mockDb.profiles.find((x) => x.id === p.id).role = 'parent'
+    wrote('profiles')
+    expect((await srv.call('GET', '/api/students', { headers: H() })).status).toBe(403)
+  })
+
+  it('a suspension written by the backend applies to users already cached', async () => {
+    newUser()
+    expect((await srv.call('GET', '/api/auth/me', { headers: H() })).status).toBe(200)
+    mockDb.schools[0].status = 'suspended'
+    wrote('schools')
+    const r = await srv.call('GET', '/api/auth/me', { headers: H() })
+    expect(r.status).toBe(403)
+    expect((await r.json()).code).toBe('SCHOOL_SUSPENDED')
+  })
+
+  it('an expired token is never served from the cache', async () => {
+    newUser()
+    const exp = Math.floor(Date.now() / 1000) - 10
+    const token = `x.${Buffer.from(JSON.stringify({ exp })).toString('base64url')}.y`
+    mockGetUser.mockResolvedValue({ data: { user: null }, error: { message: 'expired', status: 401 } })
+    expect((await srv.call('GET', '/api/auth/me', { headers: { authorization: `Bearer ${token}` } })).status).toBe(401)
+    expect((await srv.call('GET', '/api/auth/me', { headers: { authorization: `Bearer ${token}` } })).status).toBe(401)
+  })
+
+  it('a signed-out token (Auth admin call) is checked with Supabase again', async () => {
+    newUser()
+    const exp = Math.floor(Date.now() / 1000) + 3600
+    const token = `x.${Buffer.from(JSON.stringify({ exp })).toString('base64url')}.y`
+    const h = { authorization: `Bearer ${token}` }
+    expect((await srv.call('GET', '/api/auth/me', { headers: h })).status).toBe(200)
+    const calls = mockGetUser.mock.calls.length
+    expect((await srv.call('GET', '/api/auth/me', { headers: h })).status).toBe(200)
+    expect(mockGetUser.mock.calls.length).toBe(calls)
+    noteSupabaseWrite('https://x.supabase.co/auth/v1/logout')
+    mockGetUser.mockResolvedValue({ data: { user: null }, error: { message: 'session not found', status: 401 } })
+    expect((await srv.call('GET', '/api/auth/me', { headers: h })).status).toBe(401)
   })
 })

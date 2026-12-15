@@ -238,16 +238,19 @@ async function loadSchoolBranding(profile: any): Promise<Record<string, any> | n
   if (!row) return null
   const school: Record<string, any> = { ...row }
   const settingsSchoolId = row.parent_school_id ?? row.id
-  if (!school.logo_url && row.parent_school_id) {
-    const { data: parent } = await supabase.from('schools').select('logo_url').eq('id', row.parent_school_id).maybeSingle()
-    if (parent?.logo_url) school.logo_url = parent.logo_url
-  }
-  const { data: appearance } = await supabase
-    .from('school_settings')
-    .select('logo_shape, logo_border_width, logo_border_color')
-    .eq('school_id', settingsSchoolId)
-    .is('campus_id', null)
-    .maybeSingle()
+  // The parent logo and the appearance settings are independent: read them together.
+  const [parentRes, { data: appearance }] = await Promise.all([
+    !school.logo_url && row.parent_school_id
+      ? supabase.from('schools').select('logo_url').eq('id', row.parent_school_id).maybeSingle()
+      : Promise.resolve({ data: null as { logo_url: string | null } | null }),
+    supabase
+      .from('school_settings')
+      .select('logo_shape, logo_border_width, logo_border_color')
+      .eq('school_id', settingsSchoolId)
+      .is('campus_id', null)
+      .maybeSingle(),
+  ])
+  if (parentRes.data?.logo_url) school.logo_url = parentRes.data.logo_url
   if (appearance) Object.assign(school, appearance)
   return school
 }

@@ -13,6 +13,8 @@ import { Panel } from '@/components/app/panel';
 import { Picker } from '@/components/app/picker';
 import { EmptyState } from '@/components/app/states';
 import { StatusChip, type ChipTone } from '@/components/app/status-chip';
+import { useConfirm } from '@/components/app/confirm';
+import { confirmMissingMarks } from '@/features/jahbadh/missing-marks';
 import { useToast } from '@/components/app/toast';
 import { Button } from '@/components/ui/button';
 import { Icon } from '@/components/ui/icon';
@@ -25,6 +27,7 @@ import { InsightScreen, jahbadhInsight, Loading, own, today, useOverview, useSha
 import { useJg } from '@/features/jahbadh/shared';
 import { useApi } from '@/lib/data';
 import { cn } from '@/lib/utils';
+import { jgDate, jgDateTime } from '@/features/jahbadh/dates';
 
 const rowCls = (i: number, n: number) => cn('gap-1 px-4 py-3', i < n - 1 && 'border-info-soft dark:border-border border-b');
 const levelTone: Record<string, ChipTone> = { error: 'destructive', warning: 'warning', roster: 'muted' };
@@ -91,7 +94,7 @@ function EntryAuditBody({ sectionId, cid }: { sectionId: string; cid: string }) 
   );
 }
 
-const short = (v: unknown) => (v === null || v === undefined ? '—' : typeof v === 'object' ? JSON.stringify(v) : String(v));
+const short = (v: unknown) => (v === null || v === undefined || v === '' ? '—' : typeof v === 'object' ? '…' : String(v));
 
 /** «سجل الاعتماد» (web: /admin/jahbadh-grades/approval). */
 export function ApprovalScreen() {
@@ -107,6 +110,7 @@ export function ApprovalScreen() {
 function ApprovalBody({ sectionId, cid }: { sectionId: string; cid: string }) {
   const { t, i18n } = useTranslation();
   const toast = useToast();
+  const confirm = useConfirm();
   const { isAdmin } = useJg();
   const { stages } = useOverview(sectionId, cid);
   const [note, setNote] = useState('');
@@ -114,10 +118,14 @@ function ApprovalBody({ sectionId, cid }: { sectionId: string; cid: string }) {
   const res = useApi(['jg', 'approval', sectionId, cid] as const, ([, , s, c]) => jahbadhInsight.approval(s, own(c)));
   const d = res.data;
   if (!d) return <Loading error={res.error} />;
-  const approve = async () => {
+  const approve = async (forceMissing = false): Promise<void> => {
     setBusy(true);
-    const r = await jahbadhInsight.approve(sectionId, note || null, own(cid));
+    const r = await jahbadhInsight.approve(sectionId, note || null, own(cid), forceMissing);
     setBusy(false);
+    if (!r.success) {
+      const ok = await confirmMissingMarks(r, confirm, t);
+      if (ok !== null) return ok ? approve(true) : undefined;
+    }
     if (!r.success) return toast.error(r.code === 'audit_errors' ? t('grades.insApproveBlocked') : (r.error ?? t('app.error_title')));
     toast.success(t('grades.insApproved'));
     setNote('');
@@ -129,13 +137,13 @@ function ApprovalBody({ sectionId, cid }: { sectionId: string; cid: string }) {
     <>
       <Panel className="gap-2 p-4">
         <StatusChip label={d.status_label ?? t(`grades.insApprovalStatus_${status}`)} tone={status === 'matches' ? 'success' : status === 'changed' ? 'warning' : 'muted'} className="self-start" />
-        {d.approved ? <Text variant="muted" className="text-xs">{`${t('grades.insApprovedOn', { date: new Date(d.approved.at).toLocaleString(i18n.language) })}${d.approved.note ? ` — ${d.approved.note}` : ''}`}</Text> : null}
+        {d.approved ? <Text variant="muted" className="text-xs">{`${t('grades.insApprovedOn', { date: jgDateTime(d.approved.at) })}${d.approved.note ? ` — ${d.approved.note}` : ''}`}</Text> : null}
       </Panel>
       {isAdmin ? (
         <FormSection title={t('grades.insApproveNow')}>
           <Label>{t('grades.insApprovalNote')}</Label>
           <Input value={note} onChangeText={setNote} />
-          <Button onPress={approve} disabled={busy}>
+          <Button onPress={() => approve()} disabled={busy}>
             <Icon as={ShieldCheck} className="text-primary-foreground size-4" />
             <Text>{t('grades.insApprove')}</Text>
           </Button>
@@ -156,8 +164,17 @@ function ApprovalBody({ sectionId, cid }: { sectionId: string; cid: string }) {
         <FormSection title={t('grades.insChangeLog')}>
           {d.log.map((l, k) => (
             <View key={`${l.created_at}-${k}`} className="gap-0.5">
-              <Text className="text-sm">{`${l.action}${l.actor_role ? ` · ${l.actor_role}` : ''}`}</Text>
-              <Text variant="muted" className="text-xs">{`${new Date(l.created_at).toLocaleString(i18n.language)} · ${short(l.before)} → ${short(l.after)}`}</Text>
+              <Text className="text-sm">{`${i18n.exists(`grades.insAct_${l.action.replace(/\W+/g, '_')}`) ? t(`grades.insAct_${l.action.replace(/\W+/g, '_')}`) : l.action} · ${short(l.before)} → ${short(l.after)}`}</Text>
+              {l.student_name || l.target ? (
+                <Text className="text-xs">{[l.student_name, l.target, l.month ? t('grades.insLogMonth', { n: l.month }) : null].filter(Boolean).join(' · ')}</Text>
+              ) : null}
+              <Text variant="muted" className="text-xs">
+                {[
+                  new Date(l.created_at).toLocaleString(i18n.language === 'ar' ? 'ar-LY' : 'en-GB', { day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit', numberingSystem: 'latn' }),
+                  l.actor_name,
+                  l.actor_role ? (i18n.exists(`grades.insRole_${l.actor_role}`) ? t(`grades.insRole_${l.actor_role}`) : l.actor_role) : null,
+                ].filter(Boolean).join(' · ')}
+              </Text>
             </View>
           ))}
         </FormSection>
@@ -178,7 +195,7 @@ export function VerificationScreen() {
 }
 
 function VerificationBody({ sectionId, cid }: { sectionId: string; cid: string }) {
-  const { t, i18n } = useTranslation();
+  const { t } = useTranslation();
   const toast = useToast();
   const { stages } = useOverview(sectionId, cid);
   const [scope, setScope] = useState('final');
@@ -230,7 +247,7 @@ function VerificationBody({ sectionId, cid }: { sectionId: string; cid: string }
                 <Text className="flex-1 text-sm font-semibold" numberOfLines={1}>{String(c.summary?.name ?? c.student_id)}</Text>
                 <Text className="text-sm font-semibold" selectable>{c.code}</Text>
               </View>
-              <Text variant="muted" className="text-xs">{`${c.scope} · ${String(c.summary?.decision ?? '—')} · ${new Date(c.issued_at).toLocaleDateString(i18n.language)}`}</Text>
+              <Text variant="muted" className="text-xs">{`${c.scope} · ${String(c.summary?.decision ?? '—')} · ${jgDate(c.issued_at)}`}</Text>
               <Pressable
                 onPress={async () => {
                   await Clipboard.setStringAsync(c.url);
@@ -282,7 +299,7 @@ function CertificatesBody({ sectionId, cid }: { sectionId: string; cid: string }
             <View key={`${r.kind}-${r.student_id}`} className={rowCls(i, rows.length)}>
               <Text className="text-sm font-semibold">{`${r.name}${r.pct !== null ? ` · ${fmtPct(r.pct, 1)}` : ''}${r.rank ? ` · #${r.rank}` : ''}`}</Text>
               <Text variant="muted" className="text-xs">{r.detail}</Text>
-              <Text className="text-xs">{certificateText(kind, r.gender, d.basic, d.scope_name)}</Text>
+              <Text className="text-xs">{certificateText(kind, r.gender, d.basic, d.scope_name).replace('…', r.name)}</Text>
             </View>
           ))}
         </Panel>
@@ -333,7 +350,7 @@ function EntryProgressBody({ sectionId, cid }: { sectionId: string; cid: string 
   return (
     <>
       <StatTiles>
-        <StatTile label={t('grades.insCurrentStageProgress')} value={d.current_pct === null ? '—' : `${d.current_pct}%`} tone={d.current_pct !== null && d.current_pct >= 100 ? 'success' : 'warning'} />
+        <StatTile label={t('grades.insCurrentStageProgress')} value={d.current_pct === null ? '—' : fmtPct(d.current_pct, 1)} tone={d.current_pct !== null && d.current_pct >= 1 ? 'success' : 'warning'} />
         <StatTile label={t('grades.insLateRows')} value={String(d.rows.filter((r) => r.status === 'late').length)} tone="destructive" />
         <StatTile label={t('grades.insCompleteRows')} value={String(d.rows.filter((r) => r.status === 'complete').length)} tone="success" />
       </StatTiles>
@@ -371,7 +388,7 @@ function EntryProgressBody({ sectionId, cid }: { sectionId: string; cid: string 
               <Text className="flex-1 text-sm font-semibold" numberOfLines={1}>{`${r.subject} — ${r.stage_name}`}</Text>
               <StatusChip label={r.status_label} tone={PROGRESS_TONE[r.status]} />
             </View>
-            <Text variant="muted" className="text-xs">{`${r.done}/${r.required} (${r.pct}%)${r.deadline ? ` · ${t('grades.insDeadline')} ${r.deadline}` : ''}${r.teacher ? ` · ${r.teacher}` : ''}`}</Text>
+            <Text variant="muted" className="text-xs">{`${r.done}/${r.required} (${fmtPct(r.pct, 1)})${r.deadline ? ` · ${t('grades.insDeadline')} ${r.deadline}` : ''}${r.teacher ? ` · ${r.teacher}` : ''}`}</Text>
             {r.reminder ? <Text variant="muted" className="text-xs">{r.reminder}</Text> : null}
           </View>
         ))}
@@ -493,7 +510,7 @@ export function EndOfYearScreen() {
 }
 
 function EndOfYearBody({ sectionId, cid }: { sectionId: string; cid: string }) {
-  const { t, i18n } = useTranslation();
+  const { t } = useTranslation();
   const toast = useToast();
   const { isAdmin } = useJg();
   const res = useApi(['jg', 'eoy', sectionId, cid] as const, ([, , s, c]) => jahbadhInsight.endOfYear(s, own(c)));
@@ -523,7 +540,7 @@ function EndOfYearBody({ sectionId, cid }: { sectionId: string; cid: string }) {
   return (
     <>
       <StatusChip
-        label={d.approval ? t('grades.insApprovedOn', { date: new Date(d.approval.at).toLocaleDateString(i18n.language) }) : t('grades.insNotApprovedYet')}
+        label={d.approval ? t('grades.insApprovedOn', { date: jgDate(d.approval.at) }) : t('grades.insNotApprovedYet')}
         tone={d.approval ? 'success' : 'muted'}
         className="self-start"
       />
@@ -554,7 +571,7 @@ function EndOfYearBody({ sectionId, cid }: { sectionId: string; cid: string }) {
         {d.subjects.map((s, i) => (
           <View key={s.subject_id} className={rowCls(i, d.subjects.length)}>
             <Text className="text-sm font-semibold">{s.name}</Text>
-            <Text variant="muted" className="text-xs">{`${t('grades.insAverage')} ${s.average === null ? '—' : fmtPct(s.average, 1)} · ${t('grades.highest')} ${s.highest === null ? '—' : fmtPct(s.highest, 0)} · ${t('grades.lowest')} ${s.lowest === null ? '—' : fmtPct(s.lowest, 0)} · ${t('grades.passRate')} ${s.pass_rate === null ? '—' : fmtPct(s.pass_rate, 0)} · ${t('grades.insExcellent')} ${s.excellent}${s.band ? ` · ${s.band}` : ''}`}</Text>
+            <Text variant="muted" className="text-xs">{`${t('grades.insAverage')} ${s.average === null ? '—' : fmtPct(s.average, 1)} · ${t('grades.highest')} ${s.highest === null ? '—' : fmtPct(s.highest, 0)} · ${t('grades.lowest')} ${s.lowest === null ? '—' : fmtPct(s.lowest, 0)} · ${t('grades.passRateGeneral')} ${s.pass_rate === null ? '—' : fmtPct(s.pass_rate, 0)} · ${t('grades.insExcellent')} ${s.excellent}${s.band ? ` · ${s.band}` : ''}`}</Text>
           </View>
         ))}
       </Panel>

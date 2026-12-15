@@ -4,16 +4,19 @@ import { View } from 'react-native';
 
 import { DataList } from '@/components/app/data-list';
 import { Text } from '@/components/ui/text';
-import { locale } from '@/i18n';
+import { auditAction, auditDate, auditDetails, auditRole, type Translate } from '@/features/exam-control/audit-format';
 import { Note, useSessionId } from '@/features/exam-control/shared';
 import { jahbadhControl } from '@/lib/api';
 import { useApi } from '@/lib/data';
 
-type Entry = { id: number; action: string; actor_role: string | null; actor_name: string; created_at: string; after: unknown };
+type Entry = { id: number; action: string; actor_role: string | null; actor_name: string; created_at: string; before?: unknown; after: unknown };
 
 /** Append-only log of the session (web: exam control › Audit log; control chief only). */
 export default function ExamControlAudit() {
-  const { t } = useTranslation();
+  const { t, i18n } = useTranslation();
+  const tr: Translate = Object.assign((key: string, values?: Record<string, string | number>) => t(`examControl.${key}`, values), {
+    has: (key: string) => i18n.exists(`examControl.${key}`),
+  });
   const id = useSessionId();
   const log = useApi(id ? (['jc', 'audit', id] as const) : null, ([, , s]) => jahbadhControl.audit(s));
   return (
@@ -36,19 +39,19 @@ export default function ExamControlAudit() {
         renderItem={(e: Entry) => (
           <View className="gap-0.5 px-4 py-2.5">
             <View className="flex-row items-center gap-2">
-              <Text className="flex-1 font-mono text-xs font-semibold">{e.action}</Text>
+              <Text className="flex-1 text-sm font-semibold">{auditAction(e.action, tr)}</Text>
               <Text variant="muted" className="text-xs">
-                {new Date(e.created_at).toLocaleString(locale)}
+                {auditDate(e.created_at, i18n.language)}
               </Text>
             </View>
             <Text variant="muted" className="text-xs">
-              {[e.actor_name, e.actor_role].filter(Boolean).join(' · ')}
+              {[e.actor_name || '—', auditRole(e.actor_role, tr)].filter(Boolean).join(' · ')}
             </Text>
-            {e.after ? (
-              <Text variant="muted" className="font-mono text-2xs" numberOfLines={3}>
-                {JSON.stringify(e.after)}
+            {auditDetails(e.before, e.after, tr).map((line, i) => (
+              <Text key={i} variant="muted" className="text-xs">
+                {line}
               </Text>
-            ) : null}
+            ))}
           </View>
         )}
       />

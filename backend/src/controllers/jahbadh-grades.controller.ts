@@ -149,7 +149,7 @@ export const jahbadhGradesController = {
   grid: handle(async (req) => jg.getGrid(await ctxOf(req), req.params.subjectId, stageQ(req))),
   gridPdf: handle(async (req, res) => {
     const ctx = await ctxOf(req)
-    const [grid, header] = await Promise.all([jg.getGrid(ctx, req.params.subjectId, stageQ(req)), printHeader(ctx.section.school_id, ctx.settings)])
+    const [grid, header] = await Promise.all([jg.getGrid(ctx, req.params.subjectId, stageQ(req)), printHeader(ctx.section.school_id, ctx.settings, { sectionId: ctx.section.id, yearId: ctx.yearId })])
     sendPdf(res, await renderSubjectGridPdf(grid, header), `${grid.subject.name} - ${grid.section.name}.pdf`)
   }),
   saveMarks: handle(async (req) => jg.saveMarks(await ctxOf(req), req.params.subjectId, req.body?.cells ?? [], actorOf(req), stageQ(req))),
@@ -169,7 +169,7 @@ export const jahbadhGradesController = {
   monthlyPdf: handle(async (req, res) => {
     const ctx = await ctxOf(req)
     const q = monthly.monthlyQuery(ctx, req.params.subjectId, req.query)
-    const [log, header] = await Promise.all([monthly.getMonthlyLog(ctx, req.params.subjectId, q), printHeader(ctx.section.school_id, ctx.settings)])
+    const [log, header] = await Promise.all([monthly.getMonthlyLog(ctx, req.params.subjectId, q), printHeader(ctx.section.school_id, ctx.settings, { sectionId: ctx.section.id, yearId: ctx.yearId })])
     const blank = req.query.blank === '1' || req.query.blank === 'true'
     sendPdf(res, await renderMonthlyLogPdf(log, header, blank), `${log.subject.name} - ${log.month_name} - ${log.section.name}.pdf`)
   }),
@@ -228,7 +228,7 @@ export const jahbadhGradesController = {
     const ctx = await ctxOf(req)
     const scope = rc.parseScope(ctx, req.body?.scope)
     // Brief B6-37: report cards are not published while the entry auditor finds errors (409 audit_errors).
-    await insight.assertPublishable(ctx)
+    await insight.assertPublishable(ctx, { forceMissing: req.body?.force_missing === true, actor: actorOf(req), action: 'publish' })
     return rc.publish(ctx, scope, actorOf(req))
   }),
   unpublish: handle(async (req) => rc.unpublish(await ctxOf(req), req.params.publicationId, actorOf(req))),
@@ -254,7 +254,7 @@ export const jahbadhGradesController = {
   studentProfile: handle(async (req) => an.studentProfile(await ctxOf(req), req.params.studentId)),
   studentProfilePdf: handle(async (req, res) => {
     const ctx = await ctxOf(req)
-    const [p, header] = await Promise.all([an.studentProfile(ctx, req.params.studentId), printHeader(ctx.section.school_id, ctx.settings)])
+    const [p, header] = await Promise.all([an.studentProfile(ctx, req.params.studentId), printHeader(ctx.section.school_id, ctx.settings, { sectionId: ctx.section.id, yearId: ctx.yearId })])
     const stageNames = p.stages.map((n) => p.stage_names[n - 1] ?? String(n))
     sendPdf(res, await renderStudentProfilePdf({
       title: `بطاقة النتيجة — الصف ${ctx.gradeLevelName} — العام الدراسي ${ctx.yearName ?? ''}`,
@@ -269,7 +269,7 @@ export const jahbadhGradesController = {
   subjectAnalysis: handle(async (req) => an.subjectAnalysis(await ctxOf(req), analysisQuery(req))),
   subjectAnalysisPdf: handle(async (req, res) => {
     const ctx = await ctxOf(req)
-    const [d, header] = await Promise.all([an.subjectAnalysis(ctx, analysisQuery(req)), printHeader(ctx.section.school_id, ctx.settings)])
+    const [d, header] = await Promise.all([an.subjectAnalysis(ctx, analysisQuery(req)), printHeader(ctx.section.school_id, ctx.settings, { sectionId: ctx.section.id, yearId: ctx.yearId })])
     sendPdf(res, await renderAnalysisCardPdf({
       sectionTitle: `${header.schoolName} — العام الدراسي ${ctx.yearName ?? ''} — ${ctx.gradeLevelName} ${ctx.section.name}`,
       subject: d.subject.name, measureLabel: d.measure.label, measureMax: d.measure.max, compareLabel: d.compare?.label ?? null,
@@ -284,7 +284,7 @@ export const jahbadhGradesController = {
   deleteTest: handle(async (req) => an.deleteTest(await ctxOf(req), req.params.testId)),
   testPdf: handle(async (req, res) => {
     const ctx = await ctxOf(req)
-    const [t, header] = await Promise.all([an.getTest(ctx, req.params.testId), printHeader(ctx.section.school_id, ctx.settings)])
+    const [t, header] = await Promise.all([an.getTest(ctx, req.params.testId), printHeader(ctx.section.school_id, ctx.settings, { sectionId: ctx.section.id, yearId: ctx.yearId })])
     sendPdf(res, await renderItemAnalysisPdf({
       name: t.name,
       subject: ctx.grade.subjects.find((s) => s.id === t.jg_subject_id)?.short_name ?? null,
@@ -303,7 +303,7 @@ export const jahbadhGradesController = {
   updateRubric: handle(async (req) => an.saveRubric(await ctxOf(req), req.params.rubricId, req.body ?? {}, actorOf(req))),
   deleteRubric: handle(async (req) => an.deleteRubric(await ctxOf(req), req.params.rubricId)),
   applyRubric: handle(async (req) =>
-    an.applyRubric(await ctxOf(req), req.params.rubricId, String(req.body?.subject_id ?? ''), String(req.body?.component_id ?? ''), actorOf(req)),
+    an.applyRubric(await ctxOf(req), req.params.rubricId, String(req.body?.subject_id ?? ''), String(req.body?.component_id ?? ''), actorOf(req), req.body?.month_idx),
   ),
 
   sampleReportCard: handle(async (_req, res) => {

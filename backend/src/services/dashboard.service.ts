@@ -42,20 +42,16 @@ export class DashboardService {
    * Get aggregated dashboard statistics
    */
   async getDashboardStats(): Promise<DashboardStats> {
-    // Get school stats (root schools only, excluding campuses)
-    const { data: schools } = await supabase
-      .from('schools')
-      .select('status')
-      .is('parent_school_id', null)
+    // School and billing reads are independent: run together.
+    const [{ data: schools }, { data: billingStats }] = await Promise.all([
+      // School stats (root schools only, excluding campuses)
+      supabase.from('schools').select('status').is('parent_school_id', null),
+      supabase.from('billing_records').select('amount, payment_status'),
+    ])
 
     const totalSchools = schools?.length || 0
     const activeSchools = schools?.filter(s => s.status === 'active').length || 0
     const suspendedSchools = schools?.filter(s => s.status === 'suspended').length || 0
-
-    // Get billing stats with aggregation
-    const { data: billingStats } = await supabase
-      .from('billing_records')
-      .select('amount, payment_status')
 
     const totalRevenue = billingStats?.reduce((sum, b) => {
       return b.payment_status === 'paid' ? sum + b.amount : sum

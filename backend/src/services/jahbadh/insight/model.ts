@@ -20,6 +20,7 @@ import {
   engineComponents,
   gradeOf,
   JgError,
+  memoForSection,
   ruleInput,
   ruleSettingsOf,
   type JgComponentRow,
@@ -79,6 +80,12 @@ async function absenceByStudent(ctx: JgSectionContext): Promise<Map<string, JgIn
 
 /** The section as the insight functions see it. */
 export async function computedClass(ctx: JgSectionContext): Promise<JgComputedClass> {
+  // Once per request: several insight functions read the same class (workflow, approval, codes).
+  const r = await memoForSection(ctx, 'computedClass', () => computedClassNow(ctx))
+  return { ...r, cls: { ...r.cls, students: [...r.cls.students] }, students: [...r.students] }
+}
+
+async function computedClassNow(ctx: JgSectionContext): Promise<JgComputedClass> {
   const [{ students, marks }, absence] = await Promise.all([computeSection(ctx), absenceByStudent(ctx)])
   const subjects = ctx.grade.subjects
   const rule = ruleInput(ctx.grade.rule)

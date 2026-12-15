@@ -24,6 +24,8 @@ import { CommitteesTab, PlanningTab, SetupTab, StudentsTab } from "./Prepare"
 import { ResultsTab } from "./Results"
 import { AssessmentTab } from "./Assessment"
 import { EmptyCard, JC_STATUSES, StatusChip, jcRun, jcTabs, useJc, type JcBase, type TabKey, type TabProps } from "./shared"
+import { jcConfirm } from "../dialogs"
+import { JgDateInput } from "../DateInput"
 
 /** Exam control («كنترول جهبذ»): the session list, or one session's workspace (?session=…&tab=…). */
 export function ExamControl({ base }: { base: JcBase }) {
@@ -113,7 +115,7 @@ function SessionList({ base }: { base: JcBase }) {
               </div>
               <div className="space-y-1">
                 <Label>{t("issueDate")}</Label>
-                <Input type="date" value={date} onChange={(e) => setDate(e.target.value)} />
+                <JgDateInput value={date} onChange={(v) => setDate(v)} />
               </div>
             </div>
           </div>
@@ -145,7 +147,7 @@ function Workspace({ base, sessionId }: { base: JcBase; sessionId: string }) {
     if (res) ov.mutate(res, false)
   }
   const remove = async () => {
-    if (!window.confirm(t("confirmDeleteSession"))) return
+    if (!(await jcConfirm(t("confirmDeleteSession")))) return
     if (await jcRun(jcApi.deleteSession(sessionId), t("deleted"))) router.push(base)
   }
 

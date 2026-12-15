@@ -72,7 +72,7 @@ function DashboardBody({ sectionId, campusId }: { sectionId: string; campusId: s
             <tbody>
               {x.subjects.map((s) => (
                 <tr key={s.id} className="even:bg-muted/30">
-                  <td className="border p-1.5 font-semibold whitespace-nowrap" dir="rtl">{s.name}</td>
+                  <td className="border p-1.5 font-semibold whitespace-nowrap" dir="auto">{s.name}</td>
                   <td className="border p-1.5 text-center tabular-nums">{fmtMark(s.max)}</td>
                   <td className="border p-1.5 text-center tabular-nums">{s.recorded}</td>
                   <td className="border p-1.5 text-center tabular-nums">{s.mean === null ? "" : fmtMark(Math.round(s.mean * 10) / 10)}</td>
@@ -116,7 +116,7 @@ function DashboardBody({ sectionId, campusId }: { sectionId: string; campusId: s
           <CardContent className="space-y-2">
             {levelNames.map((l) => (
               <div key={l} className="space-y-1">
-                <div className="flex justify-between text-sm"><span dir="rtl">{l}</span><span className="tabular-nums">{x.levels[l]}</span></div>
+                <div className="flex justify-between text-sm"><span dir="auto">{l}</span><span className="tabular-nums">{x.levels[l]}</span></div>
                 <ShareBar value={x.tiles.recorded ? x.levels[l] / x.tiles.recorded : 0} />
               </div>
             ))}
@@ -175,7 +175,7 @@ function ProfileBody({ sectionId, campusId }: { sectionId: string; campusId: str
                 <thead>
                   <tr className="bg-muted text-xs">
                     <th className="border p-2 text-start">{t("subject")}</th>
-                    {x.stages.map((n) => <th key={n} className="border p-2" dir="rtl">{x.stage_names[n - 1]}</th>)}
+                    {x.stages.map((n) => <th key={n} className="border p-2" dir="auto">{x.stage_names[n - 1]}</th>)}
                     {!x.rule.no_fail ? <th className="border p-2">{t("round2")}</th> : null}
                     <th className="border p-2">{t("final")}</th>
                     <th className="border p-2">{t("maxShort")}</th>
@@ -188,13 +188,13 @@ function ProfileBody({ sectionId, campusId }: { sectionId: string; campusId: str
                 <tbody>
                   {x.subjects.map((s) => (
                     <tr key={s.id}>
-                      <td className="border p-2 font-semibold" dir="rtl">{s.name}</td>
+                      <td className="border p-2 font-semibold" dir="auto">{s.name}</td>
                       {x.stages.map((n) => <td key={n} className="border p-2 text-center tabular-nums">{fmtMark(s.stages[n] ?? null)}</td>)}
                       {!x.rule.no_fail ? <td className="border p-2 text-center tabular-nums">{fmtMark(s.round2)}</td> : null}
                       <td className="border p-2 text-center font-bold tabular-nums">{fmtMark(s.final)}</td>
                       <td className="border p-2 text-center tabular-nums">{fmtMark(s.max)}</td>
                       <td className="border p-2 text-center tabular-nums">{pct(s.pct)}</td>
-                      <td className="border p-2 text-center" dir="rtl">{s.estimate ?? ""}</td>
+                      <td className="border p-2 text-center" dir="auto">{s.estimate ?? ""}</td>
                       <td className="border p-2 text-center">{s.result ? <ResultChip result={s.result} label={JG_RESULT_LABELS[s.result]} /> : null}</td>
                       <td className="border p-2 text-center tabular-nums">{pct(s.classAvgPct)}</td>
                     </tr>
@@ -205,7 +205,7 @@ function ProfileBody({ sectionId, campusId }: { sectionId: string; campusId: str
           </Card>
           <Card>
             <CardHeader><CardTitle className="text-base">✦ {t("feedback")}</CardTitle></CardHeader>
-            <CardContent><p className="leading-7" dir="rtl">{x.feedback}</p></CardContent>
+            <CardContent><p className="leading-7" dir="auto">{x.feedback}</p></CardContent>
           </Card>
           <Card>
             <CardHeader><CardTitle className="text-base">{t("studentVsClass")}</CardTitle></CardHeader>
@@ -271,7 +271,7 @@ function EarlyWarningBody({ sectionId, campusId }: { sectionId: string; campusId
             {x.rows.map((r, i) => (
               <tr key={r.student.id} className="even:bg-muted/30">
                 <td className="border p-2 text-center tabular-nums">{i + 1}</td>
-                <td className="border p-2 whitespace-nowrap" dir="rtl">{r.student.name}</td>
+                <td className="border p-2 whitespace-nowrap" dir="auto">{r.student.name}</td>
                 <td className="border p-2 text-center tabular-nums">{pct(r.pct)}</td>
                 <td className="border p-2 text-center tabular-nums">{r.struggling}</td>
                 {x.stages[0] ? <td className="border p-2 text-center tabular-nums">{pct(r.stage1)}</td> : null}
@@ -287,8 +287,8 @@ function EarlyWarningBody({ sectionId, campusId }: { sectionId: string; campusId
                   ) : "—"}
                 </td>
                 <td className="border p-2 text-center">{r.risk ? <ResultChip label={t(`risk_${r.risk.level}`)} tone={LEVEL_TONE[r.risk.level]} /> : null}</td>
-                <td className="border p-2" dir="rtl">{r.risk ? JG_INTERVENTIONS_AR[r.risk.indicator].indicator : ""}</td>
-                <td className="min-w-72 border p-2 text-xs" dir="rtl">{r.risk ? JG_INTERVENTIONS_AR[r.risk.indicator].intervention : ""}</td>
+                <td className="border p-2" dir="auto">{r.risk ? JG_INTERVENTIONS_AR[r.risk.indicator].indicator : ""}</td>
+                <td className="min-w-72 border p-2 text-xs" dir="auto">{r.risk ? JG_INTERVENTIONS_AR[r.risk.indicator].intervention : ""}</td>
               </tr>
             ))}
           </tbody>
@@ -299,7 +299,7 @@ function EarlyWarningBody({ sectionId, campusId }: { sectionId: string; campusId
           <CardHeader><CardTitle className="text-base">🎉 {t("mostImproved")}</CardTitle></CardHeader>
           <CardContent className="space-y-1 text-sm">
             {x.mostImproved.length ? x.mostImproved.map((r) => (
-              <div key={r.student.id} className="flex justify-between"><span dir="rtl">{r.student.name}</span><span className="text-success tabular-nums">{pts(r.change)}</span></div>
+              <div key={r.student.id} className="flex justify-between"><span dir="auto">{r.student.name}</span><span className="text-success tabular-nums">{pts(r.change)}</span></div>
             )) : <p className="text-muted-foreground">—</p>}
           </CardContent>
         </Card>
@@ -307,7 +307,7 @@ function EarlyWarningBody({ sectionId, campusId }: { sectionId: string; campusId
           <CardHeader><CardTitle className="text-base">🎯 {t("priority")}</CardTitle></CardHeader>
           <CardContent className="space-y-1 text-sm">
             {x.priority.length ? x.priority.map((r) => (
-              <div key={r.student.id} className="flex justify-between"><span dir="rtl">{r.student.name}</span><span className="text-destructive tabular-nums">{r.risk?.score}</span></div>
+              <div key={r.student.id} className="flex justify-between"><span dir="auto">{r.student.name}</span><span className="text-destructive tabular-nums">{r.risk?.score}</span></div>
             )) : <p className="text-muted-foreground">—</p>}
           </CardContent>
         </Card>
@@ -359,11 +359,11 @@ function GroupsBody({ sectionId, campusId }: { sectionId: string; campusId: stri
                 <ResultChip label={t("countN", { count: x.groups[g.key].length })} tone={g.tone} />
               </CardTitle>
               <p className="text-xs text-muted-foreground">{range(g.key)}</p>
-              <p className="text-xs leading-5" dir="rtl">{JG_GROUP_STRATEGIES_AR[g.key]}</p>
+              <p className="text-xs leading-5" dir="auto">{JG_GROUP_STRATEGIES_AR[g.key]}</p>
             </CardHeader>
             <CardContent className="space-y-1 text-sm">
               {x.groups[g.key].map((m) => (
-                <div key={m.student.id} className="flex justify-between border-b py-1 last:border-0"><span dir="rtl">{m.student.name}</span><span className="tabular-nums">{pct(m.pct)}</span></div>
+                <div key={m.student.id} className="flex justify-between border-b py-1 last:border-0"><span dir="auto">{m.student.name}</span><span className="tabular-nums">{pct(m.pct)}</span></div>
               ))}
               {!x.groups[g.key].length ? <p className="text-muted-foreground">—</p> : null}
             </CardContent>

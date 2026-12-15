@@ -30,6 +30,7 @@ import { GrievanceNotificationProvider } from '@/context/GrievanceNotificationCo
 import { PushNotificationPrompt } from '@/components/notifications/PushNotificationPrompt'
 import { PaymentReminderToast } from '@/components/notifications/PaymentReminderToast'
 import { CustomPagePopup } from '@/components/notifications/CustomPagePopup'
+import { JcDialogHost } from '@/components/jahbadh/dialogs'
 
 interface DashboardLayoutProps {
   children: React.ReactNode
@@ -73,7 +74,7 @@ function DashboardContent({ children, className, role: overrideRole }: Dashboard
 
   // Fetch user-created dashboards for the Resources sidebar section
   React.useEffect(() => {
-    if (!profile || effectiveRole !== 'admin') return
+    if (!profile?.id || effectiveRole !== 'admin') return
     let cancelled = false
     getDashboards().then((dashboards) => {
       if (cancelled) return
@@ -85,11 +86,15 @@ function DashboardContent({ children, className, role: overrideRole }: Dashboard
       setDynamicDashboards(items)
     }).catch(() => {})
     return () => { cancelled = true }
-  }, [profile, effectiveRole])
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [profile?.id, effectiveRole])
 
-  // Fetch all embedded resources for admin to inject into sidebar
+  // Fetch all embedded resources for admin to inject into sidebar (once the campus is known: it
+  // used to load without a campus and again with it).
+  const campusLoading = !!campusCtx?.loading && !selectedCampusId
+  const profileId = profile?.id ?? null
   React.useEffect(() => {
-    if (!profile || effectiveRole !== 'admin') return
+    if (!profileId || effectiveRole !== 'admin' || campusLoading) return
     let cancelled = false
     getEmbeddedResources(selectedCampusId ?? undefined).then((res) => {
       if (cancelled || !res.success || !res.data) return
@@ -101,11 +106,11 @@ function DashboardContent({ children, className, role: overrideRole }: Dashboard
       setDynamicAdminEmbeddedItems(items)
     }).catch(() => {})
     return () => { cancelled = true }
-  }, [profile, effectiveRole, selectedCampusId])
+  }, [profileId, effectiveRole, selectedCampusId, campusLoading])
 
   // Fetch embedded resources for non-admin users to inject into sidebar
   React.useEffect(() => {
-    if (!profile || !effectiveRole) return
+    if (!profile?.id || !effectiveRole) return
     if (!['student', 'teacher', 'parent'].includes(effectiveRole)) return
     let cancelled = false
     getEmbeddedResourcesForUser().then((res) => {
@@ -119,7 +124,8 @@ function DashboardContent({ children, className, role: overrideRole }: Dashboard
       setDynamicEmbeddedItems(items)
     }).catch(() => {})
     return () => { cancelled = true }
-  }, [profile, effectiveRole])
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [profile?.id, effectiveRole])
 
   // Check setup status for admin users
   React.useEffect(() => {
@@ -371,6 +377,7 @@ export function DashboardLayout({ children, className, role }: DashboardLayoutPr
           </UnsavedChangesGuard>
         </AgreementGate>
         <Toaster />
+        <JcDialogHost />
       </SidebarProvider>
     </SidebarThemeProvider>
   )
@@ -380,9 +387,6 @@ export function DashboardLayout({ children, className, role }: DashboardLayoutPr
 function UnsavedChangesGuard({ children }: { children: React.ReactNode }) {
   const { isPluginActive } = useSchoolSettings()
 
-  if (!isPluginActive('unsaved_changes_warning')) {
-    return <>{children}</>
-  }
-
-  return <UnsavedChangesProvider>{children}</UnsavedChangesProvider>
+  // Always the same element type: only the flag changes when settings load (no remount).
+  return <UnsavedChangesProvider enabled={isPluginActive('unsaved_changes_warning')}>{children}</UnsavedChangesProvider>
 }

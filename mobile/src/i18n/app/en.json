@@ -4616,7 +4616,7 @@
   "jgd_action_create": "New",
   "jgd_action_update": "Update",
   "jgd_action_skip": "Skip",
-  "jgd_import_apply": "Import {count} students",
+  "jgd_import_apply": "{count, plural, one {Import # student} other {Import # students}}",
   "jgd_import_summary": "Import result",
   "jgd_print_credentials": "Print sign-in details",
   "jgd_count_created": "Created",

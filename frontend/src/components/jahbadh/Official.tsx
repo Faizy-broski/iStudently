@@ -4,9 +4,7 @@ import Link from "next/link"
 import { useState } from "react"
 import { useTranslations } from "next-intl"
 import useSWR from "swr"
-import {
-  Award, BarChart3, CalendarDays, ClipboardCheck, FileSpreadsheet, LineChart, MessageCircle, PieChart, Printer, ScrollText, Send, TableProperties, Users,
-} from "lucide-react"
+import { Award, BarChart3, CalendarDays, ClipboardCheck, FileSpreadsheet, LineChart, MessageCircle, PieChart, Printer, ScrollText, Send, TableProperties, Users, FileText, BadgeCheck, BookOpenCheck } from "lucide-react"
 import { toast } from "sonner"
 
 import { Button } from "@/components/ui/button"
@@ -22,6 +20,7 @@ import {
 import { decisionTone, fmtMark, fmtPct } from "@/lib/jahbadh"
 import { cn } from "@/lib/utils"
 import { JgBlocked, ResultChip, SectionPage, Tile, useJgContext, useSectionResource, type JgBase } from "./shared"
+import { JgDateInput } from "./DateInput"
 
 const pdfError = (e: unknown) => toast.error(e instanceof Error ? e.message : String(e))
 const split = (s: JgSplit) => `${s.total} (${s.m}/${s.f})`
@@ -74,6 +73,10 @@ const OUTPUTS = [
   ["marking-sheets", "markingSheets", FileSpreadsheet],
   ["second-round", "secondRound", ScrollText],
   ["infographics", "infographics", PieChart],
+  // Also official outputs (test report issue 44): reachable from here, not only from the menu.
+  ["report-cards", "reportCards", FileText],
+  ["certificates", "insCertificates", BadgeCheck],
+  ["end-of-year", "insEndOfYear", BookOpenCheck],
 ] as const
 
 /** «المخرجات الرسمية»: every official print of the class (brief B6 #17–23, #27, #28). */
@@ -119,7 +122,7 @@ function StatisticsBody({ sectionId, campusId }: { sectionId: string; campusId: 
         <Tile label={t("overallAverage")} value={fmtPct(ind.average_pct, 1) || "—"} />
         <Tile label={t("highest")} value={fmtPct(ind.highest_pct, 1) || "—"} tone="success" />
         <Tile label={t("lowest")} value={fmtPct(ind.lowest_pct, 1) || "—"} tone="destructive" />
-        <Tile label={t("passRate")} value={fmtPct(d.overall.pass_rate, 1) || "—"} />
+        <Tile label={t("passRateGeneral")} value={fmtPct(d.overall.pass_rate, 1) || "—"} />
         <Tile label={t("boys")} value={fmtPct(ind.average_pct_boys, 1) || "—"} />
         <Tile label={t("girls")} value={fmtPct(ind.average_pct_girls, 1) || "—"} />
         <Tile label={t("strongest")} value={ind.best_subject ?? "—"} tone="success" />
@@ -137,13 +140,13 @@ function StatisticsBody({ sectionId, campusId }: { sectionId: string; campusId: 
                 <TableHead>{t("passed")}</TableHead>
                 <TableHead>{t("round2")}</TableHead>
                 <TableHead>{t("failed")}</TableHead>
-                <TableHead>{t("passRate")}</TableHead>
+                <TableHead>{t("passRateGeneral")}</TableHead>
               </TableRow>
             </TableHeader>
             <TableBody>
               {d.subjects.map((s) => (
                 <TableRow key={s.subject_id}>
-                  <TableCell className="font-medium" dir="rtl">{s.name}</TableCell>
+                  <TableCell className="font-medium" dir="auto">{s.name}</TableCell>
                   <TableCell className="tabular-nums">{split(s.enrolled)}</TableCell>
                   <TableCell className="tabular-nums">{split(s.recorded)}</TableCell>
                   <TableCell className="tabular-nums">{split(s.passed)}</TableCell>
@@ -171,7 +174,7 @@ function StatisticsBody({ sectionId, campusId }: { sectionId: string; campusId: 
         <CardContent className="grid grid-cols-2 gap-2 sm:grid-cols-5">
           {d.estimates.map((e) => (
             <div key={e.label} className="rounded-lg border p-3 text-center">
-              <p className="text-xs text-muted-foreground" dir="rtl">{e.label}</p>
+              <p className="text-xs text-muted-foreground" dir="auto">{e.label}</p>
               <p className="text-lg font-bold tabular-nums">{split(e.counts)}</p>
             </div>
           ))}
@@ -225,10 +228,10 @@ function TopBody({ sectionId, campusId }: { sectionId: string; campusId: string 
                   {d.students.map((s) => (
                     <TableRow key={s.student.id}>
                       <TableCell className="font-bold tabular-nums">{s.rank}</TableCell>
-                      <TableCell dir="rtl">{s.student.name}</TableCell>
+                      <TableCell dir="auto">{s.student.name}</TableCell>
                       <TableCell className="tabular-nums">{`${fmtMark(s.total)} / ${fmtMark(s.max)}`}</TableCell>
                       <TableCell className="tabular-nums">{fmtPct(s.pct, 1)}</TableCell>
-                      <TableCell dir="rtl">{s.estimate ?? "—"}</TableCell>
+                      <TableCell dir="auto">{s.estimate ?? "—"}</TableCell>
                       <TableCell><ResultChip label={s.decision} tone={decisionTone(s.decision)} /></TableCell>
                     </TableRow>
                   ))}
@@ -268,7 +271,7 @@ function FinalBody({ sectionId, campusId }: { sectionId: string; campusId: strin
         <Tile label={t("round2")} value={s.round2} tone="warning" />
         <Tile label={t("failed")} value={s.failed} tone="destructive" />
         <Tile label={t("incomplete")} value={s.incomplete} />
-        <Tile label={t("passRate")} value={fmtPct(s.pass_rate, 1) || "—"} />
+        <Tile label={t("passRateGeneral")} value={fmtPct(s.pass_rate, 1) || "—"} />
       </div>
       <Card>
         <CardContent className="overflow-x-auto pt-6">
@@ -288,12 +291,12 @@ function FinalBody({ sectionId, campusId }: { sectionId: string; campusId: strin
               {d.results.students.map((r, i) => (
                 <TableRow key={r.student.id}>
                   <TableCell className="tabular-nums">{i + 1}</TableCell>
-                  <TableCell dir="rtl">{r.student.name}</TableCell>
+                  <TableCell dir="auto">{r.student.name}</TableCell>
                   <TableCell className="tabular-nums">{r.total === null ? "—" : `${fmtMark(r.total)} / ${fmtMark(r.max)}`}</TableCell>
                   <TableCell className="tabular-nums">{fmtPct(r.pct, 1) || "—"}</TableCell>
-                  <TableCell dir="rtl">{r.estimate ?? "—"}</TableCell>
+                  <TableCell dir="auto">{r.estimate ?? "—"}</TableCell>
                   <TableCell className="tabular-nums">{r.rank ?? "—"}</TableCell>
-                  <TableCell dir="rtl"><ResultChip label={r.decision_detail || r.decision || "—"} tone={decisionTone(r.decision)} /></TableCell>
+                  <TableCell dir="auto"><ResultChip label={r.decision_detail || r.decision || "—"} tone={decisionTone(r.decision)} /></TableCell>
                 </TableRow>
               ))}
             </TableBody>
@@ -343,7 +346,7 @@ function ReviewBody({ sectionId, campusId }: { sectionId: string; campusId: stri
       {d.students.map((s) => (
         <Card key={s.student.id}>
           <CardHeader className="flex flex-row flex-wrap items-center justify-between gap-2 space-y-0 pb-2">
-            <CardTitle className="text-base" dir="rtl">{s.student.name}</CardTitle>
+            <CardTitle className="text-base" dir="auto">{s.student.name}</CardTitle>
             <div className="flex flex-wrap items-center gap-2 text-sm">
               <span className="tabular-nums">{s.total === null ? "—" : `${fmtMark(s.total)} / ${fmtMark(s.max)} · ${fmtPct(s.pct, 1)}`}</span>
               {s.rank ? <span className="text-muted-foreground">{`${t("rank")} ${s.rank}`}</span> : null}
@@ -363,7 +366,7 @@ function ReviewBody({ sectionId, campusId }: { sectionId: string; campusId: stri
               <TableBody>
                 {d.subjects.map((sub) => (
                   <TableRow key={sub.id}>
-                    <TableCell dir="rtl">{sub.name}</TableCell>
+                    <TableCell dir="auto">{sub.name}</TableCell>
                     {d.stages.map((st) => {
                       const c = s.stages[st]?.[sub.id]
                       return (
@@ -373,7 +376,7 @@ function ReviewBody({ sectionId, campusId }: { sectionId: string; campusId: stri
                       )
                     })}
                     <TableCell className="tabular-nums">{s.totals[sub.id]?.value === null || !s.totals[sub.id] ? "—" : fmtMark(s.totals[sub.id].value)}</TableCell>
-                    <TableCell dir="rtl">{[s.results[sub.id]?.label, s.results[sub.id]?.trend].filter(Boolean).join(" ") || "—"}</TableCell>
+                    <TableCell dir="auto">{[s.results[sub.id]?.label, s.results[sub.id]?.trend].filter(Boolean).join(" ") || "—"}</TableCell>
                   </TableRow>
                 ))}
               </TableBody>
@@ -425,11 +428,11 @@ function GuardianBody({ sectionId, campusId }: { sectionId: string; campusId: st
         <div className="grid gap-3 md:grid-cols-2">
           {d.notices.map((n) => (
             <Card key={n.student.id}>
-              <CardHeader className="pb-2"><CardTitle className="text-base" dir="rtl">{n.student.name}</CardTitle></CardHeader>
+              <CardHeader className="pb-2"><CardTitle className="text-base" dir="auto">{n.student.name}</CardTitle></CardHeader>
               <CardContent className="space-y-3">
                 <div className="flex flex-wrap gap-1.5">
                   {n.subjects.map((s) => (
-                    <span key={s.subject_id} className="rounded-full bg-destructive/10 px-2 py-0.5 text-xs text-destructive" dir="rtl">
+                    <span key={s.subject_id} className="rounded-full bg-destructive/10 px-2 py-0.5 text-xs text-destructive" dir="auto">
                       {`${s.name} ${fmtMark(s.score)}/${fmtMark(s.max)}`}
                     </span>
                   ))}
@@ -481,15 +484,20 @@ function MonthlyCardsBody({ sectionId, campusId }: { sectionId: string; campusId
         ) : null}
         {d ? <PdfButton label={t("printPdf")} onClick={() => openOfficialPdf.monthlyCards(sectionId, { stage: d.stage, month: d.month_idx }, campusId)} /> : null}
       </div>
+      {d?.skipped?.length ? (
+        <p className="rounded-md bg-muted px-3 py-2 text-sm" dir="auto">
+          {t("monthlyNoMarks", { count: d.skipped.length })} {d.skipped.map((x) => `${x.list_number}. ${x.name}`).join("، ")}
+        </p>
+      ) : null}
       {!d ? <Loading error={data.error} isAdmin={isAdmin} /> : (
         <div className="grid gap-3 lg:grid-cols-2">
           {d.cards.map((c) => (
             <Card key={c.student.id}>
               <CardHeader className="flex flex-row flex-wrap items-center justify-between gap-2 space-y-0 pb-2">
-                <CardTitle className="text-base" dir="rtl">{`${c.list_number}. ${c.student.name}`}</CardTitle>
+                <CardTitle className="text-base" dir="auto">{`${c.list_number}. ${c.student.name}`}</CardTitle>
                 <div className="flex items-center gap-2 text-sm">
                   <span className="tabular-nums">{c.total === null ? "—" : `${fmtMark(c.total)} / ${fmtMark(c.max)}`}</span>
-                  {c.level ? <span className="rounded bg-muted px-1.5 text-xs" dir="rtl">{c.level}</span> : null}
+                  {c.level ? <span className="rounded bg-muted px-1.5 text-xs" dir="auto">{c.level}</span> : null}
                   <Button variant="ghost" size="icon" aria-label={t("printPdf")}
                     onClick={() => openOfficialPdf.monthlyCards(sectionId, { stage: d.stage, month: d.month_idx, studentId: c.student.id }, campusId).catch(pdfError)}>
                     <Printer className="size-4" />
@@ -509,10 +517,10 @@ function MonthlyCardsBody({ sectionId, campusId }: { sectionId: string; campusId
                   <TableBody>
                     {c.subjects.map((s) => (
                       <TableRow key={s.subject_id}>
-                        <TableCell dir="rtl">{s.name}</TableCell>
+                        <TableCell dir="auto">{s.name}</TableCell>
                         <TableCell className="tabular-nums">{s.absent ? "غ" : s.mark === null ? "—" : `${fmtMark(s.mark)} / ${fmtMark(s.max)}`} {s.trend ?? ""}</TableCell>
                         <TableCell className="tabular-nums">{s.previous === null ? "—" : fmtMark(s.previous)}</TableCell>
-                        <TableCell dir="rtl">{s.estimate ?? "—"}</TableCell>
+                        <TableCell dir="auto">{s.estimate ?? "—"}</TableCell>
                       </TableRow>
                     ))}
                   </TableBody>
@@ -577,17 +585,17 @@ function CurveBody({ sectionId, campusId }: { sectionId: string; campusId: strin
         </Select>
         <PdfButton label={t("printPdf")} onClick={() => openOfficialPdf.monthlyCurve(sectionId, studentId ?? undefined, campusId)} />
       </div>
-      <p className="text-xs text-muted-foreground" dir="rtl">{d.months.map((m) => m.name).join(" · ")}</p>
+      <p className="text-xs text-muted-foreground" dir="auto">{d.months.map((m) => m.name).join(" · ")}</p>
       {shown.map((s) => (
         <Card key={s.student.id}>
           <CardHeader className="flex flex-row items-center justify-between gap-2 space-y-0 pb-2">
-            <CardTitle className="text-base" dir="rtl">{s.student.name}</CardTitle>
+            <CardTitle className="text-base" dir="auto">{s.student.name}</CardTitle>
             <Sparkline points={s.overall} />
           </CardHeader>
           <CardContent className="grid gap-2 sm:grid-cols-2 lg:grid-cols-3">
             {s.subjects.map((sub) => (
               <div key={sub.subject_id} className="flex items-center justify-between gap-2 rounded-lg border p-2">
-                <span className="text-sm" dir="rtl">{`${sub.name} ${sub.trend ?? ""}`}</span>
+                <span className="text-sm" dir="auto">{`${sub.name} ${sub.trend ?? ""}`}</span>
                 <Sparkline points={sub.points} />
               </div>
             ))}
@@ -637,12 +645,12 @@ function MarkingBody({ sectionId, campusId }: { sectionId: string; campusId: str
             {d.sheets.map((sh) => (
               <Card key={`${sh.subject_id}-${sh.page}`}>
                 <CardHeader className="pb-2">
-                  <CardTitle className="text-base" dir="rtl">{`${sh.subject_name} — ${sh.stage_name}`}</CardTitle>
+                  <CardTitle className="text-base" dir="auto">{`${sh.subject_name} — ${sh.stage_name}`}</CardTitle>
                   {sh.pages > 1 ? <p className="text-xs text-muted-foreground">{t("pageOf", { page: sh.page, pages: sh.pages })}</p> : null}
                 </CardHeader>
                 <CardContent className="flex flex-wrap gap-1.5">
                   {sh.columns.map((c, i) => (
-                    <span key={i} className={cn("rounded border px-2 py-0.5 text-xs", c.kind === "exam" && "border-primary text-primary", c.kind === "works" && "bg-muted")} dir="rtl">
+                    <span key={i} className={cn("rounded border px-2 py-0.5 text-xs", c.kind === "exam" && "border-primary text-primary", c.kind === "works" && "bg-muted")} dir="auto">
                       {`${c.label}${c.max !== null ? ` (${fmtMark(c.max)})` : ""}`}
                     </span>
                   ))}
@@ -713,9 +721,9 @@ export function Round2Official({ sectionId, campusId }: { sectionId: string; cam
               <TableBody>
                 {rows.map((r) => (
                   <TableRow key={r.jg_subject_id}>
-                    <TableCell dir="rtl">{r.subject_name}</TableCell>
-                    <TableCell>{isAdmin ? <Input type="date" className="w-40" value={val(r, "exam_date")} onChange={(e) => set(r.jg_subject_id, "exam_date", e.target.value)} /> : r.exam_date ?? "—"}</TableCell>
-                    <TableCell dir="rtl">{r.day ?? "—"}</TableCell>
+                    <TableCell dir="auto">{r.subject_name}</TableCell>
+                    <TableCell>{isAdmin ? <JgDateInput className="w-40" value={val(r, "exam_date")} onChange={(v) => set(r.jg_subject_id, "exam_date", v)} /> : r.exam_date ?? "—"}</TableCell>
+                    <TableCell dir="auto">{r.day ?? "—"}</TableCell>
                     <TableCell>{isAdmin ? <Input type="time" className="w-32" value={val(r, "exam_time")} onChange={(e) => set(r.jg_subject_id, "exam_time", e.target.value)} /> : r.exam_time ?? "—"}</TableCell>
                     <TableCell>{isAdmin ? <Input className="w-40" dir="auto" value={val(r, "place")} onChange={(e) => set(r.jg_subject_id, "place", e.target.value)} /> : r.place ?? "—"}</TableCell>
                   </TableRow>

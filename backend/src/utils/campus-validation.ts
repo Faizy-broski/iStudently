@@ -1,5 +1,7 @@
 import { supabase } from '../config/supabase'
 import { AuthRequest } from '../middlewares/auth.middleware'
+import { onTableWrite } from './write-invalidation'
+import { parentSchoolOf } from './campus.util'
 
 /**
  * Validates that an admin has access to a specific campus
@@ -21,20 +23,16 @@ export async function validateCampusAccess(
       return true
     }
 
-    // Check if the target campus is a child of the admin's school
-    const { data: campus, error } = await supabase
-      .from('schools')
-      .select('id, parent_school_id')
-      .eq('id', targetCampusId)
-      .single()
-
-    if (error || !campus) {
-      console.error('Error validating campus access:', error)
+    // Check if the target campus is a child of the admin's school (cached parent lookup, cleared
+    // on any `schools` write). A missing school or a failed read → no access.
+    const parent = await parentSchoolOf(targetCampusId)
+    if (parent === undefined) {
+      console.error('Error validating campus access: school not found', targetCampusId)
       return false
     }
 
     // Allow if the campus's parent is the admin's school
-    return campus.parent_school_id === adminSchoolId
+    return parent === adminSchoolId
   } catch (error) {
     console.error('Error in validateCampusAccess:', error)
     return false
@@ -120,6 +118,8 @@ export async function resolveSchoolId(
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
 const ROOT_TTL_MS = 10 * 60 * 1000
 const rootCache = new Map<string, { root: string | null; at: number }>()
+// A school moved under another main school (or deleted) must not keep its old root.
+onTableWrite(['schools'], () => rootCache.clear())
 
 /** Main school id of a school/campus (follows parent_school_id), or null if it doesn't exist. Cached. */
 export async function schoolRootId(id: string): Promise<string | null> {
@@ -134,6 +134,7 @@ export async function schoolRootId(id: string): Promise<string | null> {
     root = data.id
     current = data.parent_school_id
   }
+  if (rootCache.size > 5_000) rootCache.clear()
   rootCache.set(id, { root, at: Date.now() })
   return root
 }
@@ -173,6 +174,7 @@ export async function campusIdsAllowed(profileSchoolId: string | null | undefine
 
 const SCOPE_TTL_MS = 5 * 60 * 1000
 const scopeCache = new Map<string, { ids: string[]; at: number }>()
+onTableWrite(['schools'], () => scopeCache.clear())
 
 /**
  * The school itself plus every campus below it (follows parent_school_id). A main-school admin

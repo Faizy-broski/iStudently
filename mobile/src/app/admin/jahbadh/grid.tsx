@@ -1,5 +1,5 @@
 import { jgPdfPath, type JgGridRow } from '@studently/api-client';
-import { fmtMark, fmtPct, JG_RESULT_LABELS, learnerWord } from '@studently/shared-utils';
+import { fmtMark, fmtPct, JG_RESULT_LABELS } from '@studently/shared-utils';
 import { router, Stack, useLocalSearchParams } from 'expo-router';
 import { CalendarRange, Lock, Printer } from 'lucide-react-native';
 import { useTranslation } from 'react-i18next';
@@ -13,8 +13,9 @@ import { useToast } from '@/components/app/toast';
 import { Button } from '@/components/ui/button';
 import { Icon } from '@/components/ui/icon';
 import { Text } from '@/components/ui/text';
-import { JgBlocked, needText, resultChipTone, useJg, useJgGrid } from '@/features/jahbadh/shared';
+import { JgBlocked, needText, resultChipTone, useJg, useJgGrid, useLearnerWord } from '@/features/jahbadh/shared';
 import { shareApiFile } from '@/lib/share-file';
+import { ltrIso } from '@/features/jahbadh/dates';
 
 /**
  * One subject of a section (web: the subject grid). On a phone the grid becomes a student list with
@@ -23,6 +24,7 @@ import { shareApiFile } from '@/lib/share-file';
 export default function JahbadhSubject() {
   const { t } = useTranslation();
   const { isAdmin, campusId, href } = useJg();
+  const learnerWord = useLearnerWord();
   const toast = useToast();
   const { section, subject, stage } = useLocalSearchParams<{ section: string; subject: string; stage?: string }>();
   const grid = useJgGrid(section ?? null, subject ?? null, campusId);
@@ -60,7 +62,7 @@ export default function JahbadhSubject() {
             g && s ? (
               <View className="gap-3 p-4">
                 <Text variant="muted" className="text-xs">
-                  {`${g.rule.name} · ${g.rule.system_name} · ${t('grades.subjectMeta', { max: fmtMark(g.subject.meta.subjectMax), periods: g.subject.weekly_periods })} · ${t('grades.memoYear', { version: g.version })}`}
+                  {`${g.rule.name} · ${g.rule.system_name} · ${t('grades.subjectMeta', { max: fmtMark(g.subject.meta.subjectMax), periods: g.subject.weekly_periods })} · ${t('grades.memoYear', { version: ltrIso(g.version) })}`}
                 </Text>
                 <FilterChips
                   value={stageKey}

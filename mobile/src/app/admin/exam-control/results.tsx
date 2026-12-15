@@ -17,7 +17,7 @@ import { Button } from '@/components/ui/button';
 import { Icon } from '@/components/ui/icon';
 import { Input } from '@/components/ui/input';
 import { Text } from '@/components/ui/text';
-import { JcError, MiniTile, Note, PrintButton, pct, useJcBase, useOverview, usePrintDoc, useSessionId } from '@/features/exam-control/shared';
+import { defaultGradeId, JcError, MiniTile, Note, PrintButton, pct, useJcBase, useOverview, usePrintDoc, useSessionId } from '@/features/exam-control/shared';
 import { jahbadhControl } from '@/lib/api';
 import { useApi } from '@/lib/data';
 import { useAction } from '@/lib/use-action';
@@ -95,7 +95,7 @@ function Sheet({ o, r }: { o: JcOverview; r: JcResults }) {
   const { t } = useTranslation();
   const [gradePick, setGrade] = useState<string | null>(null);
   const [search, setSearch] = useState('');
-  const g = r.grades.find((x) => x.grade_level_id === gradePick) ?? r.grades[0];
+  const g = r.grades.find((x) => x.grade_level_id === (gradePick ?? defaultGradeId(r.grades))) ?? r.grades[0];
   if (!g) return <Note text={t('examControl.noGradesYet')} />;
   const pass = o.session.settings.exam_pass;
   const rows = r.students

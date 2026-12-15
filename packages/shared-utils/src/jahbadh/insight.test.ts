@@ -163,7 +163,7 @@ describe.each([3, 13])('insight on sample grade %i', (code) => {
   it('auditor flags the incomplete sample slots', () => {
     const a = auditEntries(cls)
     expect(a.errors).toBeGreaterThan(0)
-    expect(a.issues.some((i) => i.kind === 'no_marks' && i.student_id === 'st26')).toBe(true)
+    expect(a.issues.some((i) => i.kind === 'student_no_marks' && i.level === 'error' && i.student_id === 'st26')).toBe(true)
   })
   it('approval diff is empty on the same data and finds a changed stage', () => {
     const hash = (t: string) => String(t.length)

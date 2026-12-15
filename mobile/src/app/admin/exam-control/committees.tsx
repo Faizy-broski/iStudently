@@ -89,7 +89,7 @@ export default function ExamControlCommittees() {
           title: t('examControl.tab_committees'),
           headerRight: !locked
             ? () => (
-                <Pressable onPress={() => setEditing({ name: t('examControl.committeeN', { n: (committees.data?.length ?? 0) + 1 }), capacity: 20, seat_columns: 4, is_special_needs: false })} accessibilityRole="button" accessibilityLabel={t('examControl.addCommittee')} className="p-2">
+                <Pressable onPress={() => setEditing({ name: `لجنة ${(committees.data?.length ?? 0) + 1}`, capacity: 20, seat_columns: 4, is_special_needs: false })} accessibilityRole="button" accessibilityLabel={t('examControl.addCommittee')} className="p-2">
                   <Icon as={Plus} className="text-brand dark:text-brand-secondary size-5" />
                 </Pressable>
               )

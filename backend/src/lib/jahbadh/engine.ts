@@ -360,11 +360,21 @@ export function fmtMark(n: number | null | undefined): string {
   return String(Math.round(n * 100) / 100)
 }
 
-/** Whole percent for screens, 1 decimal for the results sheet. */
-export function fmtPct(p: number | null | undefined, decimals: 0 | 1 = 0): string {
-  if (p === null || p === undefined) return ''
-  const v = p * 100
-  return `${decimals ? (Math.round(v * 10) / 10).toString() : Math.round(v).toString()}%`
+/**
+ * The one percent format of Jahbadh (screens and PDFs): share 0–1 → «64.6%». Whole percent for tiles,
+ * 1 decimal for sheets and statistics, 2 on the official card. Rounds half up with a tiny epsilon so
+ * a share stored as 0.6455 reads 64.6 everywhere, not 64.5 on one page and 64.6 on another
+ * (floating point gives 64.549999…; test report issue 7).
+ */
+export function fmtPct(p: number | null | undefined, decimals: 0 | 1 | 2 = 0): string {
+  if (p === null || p === undefined || !Number.isFinite(p)) return ''
+  return `${pctRound(p * 100, decimals)}%`
+}
+
+/** Half-up rounding with the epsilon used by every Jahbadh percentage (no trailing zeros). */
+export function pctRound(x: number, decimals: 0 | 1 | 2 = 1): number {
+  const k = 10 ** decimals
+  return Math.round((x + (x >= 0 ? 1 : -1) * 1e-9) * k) / k
 }
 
 // ---- statistics for grid footers and dashboards ---------------------------------------------------

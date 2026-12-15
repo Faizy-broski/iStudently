@@ -1,5 +1,5 @@
 import type { JgRubric, JgStudent } from '@studently/api-client';
-import { fmtMark, JG_DEFAULT_RUBRIC, JG_RUBRIC_LEVELS_AR, rubricMark, type JgRubricCriterion } from '@studently/shared-utils';
+import { activeMonths, fmtMark, JG_DEFAULT_RUBRIC, JG_RUBRIC_LEVELS_AR, rubricMark, type JgRubricCriterion } from '@studently/shared-utils';
 import { Stack } from 'expo-router';
 import { Copy, FilePlus2, Plus, Trash2 } from 'lucide-react-native';
 import { useMemo, useState } from 'react';
@@ -50,6 +50,7 @@ export default function JahbadhRubrics() {
   const [saving, setSaving] = useState(false);
   const [applySubject, setApplySubject] = useState<string | null>(null);
   const [applyComponent, setApplyComponent] = useState<string | null>(null);
+  const [applyMonth, setApplyMonth] = useState<string | null>(null);
   const grid = useApi(applySubject ? (['jg', 'grid', sectionId, applySubject, cid] as const) : null, ([, , s, sub, c]) => jahbadhGrades.grid(s, sub, c === 'own' ? null : c));
 
   const open = async (id: string) => {
@@ -88,7 +89,7 @@ export default function JahbadhRubrics() {
   const apply = async () => {
     const id = form?.id;
     if (!id || !applySubject || !applyComponent) return;
-    const res = await jahbadhGrades.applyRubric(sectionId, id, applySubject, applyComponent, campusId);
+    const res = await jahbadhGrades.applyRubric(sectionId, id, applySubject, applyComponent, campusId, applyMonth === null ? null : Number(applyMonth));
     if (!res.success) return toast.error(res.error ?? t('app.error_title'));
     toast.success(t('grades.rubricApplied', { count: res.data?.applied ?? 0, component: res.data?.component ?? '' }));
   };
@@ -133,7 +134,11 @@ export default function JahbadhRubrics() {
   const levelOptions = [{ value: NONE, label: '—' }, ...JG_RUBRIC_LEVELS_AR.map((l, k) => ({ value: String(k + 1), label: `${k + 1} ${l}` }))];
   const max = Number(form.max) || 0;
   const formId = form.id;
-  const components = (grid.data?.subject.components ?? []).filter((c) => !(grid.data?.locked_stages ?? []).includes(c.stage));
+  const components = (grid.data?.subject.components ?? []).filter((c) => !(grid.data?.locked_stages ?? []).includes(c.stage) && !c.subitems.length);
+  // A monthly component takes the rubric mark into one month of the monthly log (issue 32).
+  const applyComp = components.find((c) => c.id === applyComponent) ?? null;
+  const monthNames = applyComp?.monthly_kind ? grid.data?.settings.month_names[applyComp.stage - 1] ?? [] : [];
+  const monthOptions = applyComp?.monthly_kind ? activeMonths(monthNames).map((i) => ({ value: String(i), label: monthNames[i] })) : [];
 
   return (
     <>
@@ -203,11 +208,14 @@ export default function JahbadhRubrics() {
             />
             <Picker
               value={applyComponent}
-              onChange={setApplyComponent}
+              onChange={(v) => { setApplyComponent(v); setApplyMonth(null); }}
               placeholder={t('grades.component')}
               options={components.map((c) => ({ value: c.id, label: `${grid.data?.rule.stage_names[c.stage - 1] ?? ''} — ${c.name} (${fmtMark(c.max_score)})` }))}
             />
-            <Button variant="outline" disabled={!applyComponent} onPress={apply}>
+            {monthOptions.length ? (
+              <Picker value={applyMonth} onChange={setApplyMonth} placeholder={t('grades.qg_month')} options={monthOptions} />
+            ) : null}
+            <Button variant="outline" disabled={!applyComponent || (monthOptions.length > 0 && applyMonth === null)} onPress={apply}>
               <Icon as={Copy} className="text-foreground size-4" />
               <Text>{t('grades.apply')}</Text>
             </Button>

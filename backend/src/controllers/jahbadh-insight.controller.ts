@@ -136,7 +136,7 @@ export const jahbadhInsightController = {
   auditPdf: sectionPdf(loaders.audit, pr.auditHtml, 'مدقق-الإدخال'),
   approval: handle(async (req) => loaders.approval(req, await ctxOf(req))),
   approvalPdf: sectionPdf(loaders.approval, pr.approvalHtml, 'سجل-الاعتماد', false),
-  approve: handle(async (req) => { adminOnly(req); return ins.approve(await ctxOf(req), (req.body?.note as string) ?? null, actorOf(req)) }),
+  approve: handle(async (req) => { adminOnly(req); return ins.approve(await ctxOf(req), (req.body?.note as string) ?? null, actorOf(req), req.body?.force_missing === true) }),
   verification: handle(async (req) => loaders.archive(req, await ctxOf(req))),
   verificationPdf: sectionPdf(loaders.archive, pr.verificationArchiveHtml, 'أرشيف-رموز-التحقق', false),
   issueCodes: handle(async (req) => {

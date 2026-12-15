@@ -40,6 +40,7 @@ import {
 import { schoolRootId } from '../../utils/campus-validation'
 import { logJgAudit } from './audit.service'
 import { homeroomSectionIds, isHomeroomTeacher } from './homeroom.service'
+import { mapLimit } from '../../utils/map-limit'
 
 /** The memo year new schools start on and upgrades go to. */
 export const JG_CURRENT_MEMO = JG_DISTRIBUTION_VERSION
@@ -215,9 +216,45 @@ export async function listRules(rootId: string, version: string) {
   return { source: 'template' as const, grades: await loadRulesFor(null, version) }
 }
 
+// ---- configuration cache -------------------------------------------------------------------------
+// The memo rules, settings and academic year of a school change rarely (setup, upgrade, rules and
+// settings editors, all in this file), yet every section page and every section of the principal
+// dashboard read them again: about half of the round trips behind the 20–40 s pages and the
+// dashboard timeout (Jahbadh test report, issues 2 and 24). They are cached for a short time, cleared
+// on every config write here, and handed out as copies so no caller can change another's.
+const JG_CONFIG_TTL_MS = process.env.NODE_ENV === 'test' ? 0 : 30_000
+const configCache = new Map<string, { at: number; value: Promise<unknown> }>()
+
+/** Forget every cached rule set / settings / year (after any configuration write). */
+export function forgetJgConfig() {
+  configCache.clear()
+  jgWriteGen++
+}
+
+let jgWriteGen = 0
+/** Goes up on every Jahbadh write (marks, monthly, activities, attendance, setup): campus-wide caches key on it. */
+export const jgWriteGeneration = () => jgWriteGen
+
+/** Campus/year settings read by many sections: kept 30 s, cleared by any Jahbadh setup write. */
+export async function cachedConfig<T>(key: string, load: () => Promise<T>): Promise<T> {
+  if (!JG_CONFIG_TTL_MS) return load()
+  const hit = configCache.get(key)
+  let value: Promise<unknown>
+  if (hit && Date.now() - hit.at < JG_CONFIG_TTL_MS) value = hit.value
+  else {
+    value = load()
+    configCache.set(key, { at: Date.now(), value })
+    if (configCache.size > 2_000) configCache.delete(configCache.keys().next().value as string)
+    value.catch(() => configCache.delete(key))
+  }
+  return structuredClone(await value) as T
+}
+
 export async function getGrade(rootId: string, version: string, gradeCode: number): Promise<JgLoadedGrade | null> {
-  const [own] = await loadRulesFor(rootId, version, gradeCode)
-  return own ?? null
+  return cachedConfig(`grade|${rootId}|${version}|${gradeCode}`, async () => {
+    const [own] = await loadRulesFor(rootId, version, gradeCode)
+    return own ?? null
+  })
 }
 
 /** Clones the platform template into the school (once per memo version). */
@@ -260,6 +297,7 @@ export async function setupSchool(rootId: string, version: string, actor: JgActo
       if (error) throw error
     }
   }
+  forgetJgConfig()
   await logJgAudit({ schoolId: rootId, actorId: actor.profileId, actorRole: actor.role, action: 'setup', entity: 'jg_grade_rules', after: { version, grades: rules.length } })
   return { created: true, grades: rules.length }
 }
@@ -352,6 +390,10 @@ async function upgradePlan(rootId: string, from: string, to: string, yearId: str
 }
 
 async function yearOf(rootId: string, academicYearId?: string | null) {
+  return cachedConfig(`year|${rootId}|${academicYearId ?? 'current'}`, () => loadYear(rootId, academicYearId))
+}
+
+async function loadYear(rootId: string, academicYearId?: string | null) {
   let q = supabase.from('academic_years').select('id, name').eq('school_id', rootId)
   q = academicYearId ? q.eq('id', academicYearId) : q.eq('is_current', true)
   const { data } = await q.maybeSingle()
@@ -432,7 +474,12 @@ export async function upgradeApply(rootId: string, to: string, actor: JgActor, a
     .upsert({ academic_year_id: preview.academic_year.id, school_id: rootId, version_label: to, linked_by: actor.profileId, linked_at: new Date().toISOString() }, { onConflict: 'academic_year_id' })
   if (le) throw le
   await saveSettings(rootId, null, { version_label: to }, actor)
+  // Campus rows carry the label too: keep every row of the school on the new memo.
+  const { error: campusErr } = await supabase.from('jg_settings').update({ version_label: to }).eq('school_id', rootId)
+  if (campusErr) throw campusErr
+  forgetJgConfig()
   const summary = { from: preview.from, to, academic_year_id: preview.academic_year.id, marks_moved: moved, marks_unmapped: unmapped }
+  forgetJgConfig()
   await logJgAudit({ schoolId: rootId, actorId: actor.profileId, actorRole: actor.role, action: 'memo.upgrade', entity: 'jg_year_versions', entityId: preview.academic_year.id, after: summary })
   return summary
 }
@@ -521,6 +568,7 @@ export async function updateGrade(rootId: string, version: string, gradeCode: nu
       if (error) throw error
     }
   }
+  forgetJgConfig()
   await logJgAudit({
     schoolId: rootId, actorId: actor.profileId, actorRole: actor.role, action: 'rules.update', entity: 'jg_grade_rules',
     entityId: grade.rule.id, before: grade, after: body,
@@ -531,6 +579,10 @@ export async function updateGrade(rootId: string, version: string, gradeCode: nu
 // ---- settings ------------------------------------------------------------------------------------
 
 export async function getSettings(rootId: string, campusId?: string | null): Promise<JgSettings> {
+  return cachedConfig(`settings|${rootId}|${campusId ?? ''}`, () => loadSettings(rootId, campusId))
+}
+
+async function loadSettings(rootId: string, campusId?: string | null): Promise<JgSettings> {
   const { data, error } = await supabase.from('jg_settings').select('*').eq('school_id', rootId)
   if (error) throw error
   const rows = data ?? []
@@ -538,7 +590,10 @@ export async function getSettings(rootId: string, campusId?: string | null): Pro
   const scale = Array.isArray(row?.grading_scale) && row.grading_scale.length ? row.grading_scale : JG_DEFAULT_SCALE
   // No settings row: a school already set up on the 2024-2025 memo stays there until it upgrades;
   // a new school starts on the current memo.
-  let version: string = row?.version_label ?? JG_DISTRIBUTION_VERSION
+  // The memo version is school-wide (memo links are per school and year): read it from the school's own
+  // row, so a campus row written before an upgrade can't keep showing the old memo (test report issue 13).
+  const rootRow = rows.find((r: any) => !r.campus_id)
+  let version: string = rootRow?.version_label ?? row?.version_label ?? JG_DISTRIBUTION_VERSION
   if (!row) {
     const { count } = await supabase.from('jg_grade_rules').select('id', { count: 'exact', head: true }).eq('school_id', rootId).eq('version_label', '2024-2025')
     if (count) version = '2024-2025'
@@ -611,6 +666,7 @@ export async function saveSettings(rootId: string, campusId: string | null, body
     ? await supabase.from('jg_settings').update(row).eq('id', existing.id)
     : await supabase.from('jg_settings').insert(row)
   if (error) throw error
+  forgetJgConfig()
   await logJgAudit({ schoolId: rootId, actorId: actor.profileId, actorRole: actor.role, action: 'settings.update', entity: 'jg_settings', before, after: row })
   return getSettings(rootId, campusId)
 }
@@ -642,9 +698,18 @@ const ORDINALS: [RegExp, number][] = [
   [/(السابع|seventh|\b7\b)/i, 7], [/(الثامن|eighth|\b8\b)/i, 8], [/(التاسع|ninth|\b9\b)/i, 9],
 ]
 
+/**
+ * Pre-school / kindergarten level names («التمهيدي», «روضة», KG…). The memo has no pre-school grade:
+ * these levels are marked like grade 1 but are not grade 1, so rollover sends them to grade 1.
+ */
+export const JG_PRESCHOOL_RE = /(تمهيدي|روضة|رياض\s*الأطفال|رياض\s*الاطفال|حضانة|kindergarten|pre-?school|nursery|(^|[^a-z])kg\s*\d?($|[^a-z]))/i
+export const looksPreschool = (name: string | null | undefined) => !!name && JG_PRESCHOOL_RE.test(name)
+
 /** Best-effort official grade code for a grade level name (suggestion only; the admin confirms). */
 export function suggestGradeCode(name: string): number | null {
   const n = name.toLowerCase()
+  // Pre-school is marked with the grade 1 memo (KG2 must never become grade 2).
+  if (looksPreschool(n)) return 1
   const secondary = /(ثانوي|secondary|\b1[0-2]\b|grade 1[0-2])/i.test(n)
   const science = /(علمي|science)/i.test(n)
   const humanities = /(أدبي|ادبي|literary|humanit|arts)/i.test(n)
@@ -695,42 +760,82 @@ export function suggestSubjectId(key: string, candidates: { id: string; name: st
   return hits.length === 1 ? hits[0].id : hits[0]?.id ?? null
 }
 
-/** Grade levels of a campus with their mapping (or a suggestion). */
-export async function getGradeMap(campusId: string) {
-  const [{ data: levels, error }, { data: map, error: e2 }] = await Promise.all([
-    supabase.from('grade_levels').select('id, name, order_index').eq('school_id', campusId).eq('is_active', true).order('order_index'),
-    supabase.from('jg_grade_level_map').select('grade_level_id, grade_code').eq('school_id', campusId),
-  ])
-  if (error) throw error
-  if (e2) throw e2
-  const byLevel = new Map((map ?? []).map((m: any) => [m.grade_level_id, m.grade_code]))
-  return (levels ?? []).map((l: any) => ({
-    grade_level_id: l.id,
-    name: l.name,
-    grade_code: byLevel.get(l.id) ?? null,
-    suggested_code: byLevel.has(l.id) ? null : suggestGradeCode(l.name),
-  }))
+/** Undefined column / unknown column in the PostgREST schema cache: the migration is not run yet. */
+const missingColumn = (e: { code?: string } | null | undefined) => !!e && (e.code === '42703' || e.code === 'PGRST204')
+
+export interface JgGradeMapRow {
+  grade_level_id: string
+  grade_code: number
+  name: string
+  /** Pre-school level (jg_grade_level_map.is_preschool, or the level name before that migration). */
+  preschool: boolean
 }
 
-export async function saveGradeMap(campusId: string, entries: { grade_level_id: string; grade_code: number | null }[], actor: JgActor, rootId: string) {
+/** Mapped grade levels of a campus with their pre-school flag (fails open to the level name). */
+export async function gradeMapRows(campusId: string): Promise<JgGradeMapRow[]> {
+  const sel = (cols: string) => supabase.from('jg_grade_level_map').select(`${cols}, grade_level:grade_levels(name)`).eq('school_id', campusId)
+  let { data, error } = await sel('grade_level_id, grade_code, is_preschool')
+  if (missingColumn(error)) ({ data, error } = await sel('grade_level_id, grade_code'))
+  if (error) throw error
+  return (data ?? []).map((m: any) => {
+    const gl = Array.isArray(m.grade_level) ? m.grade_level[0] : m.grade_level
+    const name = (gl?.name as string) ?? ''
+    return { grade_level_id: m.grade_level_id, grade_code: m.grade_code, name, preschool: typeof m.is_preschool === 'boolean' ? m.is_preschool : looksPreschool(name) }
+  })
+}
+
+/** Grade levels of a campus with their mapping (or a suggestion). */
+export async function getGradeMap(campusId: string) {
+  const [{ data: levels, error }, rows] = await Promise.all([
+    supabase.from('grade_levels').select('id, name, order_index').eq('school_id', campusId).eq('is_active', true).order('order_index'),
+    gradeMapRows(campusId),
+  ])
+  if (error) throw error
+  const byLevel = new Map(rows.map((m) => [m.grade_level_id, m]))
+  return (levels ?? []).map((l: any) => {
+    const m = byLevel.get(l.id)
+    return {
+      grade_level_id: l.id,
+      name: l.name,
+      grade_code: m?.grade_code ?? null,
+      suggested_code: m ? null : suggestGradeCode(l.name),
+      is_preschool: m ? m.preschool : looksPreschool(l.name),
+    }
+  })
+}
+
+export async function saveGradeMap(
+  campusId: string,
+  entries: { grade_level_id: string; grade_code: number | null; is_preschool?: boolean }[],
+  actor: JgActor,
+  rootId: string,
+) {
   const ids = entries.map((e) => e.grade_level_id)
-  const { data: levels, error } = await supabase.from('grade_levels').select('id').eq('school_id', campusId).in('id', ids)
+  const { data: levels, error } = await supabase.from('grade_levels').select('id, name').eq('school_id', campusId).in('id', ids)
   if (error) throw error
   if ((levels ?? []).length !== new Set(ids).size) throw new JgError(400, 'Unknown grade level for this campus')
+  const nameOf = new Map((levels ?? []).map((l: any) => [l.id, l.name as string]))
   const set = entries.filter((e) => e.grade_code !== null)
   for (const e of set) if (!(Number.isInteger(e.grade_code) && e.grade_code! >= 1 && e.grade_code! <= 14)) throw new JgError(400, 'Grade code must be 1–14')
+  // Pre-school is marked with the grade 1 memo only.
+  for (const e of set) if (e.is_preschool && e.grade_code !== 1) throw new JgError(400, 'A pre-school level uses the grade 1 memo', 'preschool_code')
   const cleared = entries.filter((e) => e.grade_code === null).map((e) => e.grade_level_id)
   if (cleared.length) {
     const { error: de } = await supabase.from('jg_grade_level_map').delete().in('grade_level_id', cleared)
     if (de) throw de
   }
   if (set.length) {
-    const { error: ue } = await supabase.from('jg_grade_level_map').upsert(
-      set.map((e) => ({ grade_level_id: e.grade_level_id, school_id: campusId, grade_code: e.grade_code, updated_at: new Date().toISOString() })),
-      { onConflict: 'grade_level_id' },
-    )
+    const now = new Date().toISOString()
+    const rows = set.map((e) => ({
+      grade_level_id: e.grade_level_id, school_id: campusId, grade_code: e.grade_code, updated_at: now,
+      is_preschool: typeof e.is_preschool === 'boolean' ? e.is_preschool : looksPreschool(nameOf.get(e.grade_level_id)),
+    }))
+    let { error: ue } = await supabase.from('jg_grade_level_map').upsert(rows, { onConflict: 'grade_level_id' })
+    // Before jahbadh_preschool.sql the column does not exist: the level name decides (gradeMapRows).
+    if (missingColumn(ue)) ({ error: ue } = await supabase.from('jg_grade_level_map').upsert(rows.map(({ is_preschool: _p, ...r }) => r), { onConflict: 'grade_level_id' }))
     if (ue) throw ue
   }
+  forgetJgConfig()
   await logJgAudit({ schoolId: rootId, actorId: actor.profileId, actorRole: actor.role, action: 'grade_map.update', entity: 'jg_grade_level_map', after: entries })
   return getGradeMap(campusId)
 }
@@ -802,6 +907,10 @@ export interface JgSectionContext {
 
 /** Memo year an academic year follows: its jg_year_versions link, else the school's current memo. */
 export async function yearVersion(yearId: string, fallback: string): Promise<string> {
+  return cachedConfig(`yver|${yearId}|${fallback}`, () => loadYearVersion(yearId, fallback))
+}
+
+async function loadYearVersion(yearId: string, fallback: string): Promise<string> {
   const { data, error } = await supabase.from('jg_year_versions').select('version_label').eq('academic_year_id', yearId).maybeSingle()
   // Before the Wave 1 migration the table does not exist: every year follows the school's memo.
   if (error && (error.code === 'PGRST205' || error.code === '42P01')) return fallback
@@ -905,22 +1014,7 @@ interface Round2Row { id: string; student_id: string; jg_subject_id: string; val
 interface LockRow { id: string; jg_subject_id: string | null; stage: number; locked_by: string | null; locked_at: string }
 
 export async function loadMarks(ctx: JgSectionContext, componentIds: string[]): Promise<MarkRow[]> {
-  if (!componentIds.length) return []
-  const out: MarkRow[] = []
-  // Page through: a big section × all subjects can exceed the default 1000-row limit.
-  for (let from = 0; ; from += 1000) {
-    const { data, error } = await supabase
-      .from('jg_marks')
-      .select('id, student_id, component_id, value, is_absent, source')
-      .eq('section_id', ctx.section.id)
-      .eq('academic_year_id', ctx.yearId)
-      .in('component_id', componentIds)
-      .range(from, from + 999)
-    if (error) throw error
-    out.push(...(data ?? []).map((m: any) => ({ ...m, value: num(m.value) })))
-    if (!data || data.length < 1000) break
-  }
-  return out
+  return sectionRows<MarkRow>(ctx, 'jg_marks', 'id, student_id, component_id, value, is_absent, source', 'component_id', componentIds)
 }
 
 export async function loadRound2(ctx: JgSectionContext, subjectIds: string[]): Promise<Round2Row[]> {
@@ -975,22 +1069,43 @@ export interface MonthRow {
 }
 
 /** Pages through a section's rows of one marks table (ids in chunks); [] before the Wave 1 migration. */
+/**
+ * Every row of a marks table for the section and year, keeping those whose `column` is in `ids`.
+ * The section + year filter already narrows to this grade, so the ids are checked here instead of in
+ * long `.in()` lists (chunks of 300 ids × 1000-row pages, one after another, took seconds per
+ * section). Pages after the first are read a few at a time (test report issue 24).
+ */
 async function sectionRows<T>(ctx: JgSectionContext, table: string, select: string, column: string, ids: string[]): Promise<T[]> {
-  const out: T[] = []
-  for (let i = 0; i < ids.length; i += 300) {
-    for (let from = 0; ; from += 1000) {
-      const { data, error } = await supabase
-        .from(table)
-        .select(select)
-        .eq('section_id', ctx.section.id)
-        .eq('academic_year_id', ctx.yearId)
-        .in(column, ids.slice(i, i + 300))
-        .range(from, from + 999)
-      if (isNotMigrated(error)) return []
+  if (!ids.length) return []
+  const wanted = new Set(ids)
+  const query = () => supabase
+    .from(table)
+    .select(`${select}, ${column}`, { count: 'exact' })
+    .eq('section_id', ctx.section.id)
+    .eq('academic_year_id', ctx.yearId)
+    .order('id')
+  const first = await query().range(0, 999)
+  if (isNotMigrated(first.error)) return []
+  if (first.error) throw first.error
+  const pages = Array.from({ length: Math.max(0, Math.ceil(Math.min(first.count ?? 0, 500_000) / 1000) - 1) }, (_, i) => i + 1)
+  const more = await mapLimit(pages, 6, async (page) => {
+    const { data, error } = await query().range(page * 1000, page * 1000 + 999)
+    if (error) throw error
+    return data ?? []
+  })
+  const pagesRead = [first.data ?? [], ...more]
+  // No count (proxy or older PostgREST): keep paging one by one while pages come back full.
+  if (first.count == null) {
+    for (let from = 1000, last = first.data ?? []; last.length === 1000; from += 1000) {
+      const { data, error } = await query().range(from, from + 999)
       if (error) throw error
-      out.push(...((data ?? []) as any[]).map((m) => ({ ...m, value: num(m.value) })))
-      if (!data || data.length < 1000) break
+      last = data ?? []
+      pagesRead.push(last)
     }
+  }
+  const out: T[] = []
+  for (const rows of pagesRead) {
+    for (const m of rows as any[]) if (wanted.has(m[column])) out.push({ ...m, value: num(m.value) } as T)
   }
   return out
 }
@@ -1124,9 +1239,41 @@ export const gradeOf = (ctx: JgSectionContext) => ({
 })
 
 /** Every student of a section through the engine, in the order of packages/shared-utils/src/jahbadh/fixtures.ts. */
+// ---- per-request memo of computed sections ----------------------------------------------------------
+// One request often needs the same section's results several times (workflow = entry progress +
+// audit, approval = check + compute + read back, report cards = results + issue codes). The memo
+// lives on the request's context object, so it ends with the request; every mark write through a
+// context forgets it (forgetComputed) so a read after a write sees the new marks.
+const sectionMemos = new WeakMap<JgSectionContext, Map<string, Promise<unknown>>>()
+
+export function memoForSection<T>(ctx: JgSectionContext, key: string, load: () => Promise<T>): Promise<T> {
+  let m = sectionMemos.get(ctx)
+  if (!m) sectionMemos.set(ctx, (m = new Map()))
+  let p = m.get(key) as Promise<T> | undefined
+  if (!p) {
+    p = load()
+    m.set(key, p)
+    p.catch(() => m!.delete(key))
+  }
+  return p
+}
+
+/** After writing marks, monthly marks, activities or attendance through `ctx`. */
+export function forgetComputed(ctx: JgSectionContext) {
+  sectionMemos.delete(ctx)
+  jgWriteGen++
+}
+
 export async function computeSection(ctx: JgSectionContext, studentsIn?: JgStudent[]): Promise<{ students: JgSectionStudent[]; marks: JgSectionMarks }> {
+  if (studentsIn) return computeSectionNow(ctx, studentsIn)
+  const r = await memoForSection(ctx, 'computeSection', () => computeSectionNow(ctx))
+  // Callers may sort or filter the list: each gets its own array.
+  return { marks: r.marks, students: [...r.students] }
+}
+
+async function computeSectionNow(ctx: JgSectionContext, studentsIn?: JgStudent[]): Promise<{ students: JgSectionStudent[]; marks: JgSectionMarks }> {
   const subjects = ctx.grade.subjects
-  const [students, marks] = await Promise.all([studentsIn ? Promise.resolve(studentsIn) : sectionStudents(ctx.section.id), sectionMarks(ctx, subjects)])
+  const [students, marks] = await Promise.all([studentsIn ? Promise.resolve(studentsIn) : memoForSection(ctx, 'students', () => sectionStudents(ctx.section.id)).then((l) => [...l]), sectionMarks(ctx, subjects)])
   const rule = ruleInput(ctx.grade.rule)
   const inputs = students.map((student) => {
     const m = marks.of(student.id)
@@ -1241,10 +1388,21 @@ export interface JgCellInput {
 }
 
 /** Bulk upsert of grid cells: validates max, lock, enrolment and ownership, audits every change. */
-export async function saveMarks(ctx: JgSectionContext, subjectId: string, cells: JgCellInput[], actor: JgActor, stage?: string | number | null, source: JgMarkSource = 'teacher'): Promise<JgGrid> {
+export async function saveMarks(ctx: JgSectionContext, subjectId: string, cellsIn: JgCellInput[], actor: JgActor, stage?: string | number | null, source: JgMarkSource = 'teacher'): Promise<JgGrid> {
+  forgetComputed(ctx)
   const subject = subjectOf(ctx, subjectId)
   if (!ctx.enterable.has(subject.id)) throw new JgError(403, 'You can only enter marks for the subjects you teach in this section')
-  if (!Array.isArray(cells) || !cells.length) throw new JgError(400, 'No marks to save')
+  if (!Array.isArray(cellsIn) || !cellsIn.length) throw new JgError(400, 'No marks to save')
+  // A sub-item id sent as component_id (direct API callers; test report issue 23) is saved as a sub-item
+  // mark, with the same checks, instead of failing as "Unknown component".
+  const subIds = new Set(subject.components.flatMap((c) => c.subitems.map((x) => x.id)))
+  const subCells = cellsIn.filter((c) => subIds.has(c.component_id))
+  let cells = cellsIn
+  if (subCells.length) {
+    const grid = await saveSubItemMarks(ctx, subjectId, subCells.map((c) => ({ student_id: c.student_id, subitem_id: c.component_id, value: c.value, absent: c.absent })), actor, stage, source)
+    cells = cellsIn.filter((c) => !subIds.has(c.component_id))
+    if (!cells.length) return grid
+  }
   if (cells.length > 2000) throw new JgError(400, 'Too many cells in one save')
 
   const monthlyIds = subject.components.filter((c) => c.monthly_kind && !c.subitems.length).map((c) => c.id)
@@ -1340,6 +1498,7 @@ export interface JgSubItemCellInput {
  * the student's second-round mark (jg_round2_marks), so every report reads one value.
  */
 export async function saveSubItemMarks(ctx: JgSectionContext, subjectId: string, cells: JgSubItemCellInput[], actor: JgActor, stage?: string | number | null, source: JgMarkSource = 'teacher'): Promise<JgGrid> {
+  forgetComputed(ctx)
   const subject = subjectOf(ctx, subjectId)
   if (!ctx.enterable.has(subject.id)) throw new JgError(403, 'You can only enter marks for the subjects you teach in this section')
   if (!Array.isArray(cells) || !cells.length) throw new JgError(400, 'No marks to save')
@@ -1439,6 +1598,7 @@ function auditRow(ctx: JgSectionContext, actor: JgActor, action: string, entity:
 export async function saveRound2(
   ctx: JgSectionContext, subjectId: string, entries: { student_id: string; value: number | null }[], actor: JgActor, stage?: string | number | null,
 ): Promise<JgGrid> {
+  forgetComputed(ctx)
   const subject = subjectOf(ctx, subjectId)
   if (!ctx.enterable.has(subject.id)) throw new JgError(403, 'You can only enter marks for the subjects you teach in this section')
   if (ctx.grade.rule.no_fail) throw new JgError(400, 'There is no second round in this grade', 'no_round2')

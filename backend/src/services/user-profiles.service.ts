@@ -1,7 +1,7 @@
 import { supabase } from '../config/supabase'
 import { UserRole } from '../types'
 import { getMainSchoolId } from '../utils/campus.util'
-import { clearModulePermissionCache, resolvePermissionSourceId } from './module-access.service'
+import { clearModulePermissionCache, loadProfilePermissions, resolvePermissionSourceId } from './module-access.service'
 
 export interface UserProfile {
   id: string
@@ -22,6 +22,9 @@ export interface ProfilePermission {
   can_use: boolean
   can_edit: boolean
 }
+
+/** Per-user permission copies already checked against their role in this process. */
+const healedCopies = new Set<string>()
 
 export class UserProfilesService {
   /**
@@ -486,19 +489,20 @@ export class UserProfilesService {
   }
 
   async getMyPermissions(userProfileId: string): Promise<ProfilePermission[]> {
-    // Follow the role a per-user copy was made from (see resolvePermissionSourceId) so the
-    // menu, the server checks and the copy can never disagree after the role is edited.
-    const sourceId = await resolvePermissionSourceId(userProfileId)
-    const { data, error } = await supabase
-      .from('user_profile_permissions')
-      .select('module_key, can_use, can_edit')
-      .eq('profile_id', sourceId)
+    // Same source and cache as the server's module checks (module-access.service
+    // loadProfilePermissions follows the role a per-user copy was made from), so the menu and the
+    // server can never disagree. Read on every page load: served from that cache.
+    const perms = (await loadProfilePermissions(userProfileId)).map((p) => ({ module_key: p.module_key, can_use: p.can_use, can_edit: p.can_edit })) as ProfilePermission[]
 
-    if (error) throw error
-    const perms = (data || []) as ProfilePermission[]
-
-    // Heal the stored copy too: other readers (grievances, messaging) read it directly.
-    if (sourceId !== userProfileId) await this.replacePermissions(userProfileId, perms)
+    // Heal the stored copy too (grievances and messaging read it directly). Role edits already
+    // sync every copy (syncCopiesOfRole); this only repairs copies made before that, so it runs
+    // once per user per process instead of on every GET.
+    if (!healedCopies.has(userProfileId)) {
+      const sourceId = await resolvePermissionSourceId(userProfileId)
+      if (sourceId !== userProfileId) await this.replacePermissions(userProfileId, perms)
+      if (healedCopies.size > 20_000) healedCopies.clear()
+      healedCopies.add(userProfileId)
+    }
     return perms
   }
 

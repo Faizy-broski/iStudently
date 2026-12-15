@@ -2,6 +2,7 @@ import { Response, NextFunction } from 'express'
 import { AuthRequest } from './auth.middleware'
 import { supabase } from '../config/supabase'
 import { TtlCache } from '../utils/ttl-cache'
+import { onTableWrite } from '../utils/write-invalidation'
 
 // Whether Qirtasi is enabled for a (school, campus) pair changes only when an
 // admin toggles the module — cached with a short TTL so this check, which
@@ -10,6 +11,8 @@ import { TtlCache } from '../utils/ttl-cache'
 // see that file's comments for the full rationale (campus-row-first lookup,
 // 60s TTL, campus_id resolution convention).
 const pluginGateCache = new TtlCache<boolean>(60_000)
+// A module switched on/off applies at once: any backend write to school_settings clears it.
+onTableWrite(['school_settings'], () => pluginGateCache.clear())
 
 /**
  * Gates every Qirtasi route behind school_settings.active_plugins.qirtasi —

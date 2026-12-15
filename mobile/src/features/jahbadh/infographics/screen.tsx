@@ -22,6 +22,7 @@ import { JgBlocked, SectionHeader, useJg, useJgSection } from '@/features/jahbad
 import { api, jahbadhGrades } from '@/lib/api';
 import { useApi } from '@/lib/data';
 import { cn } from '@/lib/utils';
+import { ltrIso } from '@/features/jahbadh/dates';
 
 import { captureBase64, settle, shareImage, sharePagesPdf } from './export';
 import { availability, buildPages, type BuiltPage, type PageCtx } from './pages';
@@ -84,7 +85,7 @@ function Body({ sectionId, cid }: { sectionId: string; cid: string }) {
     school: h.school_name ?? '',
     office: h.education_office ?? '',
     municipality: h.municipality ?? '',
-    year: o?.academic_year.name ?? '',
+    year: ltrIso(o?.academic_year.name),
     teacher: h.homeroom_teacher ?? '',
     principal: h.principal ?? '',
     grade: o?.section.grade_level_name ?? '',

@@ -69,7 +69,7 @@ function ImportBody({ sectionId, campusId }: { sectionId: string; campusId: stri
       <Card>
         <CardContent className="space-y-3 pt-6">
           <Label htmlFor="jg-import-text">{t("importPaste")}</Label>
-          <Textarea id="jg-import-text" dir="rtl" rows={6} value={text} disabled={!!file} onChange={(e) => { setText(e.target.value); setPreview(null) }} placeholder={t("importPasteHint")} />
+          <Textarea id="jg-import-text" dir="auto" rows={6} value={text} disabled={!!file} onChange={(e) => { setText(e.target.value); setPreview(null) }} placeholder={t("importPasteHint")} />
           <div className="flex flex-wrap items-center gap-3">
             <Button variant="outline" asChild>
               <label className="cursor-pointer">
@@ -105,7 +105,7 @@ function ImportBody({ sectionId, campusId }: { sectionId: string; campusId: stri
                 <TableBody>
                   {preview.fields.map((f) => (
                     <TableRow key={f.key}>
-                      <TableCell dir="rtl">{f.label}</TableCell>
+                      <TableCell dir="auto">{f.label}</TableCell>
                       <TableCell className="tabular-nums">{preview.detected[f.key] ? colLabel(preview, preview.detected[f.key]) : "—"}</TableCell>
                       <TableCell>
                         <Select value={String(preview.mapping[f.key] ?? 0)} onValueChange={(v) => setColumn(f.key, Number(v))}>
@@ -151,11 +151,11 @@ function ImportBody({ sectionId, campusId }: { sectionId: string; campusId: stri
                   {preview.rows.map((r) => (
                     <TableRow key={r.line}>
                       <TableCell className="tabular-nums">{r.line}</TableCell>
-                      <TableCell dir="rtl" className="whitespace-nowrap">{r.values.name ?? "—"}</TableCell>
+                      <TableCell dir="auto" className="whitespace-nowrap">{r.values.name ?? "—"}</TableCell>
                       <TableCell className="tabular-nums">{r.values.registration_number ?? "—"}</TableCell>
                       <TableCell>{r.match ? t(`matchBy_${r.match.by}`) : "—"}</TableCell>
                       <TableCell><Badge variant={r.action === "skip" ? "secondary" : "default"}>{t(`action_${r.action}`)}</Badge></TableCell>
-                      <TableCell dir="rtl" className="text-xs">
+                      <TableCell dir="auto" className="text-xs">
                         {r.issues.map((i, n) => <p key={n} className={i.level === "error" ? "text-destructive" : "text-warning"}>{i.message}</p>)}
                       </TableCell>
                     </TableRow>
@@ -200,7 +200,7 @@ function ImportSummary({ result }: { result: JgImportResult }) {
         {result.failed.length ? (
           <div className="space-y-1">
             <p className="text-sm font-semibold text-destructive">{t("failedRows")}</p>
-            {result.failed.map((f) => <p key={f.line} className="text-xs text-destructive" dir="rtl">{t("lineN", { line: f.line })}: {f.message}</p>)}
+            {result.failed.map((f) => <p key={f.line} className="text-xs text-destructive" dir="auto">{t("lineN", { line: f.line })}: {f.message}</p>)}
           </div>
         ) : null}
         {result.credentials.length ? (
@@ -219,7 +219,7 @@ function ImportSummary({ result }: { result: JgImportResult }) {
                 {result.credentials.map((c) => (
                   <TableRow key={c.student_id}>
                     <TableCell className="tabular-nums">{c.line}</TableCell>
-                    <TableCell dir="rtl">{c.name}</TableCell>
+                    <TableCell dir="auto">{c.name}</TableCell>
                     <TableCell className="font-mono" dir="ltr">{c.username ?? "—"}</TableCell>
                     <TableCell className="font-mono" dir="ltr">{c.password ?? "—"}</TableCell>
                   </TableRow>

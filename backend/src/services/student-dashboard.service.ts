@@ -1,5 +1,6 @@
 import { supabase } from '../config/supabase'
 import { getMainSchoolId } from '../utils/campus.util'
+import { currentAcademicYearId } from '../utils/current-year'
 
 /** A rejected submission; `status` is the HTTP status to answer with. */
 export class SubmissionError extends Error {
@@ -8,15 +9,19 @@ export class SubmissionError extends Error {
   }
 }
 
+type StudentRowResult = { data: { section_id: string | null; school_id: string } | null; error: unknown }
+
 export class StudentDashboardService {
   /**
    * Get comprehensive dashboard overview for student
    * Includes: today's timetable, due assignments, recent feedback
    */
   async getDashboardOverview(studentId: string) {
+    // The student row is read once and shared (each part read it again before).
+    const student = await this.studentRow(studentId)
     const [todayTimetable, dueAssignments, recentFeedback, attendanceSummary] = await Promise.all([
-      this.getTodayTimetable(studentId),
-      this.getDueAssignments(studentId),
+      this.getTodayTimetable(studentId, student),
+      this.getDueAssignments(studentId, student),
       this.getRecentFeedback(studentId, 3),
       this.getAttendanceSummary(studentId)
     ])
@@ -32,15 +37,16 @@ export class StudentDashboardService {
   /**
    * Get today's timetable for student
    */
-  async getTodayTimetable(studentId: string) {
+  private async studentRow(studentId: string): Promise<StudentRowResult> {
+    const { data, error } = await supabase.from('students').select('section_id, school_id').eq('id', studentId).single()
+    return { data: data as any, error }
+  }
+
+  async getTodayTimetable(studentId: string, preloaded?: StudentRowResult) {
     console.log('📅 Getting today timetable for student:', studentId)
     
     // Get student's section and current academic year
-    const { data: student, error: studentError } = await supabase
-      .from('students')
-      .select('section_id, school_id')
-      .eq('id', studentId)
-      .single()
+    const { data: student, error: studentError } = preloaded ?? await this.studentRow(studentId)
 
     if (studentError) {
       console.error('❌ Error fetching student:', studentError)
@@ -56,23 +62,19 @@ export class StudentDashboardService {
     const mainSchoolId = await getMainSchoolId(student.school_id)
     console.log('📚 Student section_id:', student.section_id, 'school_id:', student.school_id, 'mainSchoolId:', mainSchoolId)
 
-    // Get current academic year from main school
-    const { data: academicYear, error: academicYearError } = await supabase
-      .from('academic_years')
-      .select('id')
-      .eq('school_id', mainSchoolId)
-      .eq('is_current', true)
-      .maybeSingle()
+    // Get current academic year from main school (cached, cleared on academic_years writes)
+    const { id: currentYearId, error: academicYearError } = await currentAcademicYearId(mainSchoolId)
 
     if (academicYearError) {
       console.error('❌ Error fetching academic year:', academicYearError)
       return []
     }
 
-    if (!academicYear) {
+    if (!currentYearId) {
       console.warn('⚠️ No current academic year found for school:', mainSchoolId)
       return []
     }
+    const academicYear = { id: currentYearId }
 
     console.log('📆 Current academic year:', academicYear.id)
 
@@ -257,12 +259,8 @@ export class StudentDashboardService {
   /**
    * Get assignments due in next 48 hours (Rosario gradebook_assignments)
    */
-  async getDueAssignments(studentId: string) {
-    const { data: student, error: studentError } = await supabase
-      .from('students')
-      .select('section_id, school_id')
-      .eq('id', studentId)
-      .single()
+  async getDueAssignments(studentId: string, preloaded?: StudentRowResult) {
+    const { data: student, error: studentError } = preloaded ?? await this.studentRow(studentId)
 
     if (studentError || !student?.section_id) return []
 
@@ -298,12 +296,13 @@ export class StudentDashboardService {
     }
 
     const assignmentIds = (assignments || []).map((a: any) => a.id)
-    const { data: submissions } = assignmentIds.length > 0
-      ? await supabase.from('student_assignments').select('assignment_id, submitted_at, status').in('assignment_id', assignmentIds).eq('student_id', studentId)
-      : { data: [] }
-    const { data: grades } = assignmentIds.length > 0
-      ? await supabase.from('gradebook_grades').select('assignment_id, points, comment, graded_at').in('assignment_id', assignmentIds).eq('student_id', studentId)
-      : { data: [] }
+    // Submissions and grades are independent: read together.
+    const [{ data: submissions }, { data: grades }] = assignmentIds.length > 0
+      ? await Promise.all([
+          supabase.from('student_assignments').select('assignment_id, submitted_at, status').in('assignment_id', assignmentIds).eq('student_id', studentId),
+          supabase.from('gradebook_grades').select('assignment_id, points, comment, graded_at').in('assignment_id', assignmentIds).eq('student_id', studentId),
+        ])
+      : [{ data: [] as any[] }, { data: [] as any[] }]
 
     const submissionsMap = new Map((submissions || []).map((s: any) => [s.assignment_id, s]))
     const gradesMap = new Map((grades || []).map((g: any) => [g.assignment_id, g]))
@@ -564,46 +563,28 @@ export class StudentDashboardService {
    * Get attendance summary for student
    */
   async getAttendanceSummary(studentId: string) {
-    // Get current academic year
-    const { data: student } = await supabase
-      .from('students')
-      .select('school_id, section_id')
-      .eq('id', studentId)
-      .single()
-
-    if (!student) {
-      return {
-        totalDays: 0,
-        presentDays: 0,
-        absentDays: 0,
-        lateDays: 0,
-        percentage: 0
-      }
+    const empty = { totalDays: 0, presentDays: 0, absentDays: 0, lateDays: 0, percentage: 0 }
+    // Counts per status (head queries, in parallel). Reading the rows stopped at 1,000 records,
+    // which one student passes within a year of period attendance.
+    const from = new Date(new Date().getFullYear(), 0, 1).toISOString()
+    const to = new Date().toISOString()
+    const count = (status?: string) => {
+      let q = supabase.from('attendance_records').select('id', { count: 'exact', head: true })
+        .eq('student_id', studentId).gte('attendance_date', from).lte('attendance_date', to)
+      if (status) q = q.eq('status', status)
+      return q
     }
-
-    // Get attendance records for current academic year
-    const { data: attendance, error } = await supabase
-      .from('attendance_records')
-      .select('status, attendance_date')
-      .eq('student_id', studentId)
-      .gte('attendance_date', new Date(new Date().getFullYear(), 0, 1).toISOString())
-      .lte('attendance_date', new Date().toISOString())
-
+    const [all, present, absent, late] = await Promise.all([count(), count('present'), count('absent'), count('late')])
+    const error = all.error || present.error || absent.error || late.error
     if (error) {
       console.error('Error fetching attendance:', error)
-      return {
-        totalDays: 0,
-        presentDays: 0,
-        absentDays: 0,
-        lateDays: 0,
-        percentage: 0
-      }
+      return empty
     }
 
-    const totalDays = (attendance || []).length
-    const presentDays = (attendance || []).filter((a: any) => a.status === 'present').length
-    const absentDays = (attendance || []).filter((a: any) => a.status === 'absent').length
-    const lateDays = (attendance || []).filter((a: any) => a.status === 'late').length
+    const totalDays = all.count || 0
+    const presentDays = present.count || 0
+    const absentDays = absent.count || 0
+    const lateDays = late.count || 0
 
     const percentage = totalDays > 0 ? Math.round((presentDays / totalDays) * 100) : 0
 

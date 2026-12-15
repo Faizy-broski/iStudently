@@ -96,7 +96,8 @@ export interface JgApproval extends JgInsightBase {
   status: 'not_approved' | 'matches' | 'changed'
   status_label?: string
   changes: { student_id: string; subject_id: string; name: string; subject: string; stage: number | 'round2' | 'cells'; approved: number | string | null; current: number | string | null }[]
-  log: { actor_id: string | null; actor_role: string | null; action: string; entity: string; student_id: string | null; before: unknown; after: unknown; created_at: string }[]
+  /** Mark changes since the approval: names and the mark's place, values only (no ids, since 2026-12). */
+  log: { actor_role: string | null; actor_name?: string; student_name?: string; target?: string | null; month?: number | null; action: string; entity: string; before: number | string | null; after: number | string | null; created_at: string }[]
 }
 export interface JgVerificationArchive extends JgInsightBase {
   codes: { code: string; student_id: string; scope: string; summary: Record<string, unknown>; issued_at: string; url: string }[]
@@ -256,7 +257,9 @@ export function jahbadhInsightApi(api: ApiClient) {
     /** Errors block publishing report cards (409 `audit_errors`). */
     entryAudit: (sectionId: string, campusId?: string | null) => api.get<JgEntryAudit>(`${sec(sectionId)}/entry-audit${q(campusId)}`),
     approval: (sectionId: string, campusId?: string | null) => api.get<JgApproval>(`${sec(sectionId)}/approval${q(campusId)}`),
-    approve: (sectionId: string, note?: string | null, campusId?: string | null) => api.post<JgApproval>(`${sec(sectionId)}/approval${q(campusId)}`, { note: note ?? null }),
+    /** Same 409 codes as publishing; resend with forceMissing once the admin confirmed the students without marks. */
+    approve: (sectionId: string, note?: string | null, campusId?: string | null, forceMissing = false) =>
+      api.post<JgApproval>(`${sec(sectionId)}/approval${q(campusId)}`, forceMissing ? { note: note ?? null, force_missing: true } : { note: note ?? null }),
     verificationArchive: (sectionId: string, campusId?: string | null) => api.get<JgVerificationArchive>(`${sec(sectionId)}/verification${q(campusId)}`),
     /** `scope`: 'final' or 'stageN' (as report cards). Returns student id → code. */
     issueVerificationCodes: (sectionId: string, scope: string = 'final', campusId?: string | null) => api.post<{ codes: Record<string, string> }>(`${sec(sectionId)}/verification${q(campusId)}`, { scope }),

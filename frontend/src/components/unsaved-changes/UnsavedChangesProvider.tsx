@@ -5,6 +5,7 @@ import {
   useCallback,
   useContext,
   useEffect,
+  useMemo,
   useRef,
   useState,
 } from 'react'
@@ -46,18 +47,44 @@ const UnsavedChangesContext = createContext<UnsavedChangesContextType>({
  */
 export const useUnsavedChanges = () => useContext(UnsavedChangesContext)
 
+/**
+ * For pages that track their own unsaved edits (autosaving grids, drafts with a Save button): the
+ * page is dirty exactly while `dirty` is true, so a successful save clears the "Leave site?" prompt
+ * and a failed one keeps it. Put `data-no-unsaved-warning` on the page's editable area so the
+ * automatic input/save-click detection leaves it to this flag.
+ */
+export function useUnsavedFlag(dirty: boolean) {
+  const { markDirty, markClean } = useUnsavedChanges()
+  useEffect(() => {
+    if (dirty) markDirty()
+    else markClean()
+  }, [dirty, markDirty, markClean])
+  useEffect(() => () => markClean(), [markClean])
+}
+
 // ─────────────────────────────────────────────────────────────────────────────
 // Provider
 // ─────────────────────────────────────────────────────────────────────────────
 
 interface Props {
   children: React.ReactNode
+  /**
+   * The school's `unsaved_changes_warning` plugin. The provider is always mounted (switching
+   * between a fragment and this provider when the setting arrived remounted the whole page tree
+   * and repeated every fetch); when off, nothing is ever marked dirty, so no prompt appears.
+   */
+  enabled?: boolean
 }
 
-export function UnsavedChangesProvider({ children }: Props) {
+export function UnsavedChangesProvider({ children, enabled = true }: Props) {
   // Use a ref so event-handler closures always see the latest value without
   // re-registering listeners on every toggle.
   const dirtyRef = useRef(false)
+  const enabledRef = useRef(enabled)
+  useEffect(() => {
+    enabledRef.current = enabled
+    if (!enabled) dirtyRef.current = false
+  }, [enabled])
 
   const [dialog, setDialog] = useState<{ open: boolean; href: string }>({
     open: false,
@@ -73,7 +100,7 @@ export function UnsavedChangesProvider({ children }: Props) {
   }, [pathname])
 
   const markDirty = useCallback(() => {
-    dirtyRef.current = true
+    if (enabledRef.current) dirtyRef.current = true
   }, [])
 
   const markClean = useCallback(() => {
@@ -102,6 +129,7 @@ export function UnsavedChangesProvider({ children }: Props) {
     }
 
     const onInput = (e: Event) => {
+      if (!enabledRef.current) return
       const target = e.target as HTMLElement
 
       // Skip search inputs
@@ -135,6 +163,8 @@ export function UnsavedChangesProvider({ children }: Props) {
     const onSaveClick = (e: Event) => {
       const target = (e.target as HTMLElement).closest('button, input[type="button"], input[type="submit"]')
       if (!target) return
+      // Areas that report their own state (useUnsavedFlag): a click is not a successful save.
+      if (target.closest('[data-no-unsaved-warning]')) return
 
       const isSubmitButton = target instanceof HTMLButtonElement && target.type === 'submit'
       const saveDataAttr = target.getAttribute('data-unsaved-save')
@@ -147,7 +177,9 @@ export function UnsavedChangesProvider({ children }: Props) {
         saveDataAttr === 'true' ||
         title.includes('save') ||
         text.includes('save') ||
-        value.includes('save')
+        value.includes('save') ||
+        // Arabic interface: «حفظ» / «احفظ».
+        /حفظ|احفظ/.test(title + text + value)
 
       if (isSaveButton) {
         dirtyRef.current = false
@@ -220,6 +252,9 @@ export function UnsavedChangesProvider({ children }: Props) {
     return () => document.removeEventListener('click', handler, true)
   }, [])
 
+  // Stable value: consumers re-render only when the functions change (never).
+  const contextValue = useMemo(() => ({ markDirty, markClean }), [markDirty, markClean])
+
   // ── Dialog handlers ────────────────────────────────────────────────────
 
   const handleConfirm = useCallback(() => {
@@ -234,7 +269,7 @@ export function UnsavedChangesProvider({ children }: Props) {
   }, [])
 
   return (
-    <UnsavedChangesContext.Provider value={{ markDirty, markClean }}>
+    <UnsavedChangesContext.Provider value={contextValue}>
       {children}
 
       <AlertDialog

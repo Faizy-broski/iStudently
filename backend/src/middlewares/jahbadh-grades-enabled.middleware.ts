@@ -2,9 +2,12 @@ import { Response, NextFunction } from 'express'
 import { AuthRequest } from './auth.middleware'
 import { supabase } from '../config/supabase'
 import { TtlCache } from '../utils/ttl-cache'
+import { onTableWrite } from '../utils/write-invalidation'
 
 // Plugin on/off changes only when an admin toggles it: cached 60s (see hifzi-enabled.middleware.ts).
 const pluginGateCache = new TtlCache<boolean>(60_000)
+// A module switched on/off applies at once: any backend write to school_settings clears it.
+onTableWrite(['school_settings'], () => pluginGateCache.clear())
 
 /**
  * Gates every Jahbadh grades route behind school_settings.active_plugins.jahbadh_grades (campus row
@@ -65,6 +68,7 @@ export async function requireJahbadhGradesEnabled(req: AuthRequest, res: Respons
 }
 
 const sessionCampusCache = new TtlCache<{ campus: string | null }>(60_000)
+onTableWrite(['jc_sessions'], () => sessionCampusCache.clear())
 const SESSION_PATH = /^\/sessions\/([0-9a-f-]{36})(?:\/|$)/i
 
 /**

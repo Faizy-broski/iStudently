@@ -100,7 +100,7 @@ export interface JcOverview {
   rights: { chief: boolean; roles: JcRole[]; manage: boolean; secret: boolean; entry: boolean; examday: boolean; view: boolean; unmasked: boolean }
   key_set: boolean
   grades: JcGrade[]
-  counts: { students: number; participating: number; numbered: number; placed: number; committees: number; capacity: number; special: number }
+  counts: { students: number; participating: number; numbered: number; placed: number; committees: number; capacity: number; special: number; /** Participating students without a national ID (since 2026-12). */ no_national_id?: number }
 }
 
 export interface JcStudent {
@@ -426,6 +426,8 @@ export function jahbadhControlApi(api: ApiClient) {
     grades: (sessionId: string) => api.get<JcGrade[]>(`${s(sessionId)}/grades`),
     setGrades: (sessionId: string, gradeLevelIds: string[], overrides: { grade_level_id: string; number_code?: number; subjects?: JcSubject[] }[] = []) =>
       api.put<JcGrade[]>(`${s(sessionId)}/grades`, { grade_level_ids: gradeLevelIds, overrides }),
+    /** Rebuilds the papers from the memo for the session's stage (409 has_scores once scores exist). */
+    refreshPapers: (sessionId: string) => api.post<JcGrade[]>(`${s(sessionId)}/grades/refresh-papers`, {}),
     students: (sessionId: string) => api.get<JcStudent[]>(`${s(sessionId)}/students`),
     pullStudents: (sessionId: string) => api.post<{ added: number; students: JcStudent[] }>(`${s(sessionId)}/students/pull`, {}),
     updateStudents: (sessionId: string, students: Partial<JcStudent>[]) => api.put<JcStudent[]>(`${s(sessionId)}/students`, { students }),
@@ -499,7 +501,7 @@ export function jahbadhControlApi(api: ApiClient) {
     timerMinutes: (sessionId: string, dayId: string) => api.get<JcTimerMinutes[]>(`${s(sessionId)}/examday/${id(dayId)}/timer-minutes`),
     saveTimerMinutes: (sessionId: string, dayId: string, body: { committee_id?: string | null; text: string; events?: unknown[] }) =>
       api.post<JcTimerMinutes[]>(`${s(sessionId)}/examday/${id(dayId)}/timer-minutes`, body),
-    audit: (sessionId: string) => api.get<{ id: number; action: string; entity: string; entity_id: string | null; actor_role: string | null; actor_name: string; created_at: string; after: unknown }[]>(`${s(sessionId)}/audit`),
+    audit: (sessionId: string) => api.get<{ id: number; action: string; entity: string; entity_id: string | null; actor_role: string | null; actor_name: string; created_at: string; before?: unknown; after: unknown }[]>(`${s(sessionId)}/audit`),
   }
 }
 

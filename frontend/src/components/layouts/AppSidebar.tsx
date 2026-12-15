@@ -36,6 +36,7 @@ import { useSidebarTheme } from '@/context/SidebarThemeContext'
 import { getWidgetData, type WeatherWidgetData } from '@/lib/api/weather'
 import { getAuthToken } from '@/lib/api/schools'
 import { Cloud } from 'lucide-react'
+import { withTimeout } from '@/lib/utils/with-timeout'
 
 // --- Context & Provider (Same as before) ---
 interface AppSidebarProps {
@@ -162,7 +163,12 @@ function SidebarHeader({ isCollapsed }: { isCollapsed: boolean }) {
 
   const [now, setNow] = React.useState(() => new Date())
   React.useEffect(() => {
-    const timer = setInterval(() => setNow(new Date()), 1000)
+    // The header shows hours and minutes: re-render only when the minute changes (it re-rendered
+    // the whole sidebar header every second).
+    const timer = setInterval(() => setNow((prev) => {
+      const d = new Date()
+      return d.getMinutes() === prev.getMinutes() && d.getHours() === prev.getHours() && d.getDate() === prev.getDate() ? prev : d
+    }), 1000)
     return () => clearInterval(timer)
   }, [])
 
@@ -196,7 +202,7 @@ function SidebarHeader({ isCollapsed }: { isCollapsed: boolean }) {
         return
       }
       try {
-        const all = await getMarkingPeriods(selectedCampus.id)
+        const all = await withTimeout(() => getMarkingPeriods(selectedCampus.id))
         if (!active) return
         const inYear = (all || []).filter(
           mp => mp.start_date && mp.start_date >= currentAcademicYear.start_date && mp.start_date <= currentAcademicYear.end_date
@@ -440,6 +446,7 @@ function SidebarHeader({ isCollapsed }: { isCollapsed: boolean }) {
 
 // Academic Year, Quarter & (for teachers) Course Period Selectors
 function AcademicSelectors() {
+  const ts = useTranslations('sidebarSel')
   const { profile } = useAuth()
   const locale = useLocale()
   const isAr = locale === 'ar'
@@ -515,7 +522,7 @@ function AcademicSelectors() {
     async function load() {
       setLoadingQ(true)
       try {
-        const all = await getMarkingPeriods(campusId || undefined)
+        const all = await withTimeout(() => getMarkingPeriods(campusId || undefined))
 
         if (!active) return
 
@@ -573,9 +580,9 @@ function AcademicSelectors() {
       try {
         // Filter by academic year only — courses may span Full Year or
         // different marking period types, so never filter by QTR id here.
-        const cps = await getMyCoursePeriods({
+        const cps = await withTimeout(() => getMyCoursePeriods({
           academic_year_id: selectedAcademicYear!,
-        })
+        }))
         if (!active) return
         setCoursePeriods(cps)
 
@@ -625,15 +632,15 @@ function AcademicSelectors() {
           disabled={loading || academicYears.length === 0}
         >
           <SelectTrigger className="h-8 border-0 bg-transparent text-white font-medium text-sm focus:ring-0 hover:bg-white/5 disabled:opacity-50 text-start flex-1">
-            <SelectValue placeholder={loading ? 'Loading...' : 'Select Year'}>
-              {loading ? 'Loading...' : (currentAcademicYear?.name || 'Select Year')}
+            <SelectValue placeholder={loading ? ts('loading') : ts('selectYear')}>
+              {loading ? ts('loading') : (currentAcademicYear?.name || ts('selectYear'))}
             </SelectValue>
           </SelectTrigger>
           <SelectContent>
             {academicYears.length === 0 ? (
               <div className="px-2 py-6 text-center text-sm text-gray-500">
-                <p className="mb-2">No academic years found.</p>
-                <p className="text-xs">Go to Settings → Academic Years to create one.</p>
+                <p className="mb-2">{ts('noYearsFound')}</p>
+                <p className="text-xs">{ts('noYearsHint')}</p>
               </div>
             ) : (
               academicYears.map((year) => (
@@ -641,7 +648,7 @@ function AcademicSelectors() {
                   <div className="flex items-center gap-2">
                     <span>{year.name}</span>
                     {year.is_current && (
-                      <span className="text-xs text-green-600 font-medium">Current</span>
+                      <span className="text-xs text-green-600 font-medium">{ts('current')}</span>
                     )}
                   </div>
                 </SelectItem>
@@ -661,15 +668,15 @@ function AcademicSelectors() {
           disabled={loadingQ}
         >
           <SelectTrigger className="h-8 border-0 bg-transparent text-white font-medium text-sm focus:ring-0 hover:bg-white/5 disabled:opacity-50 text-start flex-1">
-            <SelectValue placeholder={loadingQ ? 'Loading…' : 'No quarters'}>
-              {loadingQ ? 'Loading…' : (selectedQuarter?.title ?? (quarters.length === 0 ? 'No quarters' : 'Select Quarter'))}
+            <SelectValue placeholder={loadingQ ? ts('loading') : ts('noQuarters')}>
+              {loadingQ ? ts('loading') : (selectedQuarter?.title ?? (quarters.length === 0 ? ts('noQuarters') : ts('selectQuarter')))}
             </SelectValue>
           </SelectTrigger>
           <SelectContent>
             {quarters.length === 0 ? (
               <div className="px-2 py-4 text-center text-sm text-gray-500">
-                <p>No quarters defined.</p>
-                <p className="text-xs mt-1">Add QTR periods in Marking Periods.</p>
+                <p>{ts('noQuartersDefined')}</p>
+                <p className="text-xs mt-1">{ts('noQuartersHint')}</p>
               </div>
             ) : (
               quarters.map((q) => (
@@ -679,7 +686,7 @@ function AcademicSelectors() {
                     {q.start_date && q.end_date &&
                       new Date().toISOString().split('T')[0] >= q.start_date &&
                       new Date().toISOString().split('T')[0] <= q.end_date && (
-                        <span className="text-xs text-green-500 font-medium">Active</span>
+                        <span className="text-xs text-green-500 font-medium">{ts('active')}</span>
                       )}
                   </div>
                 </SelectItem>
@@ -711,16 +718,16 @@ function AcademicSelectors() {
             disabled={loadingCp || !selectedAcademicYear}
           >
             <SelectTrigger className="h-8 border-0 bg-transparent text-white font-medium text-sm focus:ring-0 hover:bg-white/5 disabled:opacity-50 text-start flex-1">
-              <SelectValue placeholder={loadingCp ? 'Loading…' : 'Select Course'}>
+              <SelectValue placeholder={loadingCp ? ts('loading') : ts('selectCourse')}>
                 {loadingCp
-                  ? 'Loading…'
-                  : (selectedCoursePeriod?.short_name || selectedCoursePeriod?.title || (coursePeriods.length === 0 ? 'No courses' : 'Select Course'))}
+                  ? ts('loading')
+                  : (selectedCoursePeriod?.short_name || selectedCoursePeriod?.title || (coursePeriods.length === 0 ? ts('noCourses') : ts('selectCourse')))}
               </SelectValue>
             </SelectTrigger>
             <SelectContent>
               {coursePeriods.length === 0 ? (
                 <div className="px-2 py-4 text-center text-sm text-gray-500">
-                  <p>No course periods found.</p>
+                  <p>{ts('noCoursePeriods')}</p>
                 </div>
               ) : (
                 coursePeriods.map((cp) => (
@@ -744,6 +751,7 @@ function AcademicSelectors() {
 
 // Parent: Child + Academic Year + Quarter selectors (parent role only)
 function ParentSelectors() {
+  const ts = useTranslations('sidebarSel')
   const { profile } = useAuth()
   const locale = useLocale()
   const isAr = locale === 'ar'
@@ -808,7 +816,7 @@ function ParentSelectors() {
     async function load() {
       setLoadingQ(true)
       try {
-        const all = await getMarkingPeriods(childCampusId || undefined)
+        const all = await withTimeout(() => getMarkingPeriods(childCampusId || undefined))
 
         if (!active) return
 
@@ -869,20 +877,20 @@ function ParentSelectors() {
           disabled={isLoadingStudents || students.length === 0}
         >
           <SelectTrigger className="h-8 border-0 bg-transparent text-white font-medium text-sm focus:ring-0 hover:bg-white/5 disabled:opacity-50 text-start flex-1">
-            <SelectValue placeholder={isLoadingStudents ? 'Loading...' : 'Select Child'}>
+            <SelectValue placeholder={isLoadingStudents ? ts('loading') : ts('selectChild')}>
               {isLoadingStudents
-                ? 'Loading...'
+                ? ts('loading')
                 : selectedStudentData
                   ? `${selectedStudentData.first_name} ${selectedStudentData.last_name}`
                   : students.length === 0
-                    ? 'No children'
-                    : 'Select Child'}
+                    ? ts('noChildren')
+                    : ts('selectChild')}
             </SelectValue>
           </SelectTrigger>
           <SelectContent>
             {students.length === 0 ? (
               <div className="px-2 py-4 text-center text-sm text-gray-500">
-                <p>No students linked.</p>
+                <p>{ts('noStudentsLinked')}</p>
               </div>
             ) : (
               students.map((student) => (
@@ -910,8 +918,8 @@ function ParentSelectors() {
           disabled={academicLoading}
         >
           <SelectTrigger className="h-8 border-0 bg-transparent text-white font-medium text-sm focus:ring-0 hover:bg-white/5 disabled:opacity-50 text-start flex-1">
-            <SelectValue placeholder={academicLoading ? 'Loading...' : 'No year'}>
-              {academicLoading ? 'Loading...' : (currentAcademicYear?.name || 'Select Year')}
+            <SelectValue placeholder={academicLoading ? ts('loading') : ts('noYear')}>
+              {academicLoading ? ts('loading') : (currentAcademicYear?.name || ts('selectYear'))}
             </SelectValue>
           </SelectTrigger>
           <SelectContent>
@@ -920,7 +928,7 @@ function ParentSelectors() {
                 <div className="flex items-center gap-2">
                   <span>{year.name}</span>
                   {year.is_current && (
-                    <span className="text-xs text-green-600 font-medium">Current</span>
+                    <span className="text-xs text-green-600 font-medium">{ts('current')}</span>
                   )}
                 </div>
               </SelectItem>
@@ -939,14 +947,14 @@ function ParentSelectors() {
           disabled={loadingQ}
         >
           <SelectTrigger className="h-8 border-0 bg-transparent text-white font-medium text-sm focus:ring-0 hover:bg-white/5 disabled:opacity-50 text-start flex-1">
-            <SelectValue placeholder={loadingQ ? 'Loading…' : 'No quarters'}>
-              {loadingQ ? 'Loading…' : (selectedQuarter?.title ?? (quarters.length === 0 ? 'No quarters' : 'Select Quarter'))}
+            <SelectValue placeholder={loadingQ ? ts('loading') : ts('noQuarters')}>
+              {loadingQ ? ts('loading') : (selectedQuarter?.title ?? (quarters.length === 0 ? ts('noQuarters') : ts('selectQuarter')))}
             </SelectValue>
           </SelectTrigger>
           <SelectContent>
             {quarters.length === 0 ? (
               <div className="px-2 py-4 text-center text-sm text-gray-500">
-                <p>No quarters defined.</p>
+                <p>{ts('noQuartersDefined')}</p>
               </div>
             ) : (
               quarters.map((q) => (
@@ -956,7 +964,7 @@ function ParentSelectors() {
                     {q.start_date && q.end_date &&
                       new Date().toISOString().split('T')[0] >= q.start_date &&
                       new Date().toISOString().split('T')[0] <= q.end_date && (
-                        <span className="text-xs text-green-500 font-medium">Active</span>
+                        <span className="text-xs text-green-500 font-medium">{ts('active')}</span>
                       )}
                   </div>
                 </SelectItem>
@@ -971,6 +979,7 @@ function ParentSelectors() {
 
 // Campus Switcher Component (replaces school switcher)
 function CampusSelector() {
+  const ts = useTranslations('sidebarSel')
   const { profile } = useAuth()
   const campusContext = useCampus()
   const locale = useLocale()
@@ -989,7 +998,7 @@ function CampusSelector() {
       <div className="px-3 mb-2">
         <div className="flex items-center gap-2 px-3 py-2 bg-white/10 rounded-lg border border-white/20">
           <Building2 className="h-4 w-4 text-white/80 shrink-0 animate-pulse" />
-          <span className="text-white/60 text-sm">Loading...</span>
+          <span className="text-white/60 text-sm">{ts('loading')}</span>
         </div>
       </div>
     )
@@ -1001,7 +1010,7 @@ function CampusSelector() {
       <div className="px-3 mb-2">
         <div className="flex items-center gap-2 px-3 py-2 bg-orange-500/20 rounded-lg border border-orange-500/30">
           <Building2 className="h-4 w-4 text-orange-300 shrink-0" />
-          <span className="text-orange-200 text-sm">No campuses</span>
+          <span className="text-orange-200 text-sm">{ts('noCampuses')}</span>
         </div>
       </div>
     )
@@ -1026,7 +1035,7 @@ function CampusSelector() {
         >
           <SelectTrigger className="h-8 border-0 bg-transparent text-white font-medium text-sm focus:ring-0 hover:bg-white/5 text-start flex-1 truncate">
             <SelectValue placeholder="Select Campus">
-              {selectedCampus?.name || 'Select Campus'}
+              {selectedCampus?.name || ts('selectCampus')}
             </SelectValue>
           </SelectTrigger>
           <SelectContent>

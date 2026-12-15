@@ -18,11 +18,13 @@ import {
   type JgRubric, type JgStudent, type JgSubjectAnalysisResponse, type JgTest,
 } from "@/lib/api/jahbadh-grades"
 import {
-  analyzeTest, fmtMark, fmtPct, jgAssessmentContent, JG_BLOOM_LEVELS, JG_DEFAULT_RUBRIC,
+  activeMonths, analyzeTest, fmtMark, fmtPct, jgAssessmentContent, JG_BLOOM_LEVELS, JG_DEFAULT_RUBRIC,
   JG_ITEM_VERDICTS_AR, JG_RELIABILITY_AR, JG_RUBRIC_LEVELS_AR, rubricMark, type JgBloomLevel, type JgRubricCriterion,
 } from "@/lib/jahbadh"
 import { cn } from "@/lib/utils"
 import { JgBlocked, ResultChip, SectionPage, ShareBar, Tile, useJgContext, useSectionResource, type JgBase } from "./shared"
+import { jcConfirm } from "./dialogs"
+import { JgDateInput } from "./DateInput"
 
 const NONE = "__none__"
 const pct = (p: number | null | undefined) => (p === null || p === undefined ? "—" : fmtPct(p))
@@ -103,7 +105,7 @@ function AnalysisBody({ sectionId, campusId }: { sectionId: string; campusId: st
           <CardContent className="space-y-2">
             {a.bands.map((b) => (
               <div key={b.label} className="grid grid-cols-[6rem_7rem_1fr_3rem] items-center gap-2 text-sm">
-                <span className="font-semibold" dir="rtl">{b.label}</span>
+                <span className="font-semibold" dir="auto">{b.label}</span>
                 <span className="text-xs text-muted-foreground tabular-nums">{fmtMark(Math.round(b.from * 10) / 10)} – {b.to === null ? fmtMark(x.measure.max) : fmtMark(Math.round((b.to - 0.01) * 100) / 100)}</span>
                 <ShareBar value={b.share} />
                 <span className="text-end tabular-nums">{b.count}</span>
@@ -118,7 +120,7 @@ function AnalysisBody({ sectionId, campusId }: { sectionId: string; campusId: st
         </Card>
         <Card>
           <CardHeader><CardTitle className="text-base">{t("autoReading")}</CardTitle></CardHeader>
-          <CardContent className="space-y-2 text-sm leading-6" dir="rtl">
+          <CardContent className="space-y-2 text-sm leading-6" dir="auto">
             {x.reading.map((line, i) => <p key={i}>• {line}</p>)}
             {a.comparison && x.compare ? (
               <div className="mt-3 rounded-lg bg-muted p-3 text-xs" dir="auto">
@@ -135,11 +137,11 @@ function AnalysisBody({ sectionId, campusId }: { sectionId: string; campusId: st
       <div className="grid gap-4 md:grid-cols-2">
         <Card>
           <CardHeader><CardTitle className="text-base">🏆 {t("topStudents")}</CardTitle></CardHeader>
-          <CardContent className="space-y-1 text-sm">{a.top.map((s, i) => <div key={i} className="flex justify-between"><span dir="rtl">{s.name}</span><span className="tabular-nums">{fmtMark(s.value)}</span></div>)}</CardContent>
+          <CardContent className="space-y-1 text-sm">{a.top.map((s, i) => <div key={i} className="flex justify-between"><span dir="auto">{s.name}</span><span className="tabular-nums">{fmtMark(s.value)}</span></div>)}</CardContent>
         </Card>
         <Card>
           <CardHeader><CardTitle className="text-base">{t("remedialList", { count: a.remedial.length })}</CardTitle></CardHeader>
-          <CardContent className="space-y-1 text-sm">{a.remedial.map((s, i) => <div key={i} className="flex justify-between"><span dir="rtl">{s.name}</span><span className="tabular-nums text-destructive">{fmtMark(s.value)}</span></div>)}</CardContent>
+          <CardContent className="space-y-1 text-sm">{a.remedial.map((s, i) => <div key={i} className="flex justify-between"><span dir="auto">{s.name}</span><span className="tabular-nums text-destructive">{fmtMark(s.value)}</span></div>)}</CardContent>
         </Card>
       </div>
     </div>
@@ -205,7 +207,7 @@ function TestBody({ sectionId, campusId }: { sectionId: string; campusId: string
     list.mutate()
   }
   const remove = async () => {
-    if (!form?.id || !confirm(t("confirmDelete"))) return
+    if (!form?.id || !(await jcConfirm(t("confirmDelete")))) return
     const res = await jgApi.deleteTest(sectionId, form.id, campusId)
     if (!res.success) return toast.error(res.error)
     setForm(null)
@@ -248,7 +250,7 @@ function TestBody({ sectionId, campusId }: { sectionId: string; campusId: string
       <Card>
         <CardContent className="grid gap-3 pt-6 md:grid-cols-4">
           <div className="space-y-1 md:col-span-2"><Label htmlFor="tname">{t("testName")}</Label><Input id="tname" dir="auto" value={form.name} onChange={(e) => setForm({ ...form, name: e.target.value })} /></div>
-          <div className="space-y-1"><Label htmlFor="tdate">{t("date")}</Label><Input id="tdate" type="date" value={form.test_date} onChange={(e) => setForm({ ...form, test_date: e.target.value })} /></div>
+          <div className="space-y-1"><Label htmlFor="tdate">{t("date")}</Label><JgDateInput id="tdate" value={form.test_date} onChange={(v) => setForm({ ...form, test_date: v })} /></div>
           <div className="space-y-1">
             <Label>{t("subject")}</Label>
             <Select value={form.jg_subject_id ?? NONE} onValueChange={(v) => setForm({ ...form, jg_subject_id: v === NONE ? null : v })}>
@@ -300,7 +302,7 @@ function TestBody({ sectionId, campusId }: { sectionId: string; campusId: string
               return (
                 <tr key={s.id} className="even:bg-muted/30">
                   <td className="border p-1 text-center tabular-nums">{i + 1}</td>
-                  <td className="border p-1 whitespace-nowrap" dir="rtl">{s.name}</td>
+                  <td className="border p-1 whitespace-nowrap" dir="auto">{s.name}</td>
                   {form.questions.map((q, j) => {
                     const v = form.scores[s.id]?.[j] ?? ""
                     const bad = v !== "" && (!(Number(v) >= 0) || Number(v) > (Number(q.max) || 0))
@@ -352,7 +354,7 @@ function TestBody({ sectionId, campusId }: { sectionId: string; campusId: string
           <CardContent className="space-y-2">
             {a.bloom.map((b) => (
               <div key={b.level} className="grid grid-cols-[5rem_3rem_1fr_3rem] items-center gap-2 text-sm">
-                <span dir="rtl">{b.level}</span><span className="text-xs text-muted-foreground tabular-nums">{b.questions}</span>
+                <span dir="auto">{b.level}</span><span className="text-xs text-muted-foreground tabular-nums">{b.questions}</span>
                 <ShareBar value={b.mastery} /><span className="text-end tabular-nums">{pct(b.mastery)}</span>
               </div>
             ))}
@@ -418,7 +420,7 @@ function RubricBody({ sectionId, campusId }: { sectionId: string; campusId: stri
     list.mutate()
   }
   const remove = async () => {
-    if (!form?.id || !confirm(t("confirmDelete"))) return
+    if (!form?.id || !(await jcConfirm(t("confirmDelete")))) return
     const res = await jgApi.deleteRubric(sectionId, form.id, campusId)
     if (!res.success) return toast.error(res.error)
     setForm(null)
@@ -509,7 +511,7 @@ function RubricBody({ sectionId, campusId }: { sectionId: string; campusId: stri
               return (
                 <tr key={s.id} className="even:bg-muted/30">
                   <td className="border p-1 text-center tabular-nums">{i + 1}</td>
-                  <td className="border p-1 whitespace-nowrap" dir="rtl">{s.name}</td>
+                  <td className="border p-1 whitespace-nowrap" dir="auto">{s.name}</td>
                   {form.criteria.map((_, j) => (
                     <td key={j} className="border p-0">
                       <Select value={lv[j] ? String(lv[j]) : NONE} onValueChange={(v) => setLevel(s.id, j, v === NONE ? null : Number(v))}>
@@ -519,7 +521,7 @@ function RubricBody({ sectionId, campusId }: { sectionId: string; campusId: stri
                     </td>
                   ))}
                   <td className="border p-1 text-center font-bold tabular-nums">{fmtMark(r.mark)}</td>
-                  <td className="border p-1 text-center" dir="rtl">{r.level ?? ""}</td>
+                  <td className="border p-1 text-center" dir="auto">{r.level ?? ""}</td>
                 </tr>
               )
             })}
@@ -537,9 +539,13 @@ function ApplyDialog({ sectionId, campusId, rubricId, max, onClose }: { sectionI
   const [subject, setSubject] = useState<string | null>(null)
   const grid = useSWR(subject ? ["jg-grid", sectionId, subject, campusId] : null, async () => (await jgApi.grid(sectionId, subject!, campusId)).data)
   const [component, setComponent] = useState<string | null>(null)
+  const [month, setMonth] = useState<number | null>(null)
   const comp = grid.data?.subject.components.find((c) => c.id === component)
+  // A monthly component takes the rubric mark into one month of the monthly log (issue 32).
+  const monthNames = comp?.monthly_kind ? grid.data?.settings.month_names[comp.stage - 1] ?? [] : []
+  const months = comp?.monthly_kind ? activeMonths(monthNames) : []
   const apply = async () => {
-    const res = await jgApi.applyRubric(sectionId, rubricId, subject!, component!, campusId)
+    const res = await jgApi.applyRubric(sectionId, rubricId, subject!, component!, campusId, comp?.monthly_kind ? month : null)
     if (!res.success) return toast.error(res.error)
     toast.success(t("rubricApplied", { count: res.data!.applied, component: res.data!.component }))
     onClose()
@@ -553,19 +559,25 @@ function ApplyDialog({ sectionId, campusId, rubricId, max, onClose }: { sectionI
             <SelectTrigger><SelectValue placeholder={t("subject")} /></SelectTrigger>
             <SelectContent>{overview.data?.subjects.filter((s) => s.can_enter).map((s) => <SelectItem key={s.id} value={s.id}>{s.short_name}</SelectItem>)}</SelectContent>
           </Select>
-          <Select value={component ?? undefined} onValueChange={setComponent} disabled={!grid.data}>
+          <Select value={component ?? undefined} onValueChange={(v) => { setComponent(v); setMonth(null) }} disabled={!grid.data}>
             <SelectTrigger><SelectValue placeholder={t("component")} /></SelectTrigger>
             <SelectContent>
-              {grid.data?.subject.components.filter((c) => !grid.data!.locked_stages.includes(c.stage)).map((c) => (
+              {grid.data?.subject.components.filter((c) => !grid.data!.locked_stages.includes(c.stage) && !c.subitems.length).map((c) => (
                 <SelectItem key={c.id} value={c.id}>{grid.data!.rule.stage_names[c.stage - 1]} — {c.name} ({fmtMark(c.max_score)})</SelectItem>
               ))}
             </SelectContent>
           </Select>
+          {comp?.monthly_kind ? (
+            <Select value={month === null ? undefined : String(month)} onValueChange={(v) => setMonth(Number(v))}>
+              <SelectTrigger><SelectValue placeholder={t("qg_month")} /></SelectTrigger>
+              <SelectContent>{months.map((i) => <SelectItem key={i} value={String(i)}>{monthNames[i]}</SelectItem>)}</SelectContent>
+            </Select>
+          ) : null}
           {comp && comp.max_score !== max ? <p className="text-xs text-muted-foreground">{t("rubricScaled", { from: fmtMark(max), to: fmtMark(comp.max_score) })}</p> : null}
         </div>
         <DialogFooter>
           <Button variant="outline" onClick={onClose}>{t("cancel")}</Button>
-          <Button disabled={!component} onClick={apply}>{t("apply")}</Button>
+          <Button disabled={!component || (!!comp?.monthly_kind && month === null)} onClick={apply}>{t("apply")}</Button>
         </DialogFooter>
       </DialogContent>
     </Dialog>

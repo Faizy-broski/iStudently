@@ -1378,117 +1378,71 @@ export class LibraryService {
    */
   async getLibraryStats(schoolId: string, userRole?: string, campusId?: string) {
     const schoolIds = await this.resolveSchoolIds(schoolId, userRole, campusId);
-
-    // Get total books count
-    const { count: totalBooks } = await supabase
-      .from('library_books')
-      .select('*', { count: 'exact', head: true })
-      .in('school_id', schoolIds);
-
-    // Get total copies and available copies
-    const { data: copies } = await supabase
-      .from('library_book_copies')
-      .select('status')
-      .in('school_id', schoolIds);
-
-    const totalCopies = copies?.length || 0;
-    const availableCopies = copies?.filter(c => c.status === 'available').length || 0;
-    const issuedCopies = copies?.filter(c => c.status === 'issued').length || 0;
-    const lostCopies = copies?.filter(c => c.status === 'lost').length || 0;
-
-    // Get active loans count
-    const { count: activeLoans } = await supabase
-      .from('library_loans')
-      .select('*', { count: 'exact', head: true })
-      .in('school_id', schoolIds)
-      .eq('status', 'active');
-
-    // Get overdue loans count
     const today = new Date().toISOString();
-    const { count: overdueLoans } = await supabase
-      .from('library_loans')
-      .select('*', { count: 'exact', head: true })
-      .in('school_id', schoolIds)
-      .eq('status', 'active')
-      .lt('due_date', today);
 
-    // Get fines data
-    const { data: fines } = await supabase
-      .from('library_fines')
-      .select('amount, paid')
-      .in('school_id', schoolIds);
-
-    const totalFinesCollected = fines?.filter(f => f.paid).reduce((sum, f) => sum + f.amount, 0) || 0;
-    const pendingFines = fines?.filter(f => !f.paid).reduce((sum, f) => sum + f.amount, 0) || 0;
-
-    // Get recent loans for dashboard
-    const { data: recentLoans } = await supabase
-      .from('library_loans')
-      .select(`
-        id, issue_date, due_date, status,
+    // Every figure is independent: one parallel round instead of nine sequential reads. Copies are
+    // counted with head queries (the old row fetch stopped at 1,000 rows); fines are read in pages.
+    const countCopies = (status?: string) => {
+      let q = supabase.from('library_book_copies').select('id', { count: 'exact', head: true }).in('school_id', schoolIds);
+      if (status) q = q.eq('status', status);
+      return q.then((r) => r.count || 0);
+    };
+    const loanSelect = `
+        id, issue_date, due_date, status, student_id,
         book_copy:library_book_copies(
           accession_number,
           book:library_books(title)
         )
-      `)
-      .in('school_id', schoolIds)
-      .order('issue_date', { ascending: false })
-      .limit(5);
+      `;
+    const [
+      totalBooks, totalCopies, availableCopies, issuedCopies, lostCopies,
+      { count: activeLoans }, { count: overdueLoans }, fines, { data: recentLoans }, { data: overdueList },
+    ] = await Promise.all([
+      supabase.from('library_books').select('id', { count: 'exact', head: true }).in('school_id', schoolIds).then((r) => r.count || 0),
+      countCopies(),
+      countCopies('available'),
+      countCopies('issued'),
+      countCopies('lost'),
+      supabase.from('library_loans').select('id', { count: 'exact', head: true }).in('school_id', schoolIds).eq('status', 'active'),
+      supabase.from('library_loans').select('id', { count: 'exact', head: true }).in('school_id', schoolIds).eq('status', 'active').lt('due_date', today),
+      this.allFines(schoolIds),
+      supabase.from('library_loans').select(loanSelect).in('school_id', schoolIds).order('issue_date', { ascending: false }).limit(5),
+      supabase.from('library_loans').select(loanSelect).in('school_id', schoolIds).eq('status', 'active').lt('due_date', today).order('due_date', { ascending: true }).limit(5),
+    ]);
 
-    // Get student info for recent loans
-    const studentIds = recentLoans?.map((l: any) => l.student_id).filter(Boolean) || [];
-    const { data: profiles } = await supabase
-      .from('profiles')
-      .select('id, first_name, last_name')
-      .in('id', studentIds);
+    const totalFinesCollected = fines.filter(f => f.paid).reduce((sum, f) => sum + Number(f.amount || 0), 0);
+    const pendingFines = fines.filter(f => !f.paid).reduce((sum, f) => sum + Number(f.amount || 0), 0);
 
-    const profileMap = new Map(profiles?.map(p => [p.id, p]) || []);
+    // One name lookup for both lists (borrowers are profiles).
+    const borrowerIds = [...new Set([...(recentLoans || []), ...(overdueList || [])].map((l: any) => l.student_id).filter(Boolean))];
+    const { data: profiles } = borrowerIds.length
+      ? await supabase.from('profiles').select('id, first_name, last_name').in('id', borrowerIds)
+      : { data: [] as { id: string; first_name: string; last_name: string }[] };
+    const profileMap = new Map((profiles || []).map(p => [p.id, p]));
+    const nameOf = (id: string | null | undefined) => {
+      const p = id ? profileMap.get(id) : undefined;
+      return p ? `${p.first_name} ${p.last_name}` : 'Unknown';
+    };
 
     const recentLoansFormatted = (recentLoans || []).map((loan: any) => ({
       id: loan.id,
       book_title: loan.book_copy?.book?.title || 'Unknown',
+      student_name: nameOf(loan.student_id),
       issue_date: loan.issue_date,
       due_date: loan.due_date,
       status: loan.status,
     }));
 
-    // Get overdue books list for dashboard
-    const { data: overdueList } = await supabase
-      .from('library_loans')
-      .select(`
-        id, issue_date, due_date, student_id,
-        book_copy:library_book_copies(
-          accession_number,
-          book:library_books(title)
-        )
-      `)
-      .in('school_id', schoolIds)
-      .eq('status', 'active')
-      .lt('due_date', today)
-      .order('due_date', { ascending: true })
-      .limit(5);
-
-    const overdueStudentIds = overdueList?.map((l: any) => l.student_id).filter(Boolean) || [];
-    const { data: overdueProfiles } = await supabase
-      .from('profiles')
-      .select('id, first_name, last_name')
-      .in('id', overdueStudentIds.length ? overdueStudentIds : ['none']);
-
-    const overdueProfileMap = new Map(overdueProfiles?.map(p => [p.id, p]) || []);
-
-    const overdueListFormatted = (overdueList || []).map((loan: any) => {
-      const profile = overdueProfileMap.get(loan.student_id);
-      return {
-        id: loan.id,
-        book_title: loan.book_copy?.book?.title || 'Unknown',
-        student_name: profile ? `${profile.first_name} ${profile.last_name}` : 'Unknown',
-        due_date: loan.due_date,
-        days_overdue: Math.ceil((new Date().getTime() - new Date(loan.due_date).getTime()) / (1000 * 60 * 60 * 24)),
-      };
-    });
+    const overdueListFormatted = (overdueList || []).map((loan: any) => ({
+      id: loan.id,
+      book_title: loan.book_copy?.book?.title || 'Unknown',
+      student_name: nameOf(loan.student_id),
+      due_date: loan.due_date,
+      days_overdue: Math.ceil((new Date().getTime() - new Date(loan.due_date).getTime()) / (1000 * 60 * 60 * 24)),
+    }));
 
     return {
-      total_books: totalBooks || 0,
+      total_books: totalBooks,
       total_copies: totalCopies,
       available_copies: availableCopies,
       issued_copies: issuedCopies,
@@ -1500,6 +1454,18 @@ export class LibraryService {
       recent_loans: recentLoansFormatted,
       overdue_list: overdueListFormatted,
     };
+  }
+
+  /** Every fine row of the schools (amount, paid), read 1,000 at a time. */
+  private async allFines(schoolIds: string[]): Promise<{ amount: number; paid: boolean }[]> {
+    const out: { amount: number; paid: boolean }[] = [];
+    for (let from = 0; ; from += 1000) {
+      const { data, error } = await supabase.from('library_fines').select('id, amount, paid').in('school_id', schoolIds).order('id').range(from, from + 999);
+      if (error || !data) break;
+      out.push(...(data as any[]));
+      if (data.length < 1000) break;
+    }
+    return out;
   }
 
   // ============================================================================

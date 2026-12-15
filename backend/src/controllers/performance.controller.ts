@@ -187,7 +187,7 @@ export async function getMyScore(req: Request, res: Response): Promise<void> {
     const profile = (req as AuthRequest).profile
     if (!profile) { res.status(401).json({ success: false, error: 'Unauthorized' }); return }
 
-    const data = await svc.getMyScore(profile.id, profile.school_id)
+    const data = await svc.getMyScore(profile.id, profile.school_id, profile.campus_id ?? null)
     res.json({ success: true, data })
   } catch (err: any) {
     if (err.message === 'Staff record not found for this profile') {

@@ -598,19 +598,39 @@ const MONTHS: [RegExp, number][] = [
 export const calendarMonthOf = (name: string) => MONTHS.find(([re]) => re.test(name.trim()))?.[1] ?? null
 
 /** Absence days (غ unexcused + ع excused) per student in the named month, from jg_daily_attendance. */
-async function monthAbsence(ctx: JgSectionContext, monthName: string): Promise<Map<string, number> | null> {
+async function monthAbsence(ctx: JgSectionContext, monthName: string, stage?: number): Promise<Map<string, number> | null> {
   const month = calendarMonthOf(monthName)
   if (!month) return null
-  const { data, error } = await supabase
-    .from('jg_daily_attendance')
-    .select('student_id, att_date, code')
-    .eq('section_id', ctx.section.id)
-    .eq('academic_year_id', ctx.yearId)
-    .in('code', ['غ', 'ع'])
-  if (error) return isNotMigrated(error) ? null : Promise.reject(error)
+  // A month split between two stages (the memo's «أبريل» ends stage 2 and starts stage 3) counts only
+  // the days of this stage, from the attendance calendar's stage starts (test report issue 14).
+  let from: string | null = null
+  let before: string | null = null
+  if (stage) {
+    const { getCalendar } = await import('./attendance.service')
+    const cal = await getCalendar(ctx.rootId, ctx.yearId).catch(() => null)
+    from = cal?.stage_starts[stage - 1] ?? null
+    before = cal?.stage_starts.slice(stage).find((d) => !!d) ?? null
+  }
+  // Paged: a year of absences for a big section passes PostgREST's 1000-row cap.
+  const rows: { student_id: string; att_date: string }[] = []
+  for (let from = 0; from < 100_000; from += 1000) {
+    const { data, error } = await supabase
+      .from('jg_daily_attendance')
+      .select('student_id, att_date, code')
+      .eq('section_id', ctx.section.id)
+      .eq('academic_year_id', ctx.yearId)
+      .in('code', ['غ', 'ع'])
+      .order('att_date')
+      .range(from, from + 999)
+    if (error) return isNotMigrated(error) ? null : Promise.reject(error)
+    rows.push(...((data ?? []) as { student_id: string; att_date: string }[]))
+    if ((data ?? []).length < 1000) break
+  }
   const out = new Map<string, number>()
-  for (const r of (data ?? []) as { student_id: string; att_date: string }[]) {
+  for (const r of rows) {
     if (Number(String(r.att_date).slice(5, 7)) !== month) continue
+    const day = String(r.att_date).slice(0, 10)
+    if ((from && day < from) || (before && day >= before)) continue
     out.set(r.student_id, (out.get(r.student_id) ?? 0) + 1)
   }
   return out
@@ -636,6 +656,8 @@ export interface JgMonthlyCards extends ReturnType<typeof sectionInfo> {
   month_name: string
   months: { idx: number; name: string }[]
   cards: JgMonthlyCard[]
+  /** Students left out: no mark and no absence this month (one summary page instead of empty cards; issue 36). */
+  skipped: { list_number: number; name: string }[]
 }
 
 export async function getMonthlyCards(
@@ -653,9 +675,10 @@ export async function getMonthlyCards(
   if (!active.includes(monthIdx)) throw new JgError(400, 'This month is not in use («—»)', 'month_unused')
   const prevIdx = active[active.indexOf(monthIdx) - 1] ?? null
   const subjects = ctx.grade.subjects.map((s) => ({ s, comps: monthComponents(s, stage) })).filter((x) => x.comps.length)
-  const [{ students, marks }, absence] = await Promise.all([computeSection(ctx), monthAbsence(ctx, names[monthIdx])])
+  const [{ students, marks }, absence] = await Promise.all([computeSection(ctx), monthAbsence(ctx, names[monthIdx], stage)])
   const code = ctx.grade.rule.grade_code
   const cards: JgMonthlyCard[] = []
+  const skipped: JgMonthlyCards['skipped'] = []
   students.forEach((st, i) => {
     const listNumber = i + 1
     if (range.from && listNumber < range.from) return
@@ -675,9 +698,14 @@ export async function getMonthlyCards(
       } as JgMonthlyCard['subjects'][number]
     })
     const pct = total === null || !max ? null : (total as number) / max
+    const absenceDays = absence ? absence.get(st.student.id) ?? 0 : null
+    if (total === null && !rows.some((r) => r.absent) && !absenceDays) {
+      skipped.push({ list_number: listNumber, name: st.student.name })
+      return
+    }
     cards.push({
       student: st.student, learner: learnerWord(code, st.student.gender ?? undefined), list_number: listNumber, subjects: rows, total: round(total), max, pct,
-      level: estimateFor(pct, ctx.settings.grading_scale), absence_days: absence ? absence.get(st.student.id) ?? 0 : null,
+      level: estimateFor(pct, ctx.settings.grading_scale), absence_days: absenceDays,
     })
   })
   return {
@@ -686,6 +714,7 @@ export async function getMonthlyCards(
     month_idx: monthIdx, month_name: names[monthIdx],
     months: active.map((idx) => ({ idx, name: names[idx] })),
     cards,
+    skipped,
   }
 }
 
@@ -697,6 +726,8 @@ export interface JgMonthlyCurve extends ReturnType<typeof sectionInfo> {
     subjects: { subject_id: string; name: string; points: (number | null)[]; trend: '▲' | '▼' | '●' | null }[]
     overall: (number | null)[]
   }[]
+  /** Students with no monthly mark at all (left out of the class print; issue 36). */
+  skipped: { name: string }[]
 }
 
 /** «المنحنى الشهري»: each subject's month mark as % of its max, month by month (brief B6-21). */
@@ -706,10 +737,7 @@ export async function getMonthlyCurve(ctx: JgSectionContext, studentId?: string 
   const { students, marks } = await computeSection(ctx)
   const list = studentId ? students.filter((s) => s.student.id === studentId) : students
   if (studentId && !list.length) throw new JgError(404, 'Student not found in this section')
-  return {
-    ...sectionInfo(ctx),
-    months,
-    students: list.map((st) => {
+  const built = list.map((st) => {
       const rows = subjects.map((s) => {
         const points = months.map((m) => {
           const comps = monthComponents(s, m.stage)
@@ -727,7 +755,15 @@ export async function getMonthlyCurve(ctx: JgSectionContext, studentId?: string 
         return vals.length ? round(vals.reduce((a, b) => a + b, 0) / vals.length, 4) : null
       })
       return { student: st.student, subjects: rows, overall }
-    }),
+    })
+  // The class print leaves out students with no monthly mark at all (a page of empty bars each); one
+  // student asked by id is always returned.
+  const empty = (x: (typeof built)[number]) => !studentId && x.overall.every((p) => p === null)
+  return {
+    ...sectionInfo(ctx),
+    months,
+    students: built.filter((x) => !empty(x)),
+    skipped: built.filter(empty).map((x) => ({ name: x.student.name })),
   }
 }
 

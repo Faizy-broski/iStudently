@@ -173,6 +173,15 @@ export interface JgQuizTarget {
   stage: number
   label: string
   max: number
+  /** Entered month by month: preview and commit need the month (`month_required`). */
+  monthly?: boolean
+}
+
+/** The month a monthly target writes to, with the stage's months in use. */
+export interface JgQuizMonth {
+  idx: number
+  name: string
+  options: { idx: number; name: string }[]
 }
 
 export interface JgQuizKey {
@@ -210,6 +219,7 @@ export interface JgQuizKeyInput {
 export interface JgQuizGrading {
   key: JgQuizKey
   target: JgQuizTarget
+  month?: JgQuizMonth | null
   rows: {
     student_id: string
     name: string
@@ -226,6 +236,7 @@ export interface JgQuizGrading {
 
 export interface JgQuizCommitPreview {
   target: JgQuizTarget
+  month?: JgQuizMonth | null
   changes: { student_id: string; name: string; from: number | 'غ' | null; to: number | null }[]
   unchanged: number
 }
@@ -273,11 +284,15 @@ export function jahbadhAssessmentApi(api: ApiClient) {
     quizTargets: (sectionId: string) => api.get<JgQuizTarget[]>(`${q(sectionId)}/targets`),
     quizKeys: (sectionId: string) => api.get<JgQuizKey[]>(q(sectionId)),
     saveQuizKey: (sectionId: string, body: JgQuizKeyInput) => api.post<JgQuizGrading>(q(sectionId), body),
-    quizKey: (sectionId: string, quizKeyId: string) => api.get<JgQuizGrading>(`${q(sectionId)}/${id(quizKeyId)}`),
+    quizKey: (sectionId: string, quizKeyId: string, month?: number | null) =>
+      api.get<JgQuizGrading>(`${q(sectionId)}/${id(quizKeyId)}${month == null ? '' : `?month=${month}`}`),
     deleteQuizKey: (sectionId: string, quizKeyId: string) => api.del<{ deleted: boolean }>(`${q(sectionId)}/${id(quizKeyId)}`),
     saveQuizAnswers: (sectionId: string, quizKeyId: string, entries: { student_id: string; answers: string | (string | null)[] | null }[]) =>
       api.put<JgQuizGrading>(`${q(sectionId)}/${id(quizKeyId)}/answers`, { entries }),
-    quizCommitPreview: (sectionId: string, quizKeyId: string) => api.get<JgQuizCommitPreview>(`${q(sectionId)}/${id(quizKeyId)}/commit`),
-    quizCommit: (sectionId: string, quizKeyId: string) => api.post<{ written: number; target: JgQuizTarget }>(`${q(sectionId)}/${id(quizKeyId)}/commit`, {}),
+    quizCommitPreview: (sectionId: string, quizKeyId: string, month?: number | null) =>
+      api.get<JgQuizCommitPreview>(`${q(sectionId)}/${id(quizKeyId)}/commit${month == null ? '' : `?month=${month}`}`),
+    /** 400 `month_required` on a monthly target without a month; 409 `no_change` when every mark already matches. */
+    quizCommit: (sectionId: string, quizKeyId: string, month?: number | null) =>
+      api.post<{ written: number; unchanged: number; target: JgQuizTarget; month?: JgQuizMonth | null }>(`${q(sectionId)}/${id(quizKeyId)}/commit`, month == null ? {} : { month_idx: month }),
   }
 }

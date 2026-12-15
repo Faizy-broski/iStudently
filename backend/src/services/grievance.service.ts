@@ -845,10 +845,17 @@ export class GrievanceService {
 
     if (!watched || watched.length === 0) return 0
 
+    // One read for every watched grievance (it was one query per grievance, polled every 30 s).
+    const ids = [...new Set(watched.map((w) => w.grievance_id).filter(Boolean))]
+    const updated = new Map<string, string>()
+    for (let i = 0; i < ids.length; i += 200) {
+      const { data: rows } = await supabase.from('grievances').select('id, updated_at').in('id', ids.slice(i, i + 200))
+      for (const g of rows ?? []) updated.set(g.id, g.updated_at)
+    }
     let unread = 0
     for (const w of watched) {
-      const { data: g } = await supabase.from('grievances').select('updated_at').eq('id', w.grievance_id).single()
-      if (g && (!w.last_read_at || new Date(g.updated_at) > new Date(w.last_read_at))) unread++
+      const at = updated.get(w.grievance_id)
+      if (at && (!w.last_read_at || new Date(at) > new Date(w.last_read_at))) unread++
     }
     return unread
   }

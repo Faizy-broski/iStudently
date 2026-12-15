@@ -15,6 +15,7 @@ import { chipTone, JgBlocked, useJg, SectionHeader, useJgSection } from '@/featu
 import { jahbadhGrades } from '@/lib/api';
 import { useApi } from '@/lib/data';
 import { shareApiFile } from '@/lib/share-file';
+import { ltrIso } from '@/features/jahbadh/dates';
 
 /** Final results sheet (web: /admin/jahbadh-grades/results): overall total, %, estimate, rank and decision per student. */
 export default function JahbadhResults() {
@@ -63,7 +64,7 @@ export default function JahbadhResults() {
           header={
             r ? (
               <View className="gap-1 p-4">
-                <Text className="font-semibold">{t('grades.resultsTitle', { grade: r.section.grade_level_name, section: r.section.name, year: r.academic_year.name ?? '' })}</Text>
+                <Text className="font-semibold">{t('grades.resultsTitle', { grade: r.section.grade_level_name, section: r.section.name, year: ltrIso(r.academic_year.name) })}</Text>
                 <Text variant="muted" className="text-xs">{`${t('grades.maxRow')}: ${fmtMark(grandMax)}`}</Text>
               </View>
             ) : undefined

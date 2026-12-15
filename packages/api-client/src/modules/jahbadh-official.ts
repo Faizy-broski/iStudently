@@ -129,6 +129,8 @@ export interface JgMonthlyCards extends JgOfficialBase {
     /** From «الحضور اليومي» (غ + ع in that month); null when unknown. */
     absence_days: number | null
   }[]
+  /** No mark and no absence this month: no card (listed on one page of the PDF). Older servers omit it. */
+  skipped?: { list_number: number; name: string }[]
 }
 
 /** «المنحنى الشهري»: month mark as share (0–1) of its max, every month in use. */
@@ -139,6 +141,8 @@ export interface JgMonthlyCurve extends JgOfficialBase {
     subjects: { subject_id: string; name: string; points: (number | null)[]; trend: '▲' | '▼' | '●' | null }[]
     overall: (number | null)[]
   }[]
+  /** Students with no monthly mark at all (left out of the class view). Older servers omit it. */
+  skipped?: { name: string }[]
 }
 
 export interface JgSheetColumn {

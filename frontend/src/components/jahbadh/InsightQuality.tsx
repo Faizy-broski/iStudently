@@ -15,10 +15,13 @@ import { Switch } from "@/components/ui/switch"
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table"
 import { Textarea } from "@/components/ui/textarea"
 import { jgInsightApi, openInsightPdf, type JgCertificates, type JgEndOfYear } from "@/lib/api/jahbadh-insight"
+import { MissingMarksDialog, missingStudentsOf, type JgMissingStudent } from "./MissingMarksDialog"
 import { certificateText, fmtPct, type JgCertificateKind, type JgProgressStatus } from "@/lib/jahbadh"
 import { cn } from "@/lib/utils"
 import { ResultChip, Tile, useJgContext, useSectionResource, type JgBase } from "./shared"
 import { InsightPage, Loading, PdfButton, useOverview } from "./insight-shared"
+import { jgDate, jgDateTime } from "@/lib/jahbadh-dates"
+import { JgDateInput } from "./DateInput"
 
 const today = () => new Date().toISOString().slice(0, 10)
 
@@ -115,20 +118,24 @@ export function Approval({ base }: { base: JgBase }) {
   )
 }
 
-const short = (v: unknown) => (v === null || v === undefined ? "—" : typeof v === "object" ? JSON.stringify(v) : String(v))
+const short = (v: unknown) => (v === null || v === undefined || v === "" ? "—" : typeof v === "object" ? "…" : String(v))
 
 function ApprovalBody({ sectionId, campusId, isAdmin }: { sectionId: string; campusId: string | null; isAdmin: boolean }) {
   const t = useTranslations("grades")
   const { stages } = useOverview(sectionId, campusId)
   const [note, setNote] = useState("")
   const [busy, setBusy] = useState(false)
+  const [missing, setMissing] = useState<JgMissingStudent[] | null>(null)
   const data = useSectionResource(["jg-approval", sectionId, campusId], () => jgInsightApi.approval(sectionId, campusId))
   const d = data.data
   if (!d) return <Loading error={data.error} isAdmin={isAdmin} />
-  const approve = async () => {
+  const approve = async (forceMissing = false) => {
+    setMissing(null)
     setBusy(true)
-    const res = await jgInsightApi.approve(sectionId, note || null, campusId)
+    const res = await jgInsightApi.approve(sectionId, note || null, campusId, forceMissing)
     setBusy(false)
+    const list = res.success ? null : missingStudentsOf(res)
+    if (list) return setMissing(list)
     if (!res.success) return toast.error(res.code === "audit_errors" ? t("insApproveBlocked") : res.error)
     toast.success(t("insApproved"))
     setNote("")
@@ -140,7 +147,7 @@ function ApprovalBody({ sectionId, campusId, isAdmin }: { sectionId: string; cam
       <Card>
         <CardContent className="flex flex-wrap items-center gap-3 pt-6">
           <ResultChip label={d.status_label ?? t(`insApprovalStatus_${d.status}`)} tone={d.status === "matches" ? "success" : d.status === "changed" ? "warning" : "muted"} />
-          {d.approved ? <span className="text-sm text-muted-foreground">{t("insApprovedOn", { date: new Date(d.approved.at).toLocaleString() })}{d.approved.note ? ` — ${d.approved.note}` : ""}</span> : null}
+          {d.approved ? <span className="text-sm text-muted-foreground">{t("insApprovedOn", { date: jgDateTime(d.approved.at) })}{d.approved.note ? ` — ${d.approved.note}` : ""}</span> : null}
           <div className="ms-auto flex flex-wrap gap-2">
             <PdfButton label={t("printPdf")} onClick={() => openInsightPdf.approval(sectionId, campusId)} />
           </div>
@@ -154,7 +161,8 @@ function ApprovalBody({ sectionId, campusId, isAdmin }: { sectionId: string; cam
               <Label>{t("insApprovalNote")}</Label>
               <Input value={note} onChange={(e) => setNote(e.target.value)} />
             </div>
-            <Button onClick={approve} disabled={busy}><ShieldCheck className="size-4" />{t("insApprove")}</Button>
+            <Button onClick={() => approve()} disabled={busy}><ShieldCheck className="size-4" />{t("insApprove")}</Button>
+            <MissingMarksDialog students={missing} onCancel={() => setMissing(null)} onConfirm={() => void approve(true)} />
             <p className="w-full text-xs text-muted-foreground">{t("insApproveHint")}</p>
           </CardContent>
         </Card>
@@ -202,11 +210,21 @@ function ApprovalBody({ sectionId, campusId, isAdmin }: { sectionId: string; cam
             <TableBody>
               {d.log.map((l, k) => (
                 <TableRow key={`${l.created_at}-${k}`}>
-                  <TableCell className="whitespace-nowrap text-sm">{new Date(l.created_at).toLocaleString()}</TableCell>
-                  <TableCell className="text-sm">{l.actor_role ?? "—"}</TableCell>
-                  <TableCell className="text-sm">{l.action}</TableCell>
-                  <TableCell className="max-w-48 truncate text-xs" dir="ltr">{short(l.before)}</TableCell>
-                  <TableCell className="max-w-48 truncate text-xs" dir="ltr">{short(l.after)}</TableCell>
+                  <TableCell className="whitespace-nowrap text-sm"><bdi dir="ltr">{jgDateTime(l.created_at)}</bdi></TableCell>
+                  <TableCell className="text-sm">
+                    {l.actor_name || "—"}
+                    {l.actor_role ? <span className="block text-xs text-muted-foreground">{t.has(`insRole_${l.actor_role}`) ? t(`insRole_${l.actor_role}`) : l.actor_role}</span> : null}
+                  </TableCell>
+                  <TableCell className="text-sm" dir="auto">
+                    {t.has(`insAct_${l.action.replace(/\W+/g, "_")}`) ? t(`insAct_${l.action.replace(/\W+/g, "_")}`) : l.action}
+                    {l.student_name || l.target ? (
+                      <span className="block text-xs text-muted-foreground">
+                        {[l.student_name, l.target, l.month ? t("insLogMonth", { n: l.month }) : null].filter(Boolean).join(" · ")}
+                      </span>
+                    ) : null}
+                  </TableCell>
+                  <TableCell className="text-sm tabular-nums">{short(l.before)}</TableCell>
+                  <TableCell className="text-sm tabular-nums">{short(l.after)}</TableCell>
                 </TableRow>
               ))}
             </TableBody>
@@ -313,7 +331,7 @@ function VerificationBody({ sectionId, campusId }: { sectionId: string; campusId
                   <TableCell className="font-medium" dir="auto">{String(c.summary?.name ?? c.student_id)}</TableCell>
                   <TableCell>{c.scope}</TableCell>
                   <TableCell className="text-sm" dir="auto">{String(c.summary?.decision ?? "—")}</TableCell>
-                  <TableCell className="whitespace-nowrap text-sm">{new Date(c.issued_at).toLocaleDateString()}</TableCell>
+                  <TableCell className="whitespace-nowrap text-sm"><bdi dir="ltr">{jgDate(c.issued_at)}</bdi></TableCell>
                   <TableCell><Button size="sm" variant="ghost" onClick={() => copy(c.url)}>{t("insCopyLink")}</Button></TableCell>
                 </TableRow>
               ))}
@@ -385,7 +403,7 @@ function CertificatesBody({ sectionId, campusId }: { sectionId: string; campusId
                   <TableCell className="tabular-nums">{fmtPct(r.pct, 1) || "—"}</TableCell>
                   <TableCell className="tabular-nums">{r.rank ?? "—"}</TableCell>
                   <TableCell className="text-sm" dir="auto">{r.detail}</TableCell>
-                  <TableCell className="max-w-md text-sm" dir="auto">{certificateText(kind, r.gender, d.basic, d.scope_name)}</TableCell>
+                  <TableCell className="max-w-md text-sm" dir="auto">{certificateText(kind, r.gender, d.basic, d.scope_name).replace("…", r.name)}</TableCell>
                 </TableRow>
               ))}
             </TableBody>
@@ -437,7 +455,7 @@ function EntryProgressBody({ sectionId, campusId, isAdmin }: { sectionId: string
   return (
     <div className="space-y-4">
       <div className="grid grid-cols-2 gap-3 md:grid-cols-3">
-        <Tile label={t("insCurrentStageProgress")} value={d.current_pct === null ? "—" : `${d.current_pct}%`} tone={d.current_pct !== null && d.current_pct >= 100 ? "success" : "warning"} />
+        <Tile label={t("insCurrentStageProgress")} value={d.current_pct === null ? "—" : fmtPct(d.current_pct, 1)} tone={d.current_pct !== null && d.current_pct >= 1 ? "success" : "warning"} />
         <Tile label={t("insLateRows")} value={d.rows.filter((r) => r.status === "late").length} tone="destructive" />
         <Tile label={t("insCompleteRows")} value={d.rows.filter((r) => r.status === "complete").length} tone="success" />
       </div>
@@ -452,7 +470,7 @@ function EntryProgressBody({ sectionId, campusId, isAdmin }: { sectionId: string
               {stages.map((s) => (
                 <div key={s.stage} className="flex items-center gap-2">
                   <Label className="w-40 shrink-0">{s.name}</Label>
-                  <Input type="date" value={deadline(s.stage)} onChange={(e) => setDl((x) => ({ ...x, [s.stage]: e.target.value }))} />
+                  <JgDateInput value={deadline(s.stage)} onChange={(v) => setDl((x) => ({ ...x, [s.stage]: v }))} />
                 </div>
               ))}
               <Button variant="outline" onClick={saveDeadlines}><Save className="size-4" />{t("save")}</Button>
@@ -489,7 +507,7 @@ function EntryProgressBody({ sectionId, campusId, isAdmin }: { sectionId: string
               <TableRow key={`${r.subject_id}-${r.stage}`}>
                 <TableCell className="font-medium">{r.subject}</TableCell>
                 <TableCell>{r.stage_name}</TableCell>
-                <TableCell className="tabular-nums">{`${r.done} / ${r.required} (${r.pct}%)`}</TableCell>
+                <TableCell className="tabular-nums">{`${r.done} / ${r.required} (${fmtPct(r.pct, 1)})`}</TableCell>
                 <TableCell><ResultChip label={r.status_label} tone={PROGRESS_TONE[r.status]} /></TableCell>
                 <TableCell className="whitespace-nowrap text-sm">{r.deadline ?? "—"}</TableCell>
                 <TableCell>{r.teacher ?? "—"}</TableCell>
@@ -568,7 +586,7 @@ function ExcellenceBody({ sectionId, campusId }: { sectionId: string; campusId: 
           </div>
           <div className="space-y-1">
             <Label>{t("insDate")}</Label>
-            <Input type="date" value={date} onChange={(e) => setDate(e.target.value)} />
+            <JgDateInput value={date} onChange={(v) => setDate(v)} />
           </div>
           <div className="space-y-1 sm:col-span-2 lg:col-span-5">
             <Label>{t("insNote")}</Label>
@@ -581,8 +599,8 @@ function ExcellenceBody({ sectionId, campusId }: { sectionId: string; campusId: 
         </CardContent>
       </Card>
       <div className="flex flex-wrap items-end gap-2">
-        <div className="space-y-1"><Label>{t("insFrom")}</Label><Input type="date" value={from} onChange={(e) => setFrom(e.target.value)} /></div>
-        <div className="space-y-1"><Label>{t("insTo")}</Label><Input type="date" value={to} onChange={(e) => setTo(e.target.value)} /></div>
+        <div className="space-y-1"><Label>{t("insFrom")}</Label><JgDateInput value={from} onChange={(v) => setFrom(v)} /></div>
+        <div className="space-y-1"><Label>{t("insTo")}</Label><JgDateInput value={to} onChange={(v) => setTo(v)} /></div>
         <Button variant="outline" onClick={() => setPeriod({ from: from || undefined, to: to || undefined })}>{t("insApply")}</Button>
         <PdfButton label={t("printPdf")} onClick={() => openInsightPdf.excellence(sectionId, period, campusId)} />
       </div>
@@ -697,7 +715,7 @@ function EndOfYearBody({ sectionId, campusId, isAdmin }: { sectionId: string; ca
     <div className="space-y-4">
       <div className="flex flex-wrap items-center gap-2">
         <PdfButton label={t("printPdf")} onClick={() => openInsightPdf.endOfYear(sectionId, campusId)} />
-        {d.approval ? <ResultChip label={t("insApprovedOn", { date: new Date(d.approval.at).toLocaleDateString() })} tone="success" /> : <ResultChip label={t("insNotApprovedYet")} tone="muted" />}
+        {d.approval ? <ResultChip label={t("insApprovedOn", { date: jgDate(d.approval.at) })} tone="success" /> : <ResultChip label={t("insNotApprovedYet")} tone="muted" />}
       </div>
       <div className="grid grid-cols-2 gap-3 md:grid-cols-4">
         <Tile label={t("insAverageAll")} value={d.averages.all === null ? "—" : fmtPct(d.averages.all, 1)} />
@@ -733,7 +751,7 @@ function EndOfYearBody({ sectionId, campusId, isAdmin }: { sectionId: string; ca
               <TableHead>{t("insAverage")}</TableHead>
               <TableHead>{t("highest")}</TableHead>
               <TableHead>{t("lowest")}</TableHead>
-              <TableHead>{t("passRate")}</TableHead>
+              <TableHead>{t("passRateGeneral")}</TableHead>
               <TableHead>{t("insExcellent")}</TableHead>
               <TableHead>{t("insLevel")}</TableHead>
             </TableRow>

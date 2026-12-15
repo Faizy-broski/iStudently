@@ -86,8 +86,8 @@ export function ClassHome({ base }: { base: JgBase }) {
             <CardContent className="grid gap-3 pt-6 sm:grid-cols-3">
               <Info label={t("gradeLabel")} value={`${ov.rule.name} — ${t("sectionLabel")} ${ov.section.name}`} />
               <Info label={t("system")} value={ov.rule.system_name} />
-              <Info label={t("academicYear")} value={ov.academic_year.name ?? "—"} />
-              <p className="rounded-lg bg-muted p-3 text-sm sm:col-span-3" dir="rtl">{ov.rule.rule_text}</p>
+              <Info label={t("academicYear")} value={ov.academic_year.name ? <bdi dir="ltr">{ov.academic_year.name}</bdi> : "—"} />
+              <p className="rounded-lg bg-muted p-3 text-sm sm:col-span-3" dir="auto">{ov.rule.rule_text}</p>
             </CardContent>
           </Card>
 
@@ -105,7 +105,7 @@ export function ClassHome({ base }: { base: JgBase }) {
                     !s.can_enter && "opacity-70",
                   )}
                 >
-                  <span className="font-semibold" dir="rtl">{s.short_name}</span>
+                  <span className="font-semibold" dir="auto">{s.short_name}</span>
                   <span className="text-xs text-muted-foreground">
                     {t("subjectMeta", { max: fmtMark(s.subject_max), periods: s.weekly_periods })}
                   </span>
@@ -222,7 +222,7 @@ export function ClassHome({ base }: { base: JgBase }) {
   )
 }
 
-function Info({ label, value }: { label: string; value: string }) {
+function Info({ label, value }: { label: string; value: React.ReactNode }) {
   return (
     <div>
       <p className="text-xs text-muted-foreground">{label}</p>

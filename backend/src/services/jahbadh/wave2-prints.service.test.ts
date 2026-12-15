@@ -116,13 +116,18 @@ describe('monthly report card', () => {
   it('gives each subject its month mark and prints one landscape card per page', async () => {
     const ctx = loadFixture(3)
     const m = await off.getMonthlyCards(ctx, { stage: 1, month: 1 })
-    expect(m.cards.length).toBe(db.students.length)
+    // Students with no mark and no absence this month get no empty card: they are listed on one page (issue 36).
+    expect(m.cards.length + m.skipped.length).toBe(db.students.length)
+    expect(m.skipped.length).toBeGreaterThan(0)
+    for (const c of m.cards) expect(c.total !== null || c.subjects.some((s) => s.absent) || !!c.absence_days).toBe(true)
     const marked = m.cards.flatMap((c) => c.subjects).filter((s) => s.mark !== null)
     expect(marked.length).toBeGreaterThan(0)
     for (const s of marked) expect(s.mark!).toBeLessThanOrEqual(s.max + 1e-9)
     expect(m.cards.some((c) => c.subjects.some((s) => s.previous !== null && s.trend !== null))).toBe(true)
     const html = monthlyCardsHtml(m, header)
-    expect(html.match(/class="jg-sheet"/g)!.length).toBe(m.cards.length)
+    expect(html.match(/class="jg-sheet"/g)!.length).toBe(m.cards.length + 1)
+    expect(html).toContain('لا توجد درجات مرصودة لهذا الشهر')
+    expect(html).toContain(m.skipped[0].name)
     expect(html).toContain('size:A4 landscape')
     // Stage 3 uses April and May only by default: the third month is «—».
     await expect(off.getMonthlyCards(ctx, { stage: 3, month: 2 }).catch((e) => e.code)).resolves.toBe('month_unused')

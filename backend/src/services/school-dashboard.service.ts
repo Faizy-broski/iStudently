@@ -1,5 +1,21 @@
 import { supabase } from '../config/supabase'
 import { schoolScopeIds } from '../utils/campus-validation'
+import { getAllCampusIds } from '../utils/school-helpers'
+import { mapLimit } from '../utils/map-limit'
+
+/** Library rows live on the campus; without a campus, every campus of the school (as the library stats). */
+const libraryScope = (schoolId: string, campusId?: string) => (campusId ? Promise.resolve([campusId]) : getAllCampusIds(schoolId))
+
+/** Every row of a paged read (PostgREST returns at most 1,000 rows per request). */
+async function readAllPages<T>(page: (from: number, to: number) => PromiseLike<{ data: T[] | null; error: unknown }>): Promise<{ data: T[]; error: unknown }> {
+  const out: T[] = []
+  for (let from = 0; ; from += 1000) {
+    const { data, error } = await page(from, from + 999)
+    if (error) return { data: out, error }
+    out.push(...(data ?? []))
+    if (!data || data.length < 1000) return { data: out, error: null }
+  }
+}
 
 /**
  * Runs a `.in(column, ids)` query in batches. One request with hundreds of
@@ -12,9 +28,12 @@ async function selectInBatches<T>(
   ids: string[],
   run: (batch: string[]) => PromiseLike<{ data: T[] | null; error: unknown }>,
 ): Promise<{ data: T[]; error: unknown }> {
+  // Batches run 4 at a time (they were one after another: 4 + ⌈students/150⌉ round trips).
+  const batches: string[][] = []
+  for (let i = 0; i < ids.length; i += IN_BATCH) batches.push(ids.slice(i, i + IN_BATCH))
+  const results = await mapLimit(batches, 4, async (batch) => await run(batch))
   const data: T[] = []
-  for (let i = 0; i < ids.length; i += IN_BATCH) {
-    const res = await run(ids.slice(i, i + IN_BATCH))
+  for (const res of results) {
     if (res.error) return { data, error: res.error }
     data.push(...(res.data ?? []))
   }
@@ -98,20 +117,26 @@ export class SchoolDashboardService {
       let eligibleStudentIds: string[] | null = null
       let noEnrollmentDataForYear = false
       if (academicYearId) {
-        const { data: yearRow, error: yearErr } = await supabase
-          .from('academic_years')
-          .select('is_current')
-          .eq('id', academicYearId)
-          .maybeSingle()
-        if (yearErr) console.error('Academic year lookup error:', yearErr)
-        const isCurrentYear = !!yearRow?.is_current
-
-        if (isCurrentYear) {
-          const { data: activeStudents, error: activeErr } = await supabase
+        // The year flag and the active roster are independent: read them together.
+        const [{ data: yearRow, error: yearErr }, activeRes] = await Promise.all([
+          supabase
+            .from('academic_years')
+            .select('is_current')
+            .eq('id', academicYearId)
+            .maybeSingle(),
+          readAllPages<any>((from, to) => supabase
             .from('students')
             .select('id, profile:profiles!inner(is_active)')
             .eq('school_id', effectiveId)
             .eq('profile.is_active', true)
+            .order('id')
+            .range(from, to)),
+        ])
+        if (yearErr) console.error('Academic year lookup error:', yearErr)
+        const isCurrentYear = !!yearRow?.is_current
+
+        if (isCurrentYear) {
+          const { data: activeStudents, error: activeErr } = activeRes
           if (activeErr) console.error('Students query error:', activeErr)
 
           const activeIds = (activeStudents || []).map((s: any) => s.id as string)
@@ -206,35 +231,53 @@ export class SchoolDashboardService {
           .from('sections')
           .select('*', { count: 'exact', head: true })
           .eq('school_id', effectiveId),
-        supabase
-          .from('events')
-          .select('*', { count: 'exact', head: true })
-          .eq('school_id', effectiveId)
-          .gte('end_date', new Date().toISOString()),
-        supabase
-          .from('books')
-          .select('*', { count: 'exact', head: true })
-          .eq('school_id', effectiveId),
-        supabase
-          .from('book_transactions')
-          .select('*', { count: 'exact', head: true })
-          .eq('school_id', effectiveId)
-          .eq('status', 'borrowed'),
-        supabase
-          .from('attendance_records')
-          .select('status, attendance_date')
-          .eq('school_id', effectiveId)
-          .gte('attendance_date', thirtyDaysAgo.toISOString().split('T')[0]),
+        // Upcoming / running calendar events (school_events; the old `events` table does not exist,
+        // so this always showed 0). Events of the main school with no campus apply to every campus.
+        schoolScopeIds(schoolId).then((scope) => {
+          let q = supabase
+            .from('school_events')
+            .select('id', { count: 'exact', head: true })
+            .in('school_id', scope)
+            .gte('end_at', new Date().toISOString())
+          if (campusId) q = q.or(`campus_id.is.null,campus_id.eq.${campusId}`)
+          return q
+        }),
+        // Library (library_books / library_loans; `books` and `book_transactions` do not exist).
+        libraryScope(schoolId, campusId).then((ids) => supabase
+          .from('library_books')
+          .select('id', { count: 'exact', head: true })
+          .in('school_id', ids)),
+        libraryScope(schoolId, campusId).then((ids) => supabase
+          .from('library_loans')
+          .select('id', { count: 'exact', head: true })
+          .in('school_id', ids)
+          .eq('status', 'active')),
+        // Attendance as counts (the row read stopped at 1,000 rows and gave a wrong rate).
+        Promise.all([
+          supabase.from('attendance_records').select('id', { count: 'exact', head: true })
+            .eq('school_id', effectiveId).gte('attendance_date', thirtyDaysAgo.toISOString().split('T')[0]),
+          supabase.from('attendance_records').select('id', { count: 'exact', head: true })
+            .eq('school_id', effectiveId).gte('attendance_date', thirtyDaysAgo.toISOString().split('T')[0]).eq('status', 'present'),
+          supabase.from('attendance_records').select('id', { count: 'exact', head: true })
+            .eq('school_id', effectiveId).eq('attendance_date', todayStr).eq('status', 'present'),
+        ]).then(([all, present, today]) => ({
+          error: all.error || present.error || today.error,
+          total: all.count || 0,
+          present: present.count || 0,
+          todayPresent: today.count || 0,
+        })),
         eligibleStudentIds !== null
           ? (eligibleStudentIds.length === 0
               ? Promise.resolve({ data: [] as { custom_fields: any }[], error: null as unknown })
               : selectInBatches<any>(eligibleStudentIds, (batch) =>
                   supabase.from('students').select('custom_fields, profile:profiles(gender)').in('id', batch)))
-          : supabase
+          : readAllPages<any>((from, to) => supabase
               .from('students')
-              .select('custom_fields, profile:profiles!inner(is_active, gender)')
+              .select('id, custom_fields, profile:profiles!inner(is_active, gender)')
               .eq('school_id', effectiveId)
-              .eq('profile.is_active', true),
+              .eq('profile.is_active', true)
+              .order('id')
+              .range(from, to)),
         supabase
           .from('staff')
           .select('custom_fields, profile:profiles!staff_profile_id_fkey(gender)')
@@ -275,13 +318,9 @@ export class SchoolDashboardService {
       const libraryBooks = booksRes.count || 0
       const borrowedBooks = transactionsRes.count || 0
 
-      const attendanceRecords = (attendanceRes as any).data as { status: string; attendance_date: string }[] | null
-      const presentCount = attendanceRecords?.filter(r => r.status === 'present').length || 0
-      const totalRecords = attendanceRecords?.length || 1
-      const attendanceRate = (presentCount / totalRecords) * 100
-      const todayPresentStudents = attendanceRecords?.filter(
-        r => r.status === 'present' && r.attendance_date === todayStr
-      ).length || 0
+      const att = attendanceRes as { total: number; present: number; todayPresent: number }
+      const attendanceRate = (att.present / (att.total || 1)) * 100
+      const todayPresentStudents = att.todayPresent
 
       // Student gender breakdown — same eligible-student set as totalStudents
       // above (see the grandfathering note there).
@@ -339,31 +378,25 @@ export class SchoolDashboardService {
     const sevenDaysAgo = new Date()
     sevenDaysAgo.setDate(today.getDate() - 7)
 
-    const { data: attendanceRecords, error } = await supabase
-      .from('attendance_records')
-      .select('attendance_date, status')
-      .eq('school_id', schoolId)
-      .gte('attendance_date', sevenDaysAgo.toISOString().split('T')[0])
-      .lte('attendance_date', today.toISOString().split('T')[0])
-      .order('attendance_date', { ascending: true })
-
-    if (error) {
-      console.error('Attendance data query error:', error)
+    // Per-day counts (head queries, all in parallel): reading the rows stopped at 1,000 records,
+    // which a school passes in a day or two of period attendance.
+    const days: string[] = []
+    for (let i = 6; i >= 0; i--) {
+      const d = new Date()
+      d.setDate(today.getDate() - i)
+      days.push(d.toISOString().split('T')[0])
     }
-
-    // Group by date
+    void sevenDaysAgo
+    const count = (date: string, status: string) =>
+      supabase.from('attendance_records').select('id', { count: 'exact', head: true })
+        .eq('school_id', schoolId).eq('attendance_date', date).eq('status', status)
+        .then((r) => {
+          if (r.error) console.error('Attendance data query error:', r.error)
+          return r.count || 0
+        })
+    const counts = await Promise.all(days.flatMap((d) => [count(d, 'present'), count(d, 'absent')]))
     const attendanceByDate: Record<string, { present: number; absent: number }> = {}
-
-    attendanceRecords?.forEach(record => {
-      if (!attendanceByDate[record.attendance_date]) {
-        attendanceByDate[record.attendance_date] = { present: 0, absent: 0 }
-      }
-      if (record.status === 'present') {
-        attendanceByDate[record.attendance_date].present++
-      } else if (record.status === 'absent') {
-        attendanceByDate[record.attendance_date].absent++
-      }
-    })
+    days.forEach((d, i) => { attendanceByDate[d] = { present: counts[i * 2], absent: counts[i * 2 + 1] } })
 
     // Convert to array format
     const result: AttendanceData[] = []
@@ -395,30 +428,31 @@ export class SchoolDashboardService {
     const currentYear = year || new Date().getFullYear()
     const monthNames = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec']
 
-    // Get all students for this school
-    const { data: students } = await supabase
-      .from('students')
-      .select('created_at')
-      .eq('school_id', schoolId)
-      .order('created_at', { ascending: true })
-
-    if (!students || students.length === 0) {
+    // Students created before the year as a count, this year's as rows (paged: the old single read
+    // stopped at 1,000 students).
+    const yearStart = `${currentYear}-01-01T00:00:00Z`
+    const yearEnd = `${currentYear + 1}-01-01T00:00:00Z`
+    const [{ count: beforeCount }, { data: thisYear }] = await Promise.all([
+      supabase.from('students').select('id', { count: 'exact', head: true }).eq('school_id', schoolId).lt('created_at', yearStart),
+      readAllPages<{ created_at: string }>((from, to) => supabase
+        .from('students')
+        .select('id, created_at')
+        .eq('school_id', schoolId)
+        .gte('created_at', yearStart)
+        .lt('created_at', yearEnd)
+        .order('id')
+        .range(from, to)),
+    ])
+    const studentsBeforeYear = beforeCount || 0
+    if (!studentsBeforeYear && !thisYear.length) {
       return monthNames.map(month => ({ month, students: 0 }))
     }
 
-    // Count students before this year
-    const studentsBeforeYear = students.filter(s =>
-      new Date(s.created_at).getFullYear() < currentYear
-    ).length
-
     // Group students by month for current year
     const studentsByMonth: Record<number, number> = {}
-    students.forEach(student => {
-      const date = new Date(student.created_at)
-      if (date.getFullYear() === currentYear) {
-        const month = date.getMonth()
-        studentsByMonth[month] = (studentsByMonth[month] || 0) + 1
-      }
+    thisYear.forEach(student => {
+      const month = new Date(student.created_at).getMonth()
+      studentsByMonth[month] = (studentsByMonth[month] || 0) + 1
     })
 
     // Build cumulative data

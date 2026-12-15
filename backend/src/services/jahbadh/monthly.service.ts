@@ -1,7 +1,7 @@
 import { supabase } from '../../config/supabase'
 import { activeMonths, monthlyTrend, monthMark, maskMonths, type JgMonthlyKind, type JgTrend } from '../../lib/jahbadh'
 import { logJgAudit } from './audit.service'
-import {
+import { forgetComputed,
   JgError,
   loadLocks,
   loadMonthlyMarks,
@@ -197,6 +197,7 @@ export async function saveMonthly(
   cells: JgMonthlyCellInput[],
   actor: JgActor,
 ): Promise<JgMonthlyLog> {
+  forgetComputed(ctx)
   const subject = subjectOf(ctx, subjectId)
   if (!ctx.enterable.has(subject.id)) throw new JgError(403, 'You can only enter marks for the subjects you teach in this section')
   if (!Array.isArray(cells) || !cells.length) throw new JgError(400, 'No marks to save')

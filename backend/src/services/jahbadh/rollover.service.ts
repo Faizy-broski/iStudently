@@ -1,6 +1,6 @@
 import { supabase } from '../../config/supabase'
 import { logJgAudit } from './audit.service'
-import { computeSection, JgError, type JgActor, type JgSectionContext, type JgStudent } from './grades.service'
+import { computeSection, gradeMapRows, JgError, type JgActor, type JgSectionContext, type JgStudent } from './grades.service'
 
 /**
  * Rollover to next year («النقل للعام القادم», brief B6 #29). From the section's final decisions:
@@ -52,19 +52,18 @@ function kindOf(ctx: JgSectionContext, s: Awaited<ReturnType<typeof computeSecti
 
 const STATUS: Record<JgRolloverKind, JgRolloverStatus> = { promote: 'promoted', repeat: 'retained', graduate: 'graduated', hold: 'pending' }
 
-async function nextGradeOptions(ctx: JgSectionContext) {
-  const codes = JG_NEXT_CODES[ctx.grade.rule.grade_code] ?? []
+/**
+ * Levels this section's students move to. A pre-school level (marked with the grade 1 memo) moves to
+ * grade 1; pre-school levels are never offered as a next grade (KG2 is not grade 2).
+ */
+export async function nextGradeOptions(ctx: JgSectionContext) {
+  const rows = await gradeMapRows(ctx.section.school_id)
+  const me = rows.find((r) => r.grade_level_id === ctx.section.grade_level_id)
+  const codes = me?.preschool ? [1] : JG_NEXT_CODES[ctx.grade.rule.grade_code] ?? []
   if (!codes.length) return []
-  const { data, error } = await supabase
-    .from('jg_grade_level_map')
-    .select('grade_level_id, grade_code, grade_level:grade_levels(name)')
-    .eq('school_id', ctx.section.school_id)
-    .in('grade_code', codes)
-  if (error) throw error
-  return (data ?? []).map((m: any) => {
-    const gl = Array.isArray(m.grade_level) ? m.grade_level[0] : m.grade_level
-    return { id: m.grade_level_id as string, name: (gl?.name as string) ?? '', grade_code: m.grade_code as number }
-  })
+  return rows
+    .filter((r) => codes.includes(r.grade_code) && !r.preschool && r.grade_level_id !== ctx.section.grade_level_id)
+    .map((r) => ({ id: r.grade_level_id, name: r.name, grade_code: r.grade_code }))
 }
 
 async function enrollmentRows(ctx: JgSectionContext, studentIds: string[]): Promise<Map<string, { id: string; next_grade_id: string | null; rollover_status: string | null }>> {

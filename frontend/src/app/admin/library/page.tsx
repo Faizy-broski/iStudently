@@ -1,6 +1,7 @@
 'use client';
 
-import { useEffect, useState, useCallback } from 'react';
+import { useEffect, useState } from 'react';
+import useSWR from 'swr';
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card"
 import { Alert, AlertDescription, AlertTitle } from "@/components/ui/alert"
 import { Input } from "@/components/ui/input"
@@ -72,71 +73,43 @@ export default function AdminLibraryPage() {
   const { selectedCampus } = useCampus() || {};
   const campusId = selectedCampus?.id;
 
-  const [stats, setStats] = useState<LibraryStats | null>(null);
-  const [statsLoading, setStatsLoading] = useState(true);
-  const [statsError, setStatsError] = useState<string | null>(null);
-
-  const [loans, setLoans] = useState<Loan[]>([]);
-  const [loansLoading, setLoansLoading] = useState(true);
-  const [loansError, setLoansError] = useState<string | null>(null);
   const [search, setSearch] = useState('');
   const [statusFilter, setStatusFilter] = useState('all');
   const [currentPage, setCurrentPage] = useState(1);
 
-  useEffect(() => {
-    const fetchStats = async () => {
-      try {
-        setStatsLoading(true);
-        setStatsError(null);
-        const token = await getAuthToken();
-        const params = new URLSearchParams();
-        if (campusId) params.append('campus_id', campusId);
-        const res = await fetch(`${API_URL}/library/stats?${params.toString()}`, {
-          headers: { Authorization: `Bearer ${token}` },
-        });
-        const data = await res.json();
-        if (data.success) setStats(data.data);
-        else setStatsError(data.error || t('errors.load_stats'));
-      } catch (err: any) {
-        setStatsError(err.message || t('errors.load_stats'));
-      } finally {
-        setStatsLoading(false);
-      }
-    };
-    fetchStats();
-  }, [campusId]);
+  // Cached with SWR (speed pass): revisiting the page shows the last figures at once and refreshes
+  // them in the background, instead of a spinner and two fresh requests on every visit.
+  const getJson = async (path: string) => {
+    const token = await getAuthToken();
+    const res = await fetch(`${API_URL}${path}`, { headers: { Authorization: `Bearer ${token}` } });
+    const data = await res.json();
+    if (!data.success) throw new Error(data.error || '');
+    return data.data;
+  };
+  const statsQuery = useSWR(['admin-library-stats', campusId ?? ''], ([, c]) => {
+    const params = new URLSearchParams();
+    if (c) params.append('campus_id', c);
+    return getJson(`/library/stats?${params.toString()}`) as Promise<LibraryStats>;
+  });
+  const stats = statsQuery.data ?? null;
+  const statsLoading = statsQuery.isLoading;
+  const statsError = statsQuery.error ? (statsQuery.error.message || t('errors.load_stats')) : null;
 
-  const fetchLoans = useCallback(async () => {
-    try {
-      setLoansLoading(true);
-      const token = await getAuthToken();
-      const params = new URLSearchParams();
-      if (campusId) params.append('campus_id', campusId);
-      if (statusFilter && statusFilter !== 'all') {
-        params.append('status', statusFilter === 'overdue' ? 'active' : statusFilter);
-      }
-      const res = await fetch(`${API_URL}/library/loans?${params.toString()}`, {
-        headers: { Authorization: `Bearer ${token}` },
-      });
-      const data = await res.json();
-      if (data.success) {
-        let fetched: Loan[] = data.data || [];
-        if (statusFilter === 'overdue') {
-          const today = new Date();
-          fetched = fetched.filter(l => l.status === 'active' && new Date(l.due_date) < today);
-        }
-        setLoans(fetched);
-      } else {
-        setLoansError(data.error || t('errors.load_loans'));
-      }
-    } catch (err: any) {
-      setLoansError(err.message || t('errors.load_loans'));
-    } finally {
-      setLoansLoading(false);
+  const loansQuery = useSWR(['admin-library-loans', campusId ?? '', statusFilter], async ([, c, status]) => {
+    const params = new URLSearchParams();
+    if (c) params.append('campus_id', c);
+    if (status && status !== 'all') params.append('status', status === 'overdue' ? 'active' : status);
+    let fetched: Loan[] = (await getJson(`/library/loans?${params.toString()}`)) || [];
+    if (status === 'overdue') {
+      const today = new Date();
+      fetched = fetched.filter(l => l.status === 'active' && new Date(l.due_date) < today);
     }
-  }, [campusId, statusFilter]);
+    return fetched;
+  });
+  const loans: Loan[] = loansQuery.data ?? [];
+  const loansLoading = loansQuery.isLoading;
+  const loansError = loansQuery.error ? (loansQuery.error.message || t('errors.load_loans')) : null;
 
-  useEffect(() => { fetchLoans(); }, [fetchLoans]);
   useEffect(() => { setCurrentPage(1); }, [search, statusFilter, campusId]);
 
   const filteredLoans = loans.filter(loan => {
@@ -289,7 +262,7 @@ export default function AdminLibraryPage() {
                   <SelectItem value="lost">{t('status.lost')}</SelectItem>
                 </SelectContent>
               </Select>
-              <Button variant="outline" onClick={fetchLoans}>{t('refresh')}</Button>
+              <Button variant="outline" onClick={() => void loansQuery.mutate()}>{t('refresh')}</Button>
             </div>
           </CardContent>
         </Card>
@@ -352,7 +325,7 @@ export default function AdminLibraryPage() {
             ) : loansError ? (
               <div className="text-center py-12 text-red-600">
                 <p>{loansError}</p>
-                <Button variant="outline" className="mt-4" onClick={fetchLoans}>{t('try_again')}</Button>
+                <Button variant="outline" className="mt-4" onClick={() => void loansQuery.mutate()}>{t('try_again')}</Button>
               </div>
             ) : filteredLoans.length === 0 ? (
               <div className="text-center py-12 text-gray-500">

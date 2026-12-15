@@ -1,8 +1,10 @@
+import { createHash } from 'node:crypto'
 import { Request, Response, NextFunction } from 'express'
-import { campusIdsAllowed, requestedCampusIds } from '../utils/campus-validation'
+import { campusIdsAllowed, requestedCampusIds, schoolRootId } from '../utils/campus-validation'
 import { supabaseAuth, supabase } from '../config/supabase'
 import { twoFAService } from '../services/two-fa.service'
 import { TtlCache } from '../utils/ttl-cache'
+import { envTtl, onRpcCall, onTableWrite, perfCachesOn } from '../utils/write-invalidation'
 
 export interface AuthRequest extends Request {
   user?: any
@@ -20,19 +22,76 @@ interface CachedAuthContext {
   twoFARequired: boolean
 }
 
-// Resolving req.profile (profile row + role-branch campus/school assignment
-// + suspension/trial status + whether 2FA is required for this role) took
-// 4-7 sequential Supabase round trips on EVERY authenticated request, even
-// though none of it changes between requests in the same short window —
-// this was the single biggest, most universal cost behind slow navigation
-// (every API call behind every click pays this tax). Cached per
-// (user, impersonated school) with a short TTL: short because, unlike
-// hifzi-enabled.middleware.ts's 60s plugin-gate cache, this gates
-// security-relevant state (account suspension, 2FA requirement). JWT
-// verification (getUser, below) is deliberately NOT part of this cache — it
-// must run on every request so a revoked/expired token is rejected
-// immediately rather than up to `ttlMs` late.
-const authContextCache = new TtlCache<CachedAuthContext>(20_000)
+// Resolving req.profile (profile row + role-branch campus/school assignment + suspension/trial
+// status + whether 2FA is required) costs several sequential Supabase round trips. It is cached per
+// (user, impersonated school) and every backend write to a table it is built from clears the whole
+// cache at once (utils/write-invalidation: profiles, staff, students, parents, schools,
+// school_settings, Auth admin calls, rollover RPCs), so a role change, deactivation or suspension
+// applies on the next request. The TTL only covers writes made outside this process (SQL editor).
+// Parallel requests for the same key share one build. Kill switch: PERF_CACHES=off → 20 s, no
+// sharing (the previous behaviour). JWT verification has its own cache (verifiedTokenCache).
+const AUTH_CONTEXT_TTL_MS = perfCachesOn() ? envTtl('AUTH_CACHE_TTL_MS', 120_000, 0, 600_000) : 20_000
+const authContextCache = new TtlCache<CachedAuthContext>(AUTH_CONTEXT_TTL_MS)
+const authContextInFlight = new Map<string, Promise<CachedAuthContext | null>>()
+/** Bumped on every invalidation: a build that started before a write is not cached. */
+let authGeneration = 0
+
+/**
+ * Tokens Supabase Auth verified recently, keyed by a hash of the token (never the token itself),
+ * never past the token's own expiry (an expired token is always re-checked and rejected). Cleared on
+ * any Auth admin call (sign-out, password change, ban, delete) and on profile writes.
+ */
+const VERIFIED_TOKEN_TTL_MS = perfCachesOn() ? envTtl('TOKEN_CACHE_TTL_MS', 60_000, 0, 300_000) : 15_000
+const verifiedTokenCache = new TtlCache<any>(VERIFIED_TOKEN_TTL_MS)
+const tokenInFlight = new Map<string, Promise<{ user: any; error: any }>>()
+const tokenKey = (token: string) => createHash('sha256').update(token).digest('base64url')
+function tokenExpiryMs(token: string): number | null {
+  try {
+    const payload = JSON.parse(Buffer.from(token.split('.')[1], 'base64url').toString('utf8'))
+    return typeof payload.exp === 'number' ? payload.exp * 1000 : null
+  } catch {
+    return null
+  }
+}
+function rememberVerifiedToken(token: string, user: any) {
+  const exp = tokenExpiryMs(token)
+  // Only tokens with a known expiry well in the future, and never cached past it.
+  if (exp === null || exp - Date.now() < VERIFIED_TOKEN_TTL_MS + 5_000) return
+  // Tokens rotate every hour: expired keys are never read again, so prune before it grows.
+  if (verifiedTokenCache.size > 2_000) verifiedTokenCache.prune()
+  if (verifiedTokenCache.size > 10_000) verifiedTokenCache.clear()
+  verifiedTokenCache.set(tokenKey(token), user)
+}
+
+/** Suspension / trial state per school (cleared on any `schools` write). */
+const schoolStatusCache = new TtlCache<{ status: string | null; is_trial: boolean | null; trial_ends_at: string | null } | null>(
+  perfCachesOn() ? 60_000 : 0,
+)
+
+/** Clears every cached auth context (and, with `tokens`, the verified tokens). */
+export function invalidateAuthCaches(opts: { tokens?: boolean } = {}): void {
+  authGeneration++
+  authContextCache.clear()
+  authContextInFlight.clear()
+  if (opts.tokens) {
+    verifiedTokenCache.clear()
+    tokenInFlight.clear()
+  }
+}
+
+onTableWrite(['profiles', 'auth:admin'], () => invalidateAuthCaches({ tokens: true }))
+onTableWrite(['staff', 'students', 'parents', 'school_settings', 'user_profiles'], () => invalidateAuthCaches())
+onTableWrite(['schools'], () => {
+  schoolStatusCache.clear()
+  invalidateAuthCaches()
+})
+onRpcCall(/rollover|promote|transfer|graduat/i, () => invalidateAuthCaches())
+
+/** Test helper: empties every auth cache. */
+export function resetAuthCachesForTests(): void {
+  invalidateAuthCaches({ tokens: true })
+  schoolStatusCache.clear()
+}
 
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
 
@@ -102,21 +161,10 @@ async function buildAuthContext(
       if (studentRecord.school_id) {
         profile.campus_id = studentRecord.school_id
 
-        // Resolve parent school so that getMarkingPeriods/getAcademicYears work.
-        // In this system, marking periods are linked to the main school.
-        const { data: campusRecord } = await supabase
-          .from('schools')
-          .select('id, parent_school_id')
-          .eq('id', studentRecord.school_id)
-          .single()
-
-        if (campusRecord?.parent_school_id) {
-          // The campus is a child school — set school_id to the parent
-          profile.school_id = campusRecord.parent_school_id
-        } else if (campusRecord) {
-          // If parent_school_id is null, the school_id is already the parent
-          profile.school_id = campusRecord.id
-        }
+        // Resolve the main school so that getMarkingPeriods/getAcademicYears work (marking periods
+        // are linked to the main school). schoolRootId is cached and cleared on `schools` writes.
+        const root = await schoolRootId(studentRecord.school_id).catch(() => null)
+        if (root) profile.school_id = root
       }
     } else if (studentError && studentError.code !== 'PGRST116') {
       console.warn('⚠️ Student record lookup failed for profile:', profile.id, studentError)
@@ -138,19 +186,10 @@ async function buildAuthContext(
       profile.staff_id = staffRecord.id
       profile.user_profile_id = staffRecord.user_profile_id ?? null
 
-      // Resolve parent school so that getCampuses(profile.school_id) works.
-      // If the profile already has the parent school_id, skip this lookup.
-      const { data: campusRecord } = await supabase
-        .from('schools')
-        .select('id, parent_school_id')
-        .eq('id', staffRecord.school_id)
-        .single()
-
-      if (campusRecord?.parent_school_id) {
-        // The campus is a child school — set school_id to the parent
-        profile.school_id = campusRecord.parent_school_id
-      }
-      // If parent_school_id is null, school_id is already the parent school — keep it.
+      // Resolve the main school so that getCampuses(profile.school_id) works (cached root lookup).
+      // A campus row → its main school; a main school keeps profile.school_id as it is.
+      const root = await schoolRootId(staffRecord.school_id).catch(() => null)
+      if (root && root !== staffRecord.school_id) profile.school_id = root
     }
   }
 
@@ -186,7 +225,7 @@ async function buildAuthContext(
   // suspended or trial-expired schools (including while impersonating one).
   const [school, twoFARequired] = await Promise.all([
     profile.role !== 'super_admin' && profile.school_id
-      ? supabase.from('schools').select('status, is_trial, trial_ends_at').eq('id', profile.school_id).single().then(r => r.data)
+      ? schoolStatus(profile.school_id)
       : Promise.resolve(null),
     twoFAService.isTwoFARequiredForRole(profile.role, profile.school_id, profile.campus_id ?? null),
   ])
@@ -224,6 +263,45 @@ async function buildAuthContext(
   return { profile, twoFARequired, errorResponse: null }
 }
 
+async function schoolStatus(schoolId: string) {
+  const hit = schoolStatusCache.get(schoolId)
+  if (hit !== undefined) return hit
+  const { data } = await supabase.from('schools').select('status, is_trial, trial_ends_at').eq('id', schoolId).single()
+  const row = (data as any) ?? null
+  schoolStatusCache.set(schoolId, row)
+  return row
+}
+
+/** One getUser call per token at a time: parallel requests on a cold token share it. */
+function verifyToken(token: string): Promise<{ user: any; error: any }> {
+  const key = tokenKey(token)
+  const pending = tokenInFlight.get(key)
+  if (pending) return pending
+  const p = supabaseAuth.auth
+    .getUser(token)
+    .then((result) => ({ user: result.data?.user ?? null, error: result.error ?? null }))
+    .finally(() => tokenInFlight.delete(key))
+  if (perfCachesOn()) tokenInFlight.set(key, p)
+  return p
+}
+
+/** One build per (user, school) at a time; not cached when a write happened while it ran. */
+function loadAuthContext(cacheKey: string, user: any, impersonatedSchoolId: string | undefined): Promise<CachedAuthContext | null> {
+  const pending = authContextInFlight.get(cacheKey)
+  if (pending) return pending
+  const generation = authGeneration
+  const p = buildAuthContext(user, impersonatedSchoolId)
+    .then((built) => {
+      if (built && generation === authGeneration) authContextCache.set(cacheKey, built)
+      return built
+    })
+    .finally(() => {
+      if (authContextInFlight.get(cacheKey) === p) authContextInFlight.delete(cacheKey)
+    })
+  if (perfCachesOn()) authContextInFlight.set(cacheKey, p)
+  return p
+}
+
 /**
  * Middleware to authenticate requests using JWT token
  * Verifies the token and attaches user and profile to request
@@ -259,13 +337,16 @@ export const authenticate = async (
       })
     }
 
-    // Verify JWT token with Supabase
-    let user: any = null
+    // Verify JWT token with Supabase. A verified token is remembered for a few seconds
+    // (verifiedTokenCache): under load every request was a Supabase Auth call, and a 429 from it
+    // logged teachers out mid-entry (Jahbadh test report, issue 3).
+    let user: any = verifiedTokenCache.get(tokenKey(token)) ?? null
     let userError: any = null
-    try {
-      const result = await supabaseAuth.auth.getUser(token)
-      user = result.data?.user
+    if (!user) try {
+      const result = await verifyToken(token)
+      user = result.user
       userError = result.error
+      if (user && !userError) rememberVerifiedToken(token, user)
     } catch (fetchErr: any) {
       // Network-level failure (ECONNRESET, ETIMEDOUT, fetch failed, etc.)
       // This is NOT an auth failure — the token may be perfectly valid.
@@ -291,13 +372,17 @@ export const authenticate = async (
     if (userError || !user) {
       // Distinguish transient Supabase network errors from real auth errors
       const errMsg = userError?.message || ''
+      const status = Number(userError?.status ?? 0)
       const isNetworkError =
         errMsg.includes('fetch failed') ||
         errMsg.includes('ECONNRESET') ||
         errMsg.includes('ETIMEDOUT') ||
         errMsg.includes('network') ||
         errMsg.includes('socket') ||
-        userError?.status === 0
+        userError?.status === 0 ||
+        // Rate limited or Supabase Auth down: the token may be valid, so not a 401 (which signs out).
+        status === 429 ||
+        status >= 500
       if (isNetworkError) {
         console.error('❌ Auth service network error (not a bad token):', errMsg)
         return res.status(503).json({
@@ -329,7 +414,7 @@ export const authenticate = async (
 
     let authContext = authContextCache.get(cacheKey)
     if (authContext === undefined) {
-      const built = await buildAuthContext(user, impersonatedSchoolId)
+      const built = await loadAuthContext(cacheKey, user, impersonatedSchoolId)
       if (!built) {
         return res.status(401).json({
           success: false,
@@ -337,7 +422,6 @@ export const authenticate = async (
         })
       }
       authContext = built
-      authContextCache.set(cacheKey, authContext)
     }
 
     if (authContext.errorResponse) {

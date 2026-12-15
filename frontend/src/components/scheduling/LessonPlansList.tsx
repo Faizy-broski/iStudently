@@ -1,6 +1,7 @@
 "use client"
 
 import { useState } from "react"
+import { useRouter } from 'next/navigation'
 import useSWR from "swr"
 import { useAuth } from "@/context/AuthContext"
 import { useAcademic } from "@/context/AcademicContext"
@@ -51,6 +52,7 @@ interface LessonPlansListProps {
 }
 
 export default function LessonPlansList({ readBasePath = "/admin/scheduling/lesson-plan-read" }: LessonPlansListProps) {
+  const router = useRouter()
   const { user } = useAuth()
   const { selectedAcademicYear } = useAcademic()
   const campusContext = useCampus()
@@ -81,7 +83,7 @@ export default function LessonPlansList({ readBasePath = "/admin/scheduling/less
 
   function handleReadClick(coursePeriodId: string) {
     const url = `${readBasePath}?course_period_id=${coursePeriodId}`
-    window.location.assign(url)
+    router.push(url)
   }
 
   if (isLoading) {

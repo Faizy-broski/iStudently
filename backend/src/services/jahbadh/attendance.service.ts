@@ -1,8 +1,9 @@
 import { supabase } from '../../config/supabase'
 import { logJgAudit } from './audit.service'
-import { JgError, sectionStudents, type JgActor, type JgSectionContext, type JgStudent } from './grades.service'
+import { cachedConfig, forgetComputed, forgetJgConfig, JgError, memoForSection, sectionStudents, type JgActor, type JgSectionContext, type JgStudent } from './grades.service'
 import { gradeStages } from './report-cards.service'
 import { loadSchoolCalendarDays, type SchoolCalendarDays } from '../../utils/school-calendar-days'
+import { mapLimit } from '../../utils/map-limit'
 
 /**
  * Daily attendance per stage («الحضور اليومي», brief B6 #26, workbook sheet of the same name).
@@ -50,15 +51,21 @@ async function yearDates(yearId: string): Promise<{ start: string | null; end: s
   return { start: (data as any)?.start_date ?? null, end: (data as any)?.end_date ?? null }
 }
 
-export async function getCalendar(rootId: string, yearId: string): Promise<JgAttendanceCalendar> {
-  const { data, error } = await supabase
-    .from('jg_attendance_calendar')
-    .select('stage1_start, stage2_start, stage3_start, year_end, weekend_days, holidays, alert_limit')
-    .eq('school_id', rootId)
-    .eq('academic_year_id', yearId)
-    .maybeSingle()
+export function getCalendar(rootId: string, yearId: string): Promise<JgAttendanceCalendar> {
+  return cachedConfig(`attcal|${rootId}|${yearId}`, () => loadCalendar(rootId, yearId))
+}
+
+async function loadCalendar(rootId: string, yearId: string): Promise<JgAttendanceCalendar> {
+  const [{ data, error }, yd] = await Promise.all([
+    supabase
+      .from('jg_attendance_calendar')
+      .select('stage1_start, stage2_start, stage3_start, year_end, weekend_days, holidays, alert_limit')
+      .eq('school_id', rootId)
+      .eq('academic_year_id', yearId)
+      .maybeSingle(),
+    yearDates(yearId),
+  ])
   if (error && !missingTable(error)) throw error
-  const yd = await yearDates(yearId)
   if (!data) {
     return { configured: false, stage_starts: [yd.start, null, null], year_end: yd.end, weekend_days: DEFAULT_WEEKEND, holidays: [], alert_limit: DEFAULT_ALERT }
   }
@@ -108,6 +115,7 @@ export async function saveCalendar(
   const { error } = await supabase.from('jg_attendance_calendar').upsert(row, { onConflict: 'school_id,academic_year_id' })
   if (missingTable(error)) throw notMigrated()
   if (error) throw error
+  forgetJgConfig()
   await logJgAudit({ schoolId: ctx.rootId, actorId: actor.profileId, actorRole: actor.role, action: 'attendance.calendar', entity: 'jg_attendance_calendar', after: row })
   return getCalendar(ctx.rootId, ctx.yearId)
 }
@@ -177,7 +185,9 @@ async function platformCalendar(ctx: JgSectionContext, cal: JgAttendanceCalendar
   const range = calendarRange(cal)
   if (!range) return NO_PLATFORM_CALENDAR
   try {
-    return await loadSchoolCalendarDays(ctx.rootId, ctx.section.school_id, ctx.section.school_id, range.from, range.to)
+    // Same for every section of the campus: read once per 30 s, not once per section (report issue 2).
+    return await cachedConfig(`platcal|${ctx.rootId}|${ctx.section.school_id}|${range.from}|${range.to}`, () =>
+      loadSchoolCalendarDays(ctx.rootId, ctx.section.school_id, ctx.section.school_id, range.from, range.to))
   } catch (e) {
     // The platform calendar is optional: without it only the Jahbadh holidays apply.
     console.error('Jahbadh attendance: platform calendar not loaded:', (e as Error).message)
@@ -222,24 +232,41 @@ export function platformDayCode(statuses: string[]): JgDayCode | null {
 
 async function loadPlatform(studentIds: string[], from: string, to: string): Promise<Map<string, JgDayCode>> {
   const byDay = new Map<string, string[]>()
-  for (let i = 0; i < studentIds.length; i += 100) {
-    const chunk = studentIds.slice(i, i + 100)
-    for (let page = 0; page < 200; page++) {
-      const { data, error } = await supabase
-        .from('attendance_records')
-        .select('student_id, attendance_date, status')
-        .in('student_id', chunk)
-        .gte('attendance_date', from)
-        .lte('attendance_date', to)
-        .range(page * 1000, page * 1000 + 999)
+  // A year of per-period records is tens of thousands of rows per section: count first, then read
+  // the 1000-row pages a few at a time instead of one after another (test report issue 24).
+  const chunks: string[][] = []
+  for (let i = 0; i < studentIds.length; i += 100) chunks.push(studentIds.slice(i, i + 100))
+  const query = (chunk: string[]) => supabase
+    .from('attendance_records')
+    .select('student_id, attendance_date, status', { count: 'exact' })
+    .in('student_id', chunk)
+    .gte('attendance_date', from)
+    .lte('attendance_date', to)
+    .order('id')
+  try {
+    for (const chunk of chunks) {
+      const first = await query(chunk).range(0, 999)
       // Platform attendance is optional: a school that doesn't take it just gets no pre-fill.
-      if (error) return new Map()
-      for (const r of (data ?? []) as any[]) {
-        const k = `${r.student_id}|${r.attendance_date}`
-        byDay.set(k, [...(byDay.get(k) ?? []), r.status ?? 'present'])
+      if (first.error) return new Map()
+      const pages = [first.data ?? []]
+      const total = Math.min(first.count ?? 0, 200_000)
+      const rest = Array.from({ length: Math.max(0, Math.ceil(total / 1000) - 1) }, (_, i) => i + 1)
+      const more = await mapLimit(rest, 6, async (page) => {
+        const { data, error } = await query(chunk).range(page * 1000, page * 1000 + 999)
+        if (error) throw error
+        return data ?? []
+      })
+      for (const rows of [...pages, ...more]) {
+        for (const r of rows as any[]) {
+          const k = `${r.student_id}|${r.attendance_date}`
+          const list = byDay.get(k)
+          if (list) list.push(r.status ?? 'present')
+          else byDay.set(k, [r.status ?? 'present'])
+        }
       }
-      if ((data ?? []).length < 1000) break
     }
+  } catch {
+    return new Map()
   }
   const out = new Map<string, JgDayCode>()
   for (const [k, statuses] of byDay) {
@@ -286,11 +313,18 @@ function effective(stored: Map<string, string>, platform: Map<string, JgDayCode>
   return p ? { code: p, source: 'platform' } : { code: null, source: null }
 }
 
-async function compute(ctx: JgSectionContext) {
+/** The section's calendar, stages and attendance, loaded once per request (see memoForSection). */
+function compute(ctx: JgSectionContext) {
+  return memoForSection(ctx, 'attendance', () => computeNow(ctx))
+}
+
+async function computeNow(ctx: JgSectionContext) {
+  const studentsP = memoForSection(ctx, 'students', () => sectionStudents(ctx.section.id))
+  studentsP.catch(() => undefined)
   const cal = await getCalendar(ctx.rootId, ctx.yearId)
   const stages = stageDays(cal, gradeStages(ctx), ctx.grade.rule.stage_names, await platformCalendar(ctx, cal))
   const all = stages.flatMap((s) => s.days)
-  const students = await sectionStudents(ctx.section.id)
+  const students = [...(await studentsP)]
   if (!all.length) return { cal, stages, students, stored: new Map<string, string>(), platform: new Map<string, JgDayCode>() }
   const from = all[0]
   const to = all[all.length - 1]
@@ -361,6 +395,7 @@ export async function saveDailyAttendance(
   entries: { student_id: string; date: string; code: JgDayCode | null | 'auto' }[],
   actor: JgActor,
 ): Promise<{ saved: number }> {
+  forgetComputed(ctx)
   if (!Array.isArray(entries) || !entries.length) throw new JgError(400, 'Nothing to save')
   if (entries.length > 5000) throw new JgError(400, 'At most 5000 cells per save')
   const { stages, students } = await compute(ctx)
@@ -395,6 +430,7 @@ export async function saveDailyAttendance(
 
   // Report-card absence = these totals (only the absence columns are written; levels and notes stay).
   const changed = [...new Set(entries.map((e) => e.student_id))]
+  forgetComputed(ctx)
   const after = await compute(ctx)
   const rows = changed.flatMap((sid) => {
     const totals = totalsOf(sid, after.stages, after.stored, after.platform)
@@ -421,19 +457,8 @@ export interface JgDerivedAbsence {
   schoolDays: Record<number, number>
 }
 
-const derivedCache = new WeakMap<object, Promise<JgDerivedAbsence>>()
-
-/**
- * Absence per student and stage as the daily-attendance sheet shows it: Jahbadh codes first, the main
- * system's attendance for every other day. Report cards use this wherever a teacher has not typed the
- * absence by hand, so the main system's absences reach the Libyan reports without opening and saving
- * the daily sheet. Empty when the school calendar is not configured or there is no attendance at all
- * (then nothing is invented: the fields stay blank).
- */
 export function derivedAbsence(ctx: JgSectionContext): Promise<JgDerivedAbsence> {
-  let p = derivedCache.get(ctx)
-  if (!p) {
-    p = (async () => {
+  return memoForSection(ctx, 'derivedAbsence', async () => {
       const out: JgDerivedAbsence = { byStudent: new Map(), schoolDays: {} }
       const { cal, stages, students, stored, platform } = await compute(ctx)
       if (!cal.configured || (!stored.size && !platform.size)) return out
@@ -443,8 +468,5 @@ export function derivedAbsence(ctx: JgSectionContext): Promise<JgDerivedAbsence>
         out.byStudent.set(st.id, Object.fromEntries(stages.map((s) => [s.stage, { excused: totals[s.stage]['ع'], unexcused: totals[s.stage]['غ'] }])))
       }
       return out
-    })()
-    derivedCache.set(ctx, p)
-  }
-  return p
+  })
 }

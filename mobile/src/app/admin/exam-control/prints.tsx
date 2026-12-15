@@ -6,6 +6,7 @@ import { useTranslation } from 'react-i18next';
 import { Pressable, View } from 'react-native';
 import { ScrollView } from '@/components/app/keyboard';
 
+import { useConfirm } from '@/components/app/confirm';
 import { FormSection } from '@/components/app/layout';
 import { Picker } from '@/components/app/picker';
 import { LoadingList } from '@/components/app/states';
@@ -28,6 +29,9 @@ const PER_COMMITTEE: JcDoc[] = ['committee_mirror', 'seating_map', 'student_card
 // The honor board prints before unmasking (names replaced by «يظهر الاسم بعد فك السرية»).
 const NEEDS_UNMASK: JcDoc[] = ['results', 'certificates', 'second_round_list'];
 const ALL = '__all__';
+// Lists by seat number need the numbers; committee lists, cards and covers need the distribution.
+const NEEDS_NUMBERS: JcDoc[] = ['general_list'];
+const NEEDS_PLACED: JcDoc[] = [...PER_COMMITTEE, 'envelope_mirror', 'delivery_sheet'];
 
 /** Printable documents, shared as PDF (web: exam control › Prints). */
 export default function ExamControlPrints() {
@@ -40,6 +44,7 @@ export default function ExamControlPrints() {
   const [committee, setCommittee] = useState(ALL);
   const [dayId, setDayId] = useState<string | null>(null);
   const print = usePrintDoc(id);
+  const confirm = useConfirm();
   if (ov.error) return <JcError error={ov.error} />;
   if (!o) return <LoadingList />;
   const day = dayId ?? (days.data ? pickDefaultDay(days.data) : null);
@@ -66,12 +71,19 @@ export default function ExamControlPrints() {
           return (
             <FormSection key={g.key} title={t(`examControl.docGroup_${g.key}`)}>
               {docs.map((doc) => {
-                const disabled = NEEDS_DAY.includes(doc) && !day;
+                const notYet = NEEDS_PLACED.includes(doc) && !o.counts.placed ? t('examControl.docNeedsDistribution') : NEEDS_NUMBERS.includes(doc) && !o.counts.numbered ? t('examControl.docNeedsNumbers') : null;
+                const disabled = (NEEDS_DAY.includes(doc) && !day) || !!notYet;
+                const noId = doc === 'student_cards' ? (o.counts.no_national_id ?? 0) : 0;
+                const onPress = async () => {
+                  // Seat cards carry the national ID on the ministry's checks: warn before printing without it.
+                  if (noId && !(await confirm({ title: t('examControl.dlgConfirmTitle'), body: t('examControl.confirmCardsNoNationalId', { n: noId }), confirmLabel: t('examControl.dlgConfirm') }))) return;
+                  await print(doc, { committeeId: PER_COMMITTEE.includes(doc) && committee !== ALL ? committee : null, dayId: day });
+                };
                 return (
                   <Pressable
                     key={doc}
                     disabled={disabled}
-                    onPress={() => print(doc, { committeeId: PER_COMMITTEE.includes(doc) && committee !== ALL ? committee : null, dayId: day })}
+                    onPress={onPress}
                     accessibilityRole="button"
                     className={`flex-row items-center gap-3 py-1.5 active:opacity-70 ${disabled ? 'opacity-40' : ''}`}>
                     <Icon as={CONFIDENTIAL.includes(doc) ? Lock : Printer} className={CONFIDENTIAL.includes(doc) ? 'text-warning size-4' : 'text-brand dark:text-brand-secondary size-4'} />
@@ -80,6 +92,7 @@ export default function ExamControlPrints() {
                       <Text variant="muted" className="text-xs">
                         {t(`examControl.docHint_${doc}`)}
                       </Text>
+                      {notYet ? <Text className="text-warning text-xs">{notYet}</Text> : null}
                     </View>
                   </Pressable>
                 );

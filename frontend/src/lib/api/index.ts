@@ -9,7 +9,31 @@ export interface ApiResponse<T = unknown> {
   error?: string;
 }
 
+/**
+ * Identical GETs already in flight share one request (several components on a page asked for the
+ * same endpoint at once: marking periods, settings…). Only while in flight: no response is cached,
+ * so data is never stale. Each caller gets its own copy of the result.
+ */
+const inFlightGets = new Map<string, Promise<ApiResponse<unknown>>>();
+
 export async function apiRequest<T = unknown>(
+  endpoint: string,
+  options: RequestInit & { timeout?: number } = {}
+): Promise<ApiResponse<T>> {
+  const method = (options.method ?? "GET").toUpperCase();
+  if (method !== "GET" || options.body !== undefined || options.signal) return sendRequest<T>(endpoint, options);
+  const impersonated = typeof window !== "undefined" ? sessionStorage.getItem("impersonatedSchoolId") ?? "" : "";
+  const key = `${impersonated}|${endpoint}|${JSON.stringify(options.headers ?? {})}`;
+  let pending = inFlightGets.get(key);
+  if (!pending) {
+    pending = sendRequest<unknown>(endpoint, options).finally(() => inFlightGets.delete(key));
+    inFlightGets.set(key, pending);
+  }
+  const result = await pending;
+  return (typeof structuredClone === "function" ? structuredClone(result) : result) as ApiResponse<T>;
+}
+
+async function sendRequest<T = unknown>(
   endpoint: string,
   options: RequestInit & { timeout?: number } = {}
 ): Promise<ApiResponse<T>> {

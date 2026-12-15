@@ -15,7 +15,7 @@ import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Text } from '@/components/ui/text';
 import { ScanField, useScanError } from '@/features/exam-control/scan';
-import { JcError, Note, useOverview, useSessionId } from '@/features/exam-control/shared';
+import { defaultGradeId, JcError, Note, useOverview, useSessionId } from '@/features/exam-control/shared';
 import { jahbadhControl } from '@/lib/api';
 import { useApi } from '@/lib/data';
 import { useAction } from '@/lib/use-action';
@@ -31,7 +31,7 @@ export default function ExamControlEntry() {
   const id = useSessionId();
   const ov = useOverview(id);
   const o = ov.data;
-  const firstGrade = o?.grades[0]?.grade_level_id ?? null;
+  const firstGrade = o ? defaultGradeId(o.grades) : null;
   const [gradePick, setGrade] = useState<string | null>(null);
   const grade = gradePick ?? firstGrade;
   const [entry, setEntry] = useState<'1' | '2'>('1');
@@ -68,7 +68,13 @@ function Grid({ id, data, readOnly, camera, onSaved }: { id: string; data: JcEnt
   const [subject, setSubject] = useState(subjects[0]?.key ?? '');
   const sub = subjects.find((s) => s.key === subject) ?? subjects[0];
   const max = sub?.max ?? 0;
-  const [edits, setEdits] = useState<Record<string, string>>({});
+  // Students recorded absent on the exam day start as «غ» (saved by autosave like any edit). Secret numbers only.
+  const [prefilled] = useState(() => (readOnly ? 0 : data.rows.reduce((n, r) => n + Object.values(r.cells).filter((c) => !c.entered && c.exam_day_absent).length, 0)));
+  const [edits, setEdits] = useState<Record<string, string>>(() =>
+    readOnly
+      ? {}
+      : Object.fromEntries(data.rows.flatMap((r) => Object.entries(r.cells).filter(([, c]) => !c.entered && c.exam_day_absent).map(([subj]) => [`${r.secret}|${subj}`, 'غ']))),
+  );
   const [filter, setFilter] = useState('');
   const save = useAction(jahbadhControl.saveEntry);
   const k = (secret: number, subj: string) => `${secret}|${subj}`;
@@ -150,6 +156,7 @@ function Grid({ id, data, readOnly, camera, onSaved }: { id: string; data: JcEnt
           .filter(Boolean)
           .join(' · ')}
       </Text>
+      {prefilled ? <Note tone="warning" text={t('examControl.examDayAbsentPrefilled', { n: prefilled })} /> : null}
       <Text variant="muted" className="text-xs">
         {t('examControl.entryKeysHint')}
       </Text>

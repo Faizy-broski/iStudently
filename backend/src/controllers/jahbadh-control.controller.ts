@@ -57,6 +57,7 @@ export const jahbadhControlController = {
   }),
   grades: handle(async (req) => core.getGrades(await ctxOf(req))),
   setGrades: handle(async (req) => core.setGrades(await ctxOf(req), req.body?.grade_level_ids ?? [], req.body?.overrides ?? [])),
+  refreshPapers: handle(async (req) => core.refreshPapers(await ctxOf(req))),
   setParts: handle(async (req) => core.setParts(await ctxOf(req), String(req.body?.grade_level_id ?? ''), String(req.body?.subject_key ?? ''), req.body?.parts ?? [])),
   students: handle(async (req) => core.loadStudents(await managed(req))),
   pullStudents: handle(async (req) => core.pullStudents(await ctxOf(req))),

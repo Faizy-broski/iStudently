@@ -15,7 +15,7 @@ import {
   type JgSubjectResult,
 } from '../../lib/jahbadh'
 import { logJgAudit } from './audit.service'
-import {
+import { forgetComputed,
   computeSection,
   engineComponents,
   JgError,
@@ -156,6 +156,7 @@ export async function saveActivities(
   body: { school_days?: number | null; entries?: JgActivityRow[] },
   actor: JgActor,
 ) {
+  forgetComputed(ctx)
   if (!gradeStages(ctx).includes(stage)) throw new JgError(400, 'This stage does not exist in this grade')
   const days = body.school_days
   if (days !== undefined && days !== null && !(Number.isInteger(Number(days)) && Number(days) >= 0 && Number(days) <= 366)) {
@@ -167,16 +168,25 @@ export async function saveActivities(
     if (!(JG_ACTIVITY_LEVELS as readonly string[]).includes(String(v))) throw new JgError(400, `Activity level must be one of: ${JG_ACTIVITY_LEVELS.join('، ')}`)
     return String(v)
   }
-  const daysOf = (v: unknown, label: string) => {
+  // Absence limit: the school days typed now, else the stored / calendar count for this stage.
+  const limit = days !== undefined && days !== null ? Number(days) : ((await loadSchoolDays(ctx))[stage] ?? null)
+  /** Every bad cell, so the page can outline them all at once (test report issue 34). */
+  const bad: { student_id: string; field: 'excused_days' | 'unexcused_days'; reason: 'not_whole' | 'too_many' }[] = []
+  const daysOf = (v: unknown, studentId: string, field: 'excused_days' | 'unexcused_days') => {
     if (v === null || v === undefined || v === '') return null
     const n = Number(v)
-    if (!Number.isInteger(n) || n < 0) throw new JgError(400, `${label} must be a whole number`)
-    if (days != null && n > Number(days)) throw new JgError(400, `${label} cannot exceed the school days (${days})`)
+    if (!Number.isInteger(n) || n < 0) { bad.push({ student_id: studentId, field, reason: 'not_whole' }); return null }
     return n
   }
   const now = new Date().toISOString()
   const rows = (body.entries ?? []).map((e) => {
     if (!enrolled.has(e.student_id)) throw new JgError(400, 'Student is not in this section')
+    const excused = daysOf(e.excused_days, e.student_id, 'excused_days')
+    const unexcused = daysOf(e.unexcused_days, e.student_id, 'unexcused_days')
+    // Excused and unexcused together cannot pass the stage's school days.
+    if (limit !== null && (excused ?? 0) + (unexcused ?? 0) > limit) {
+      bad.push({ student_id: e.student_id, field: (unexcused ?? 0) > 0 ? 'unexcused_days' : 'excused_days', reason: 'too_many' })
+    }
     return {
       school_id: ctx.section.school_id,
       academic_year_id: ctx.yearId,
@@ -186,13 +196,22 @@ export async function saveActivities(
       art: level(e.art),
       music: level(e.music),
       pe: level(e.pe),
-      excused_days: daysOf(e.excused_days, 'Excused absence'),
-      unexcused_days: daysOf(e.unexcused_days, 'Unexcused absence'),
+      excused_days: excused,
+      unexcused_days: unexcused,
       teacher_note: e.teacher_note?.trim() ? e.teacher_note.trim().slice(0, 500) : null,
       updated_by: actor.profileId,
       updated_at: now,
     }
   })
+  if (bad.length) {
+    const tooMany = bad.some((b) => b.reason === 'too_many')
+    throw new JgError(
+      400,
+      tooMany ? `Absence days cannot exceed the school days (${limit})` : 'Absence days must be whole numbers',
+      tooMany ? 'too_many_days' : 'invalid_days',
+      { cells: bad, school_days: limit },
+    )
+  }
   if (rows.length) {
     const { error } = await supabase.from('jg_activity_records').upsert(rows, { onConflict: 'student_id,academic_year_id,stage' })
     if (error) throw error
@@ -388,7 +407,8 @@ export async function buildReportCards(
         estimate = res.estimate
       } else {
         const n = scopeStages[0]
-        final = split[n].total
+        // The stage total as the results sheet has it (rounded up per Art. 122), not the raw sum (issue 9).
+        final = res.stageTotals[n] ?? split[n].total
         max = split[n].max
         pct = pctOf(n)
         estimate = estimateFor(pct, ctx.settings.grading_scale)
@@ -405,7 +425,13 @@ export async function buildReportCards(
   })
 
   const averages = subjects.map((_, j) => stats(per.map((p) => p.subjectsOut[j].final)).mean)
-  const overall = per.map(({ subjectsOut }) => {
+  const overall = per.map(({ subjectsOut }, i) => {
+    // The year: the engine's overall (Σ final ÷ Σ recorded maxima), the same figure as the results
+    // sheet and certificates (test report issue 8).
+    if (scope === 'final') {
+      const o = computed.students[i].resolved.overall
+      return { total: o.total, pct: o.pct }
+    }
     let total: number | null = null
     let recorded = 0
     for (const x of subjectsOut) {

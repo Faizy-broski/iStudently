@@ -37,8 +37,11 @@ export function monthlyCardsHtml(d: JgMonthlyCards, header: JgPrintHeader): stri
   }
   const t = `الصحيفة الشهرية — ${d.month_name} — الصف ${d.section.grade_level_name} — الشعبة ${d.section.name}`
   const opts = { orientation: 'landscape' as const, align: 'top' as const }
-  if (!d.cards.length) return page(t, sheets([`<div class="title">${esc(t)}</div><div class="muted" style="text-align:center">لا يوجد ${d.grade_code > 9 ? 'طلبة' : 'تلاميذ'} في هذا النطاق</div>`], opts) + FIT_SCRIPT, 'landscape', 10)
-  return page(t, sheets(d.cards.map((c) => one(c)), opts) + FIT_SCRIPT, 'landscape', 9.5)
+  const skippedPage = d.skipped?.length
+    ? [`<div class="title">${esc(t)}</div><div style="font-weight:700;margin:6px 0">لا توجد درجات مرصودة لهذا الشهر لـ${d.skipped.length === 1 ? '' : ` ${d.skipped.length}`} ${d.grade_code > 9 ? 'طلبة' : 'تلاميذ'}:</div><ol style="columns:3;font-size:11px">${d.skipped.map((x) => `<li value="${x.list_number}">${esc(x.name)}</li>`).join('')}</ol>`]
+    : []
+  if (!d.cards.length && !skippedPage.length) return page(t, sheets([`<div class="title">${esc(t)}</div><div class="muted" style="text-align:center">لا يوجد ${d.grade_code > 9 ? 'طلبة' : 'تلاميذ'} في هذا النطاق</div>`], opts) + FIT_SCRIPT, 'landscape', 10)
+  return page(t, sheets([...d.cards.map((c) => one(c)), ...skippedPage], opts) + FIT_SCRIPT, 'landscape', 9.5)
 }
 
 /** One row per subject: a % bar per month in use, then the trend. One A4 landscape page per student. */
@@ -54,6 +57,7 @@ export function monthlyCurveHtml(d: JgMonthlyCurve, header: JgPrintHeader): stri
       ${st.subjects.map((s) => `<tr><td class="start" style="font-weight:700">${esc(s.name)}</td>${s.points.map((p) => `<td>${bar(p)}</td>`).join('')}<td>${trendHtml(s.trend)}</td></tr>`).join('')}
       <tr style="background:var(--jg-blue-soft);font-weight:800"><td class="start">المستوى العام</td>${st.overall.map((p) => `<td>${bar(p)}</td>`).join('')}<td></td></tr></table>
     ${footHtml('', { brand: false })}`)
+  if (d.skipped?.length) pages.push(`<div class="title">${esc(t)}</div><div style="font-weight:700;margin:6px 0">لا توجد درجات شهرية مرصودة لـ:</div><ol style="columns:3;font-size:11px">${d.skipped.map((x) => `<li>${esc(x.name)}</li>`).join('')}</ol>`)
   return page(t, sheets(pages.length ? pages : [`<div class="title">${esc(t)}</div>`], { orientation: 'landscape', grow: 1.2 }) + FIT_SCRIPT, 'landscape', 9)
 }
 

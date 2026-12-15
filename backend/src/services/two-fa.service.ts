@@ -3,6 +3,8 @@ import { generateSecret, generate, verify, generateURI } from 'otplib'
 import QRCode from 'qrcode'
 import bcrypt from 'bcrypt'
 import { supabase } from '../config/supabase'
+import { TtlCache } from '../utils/ttl-cache'
+import { onTableWrite, perfCachesOn } from '../utils/write-invalidation'
 
 // ── Types ──────────────────────────────────────────────────────────────────────
 
@@ -123,6 +125,20 @@ function extractExpFromToken(bearerToken: string): Date {
   return new Date(Date.now() + 30 * 24 * 60 * 60 * 1000)
 }
 
+// ── Caches ────────────────────────────────────────────────────────────────────
+// Verified 2FA sessions: profileId:sessionId → cache-until (ms). Cleared on any write to
+// two_fa_sessions or profiles (reset / disable / recovery all write one of them).
+const VERIFIED_SESSION_TTL_MS = 5 * 60 * 1000
+const verifiedSessions = new Map<string, number>()
+onTableWrite(['two_fa_sessions', 'profiles', 'auth:admin'], () => verifiedSessions.clear())
+// 2FA config per school/campus (school_settings.two_fa_config); cleared on any school_settings write.
+const twoFAConfigCache = new TtlCache<TwoFAConfig>(perfCachesOn() && !process.env.JEST_WORKER_ID ? 5 * 60 * 1000 : 0)
+let twoFAConfigGeneration = 0
+onTableWrite(['school_settings'], () => {
+  twoFAConfigGeneration++
+  twoFAConfigCache.clear()
+})
+
 // ── TwoFAService ──────────────────────────────────────────────────────────────
 
 class TwoFAService {
@@ -134,24 +150,29 @@ class TwoFAService {
   }
 
   async isSessionVerified(profileId: string, sessionId: string): Promise<boolean> {
-    // Lazy sweep: delete this user's expired rows before the SELECT (free, zero infra)
-    await supabase
-      .from('two_fa_sessions')
-      .delete()
-      .eq('profile_id', profileId)
-      .lt('expires_at', new Date().toISOString())
-
+    // Positive answers are remembered briefly (never past the row's expiry); any write to
+    // two_fa_sessions or profiles (reset, disable, recovery) clears them. The expired-row sweep
+    // moved to markSessionVerified: a read no longer deletes on every request.
+    const key = `${profileId}:${sessionId}`
+    const hit = verifiedSessions.get(key)
+    if (hit !== undefined && hit > Date.now()) return true
     const { data } = await supabase
       .from('two_fa_sessions')
-      .select('id')
+      .select('id, expires_at')
       .eq('profile_id', profileId)
       .eq('supabase_session_id', sessionId)
+      .gt('expires_at', new Date().toISOString())
       .maybeSingle()
-
-    return !!data
+    if (!data) return false
+    const exp = Date.parse((data as any).expires_at ?? '')
+    if (verifiedSessions.size > 10_000) verifiedSessions.clear()
+    if (perfCachesOn() && !process.env.JEST_WORKER_ID && Number.isFinite(exp)) verifiedSessions.set(key, Math.min(exp, Date.now() + VERIFIED_SESSION_TTL_MS))
+    return true
   }
 
   async markSessionVerified(profileId: string, sessionId: string, expiresAt: Date): Promise<void> {
+    // Sweep this user's expired rows here (was done on every request before).
+    await supabase.from('two_fa_sessions').delete().eq('profile_id', profileId).lt('expires_at', new Date().toISOString())
     await supabase
       .from('two_fa_sessions')
       .upsert(
@@ -351,6 +372,16 @@ class TwoFAService {
   // ── Config ────────────────────────────────────────────────────────────────
 
   async getTwoFAConfig(schoolId: string, campusId: string | null): Promise<TwoFAConfig> {
+    const key = `${schoolId}:${campusId ?? ''}`
+    const hit = twoFAConfigCache.get(key)
+    if (hit) return { ...hit, roles_required: [...hit.roles_required] }
+    const generation = twoFAConfigGeneration
+    const cfg = await this.loadTwoFAConfig(schoolId, campusId)
+    if (generation === twoFAConfigGeneration) twoFAConfigCache.set(key, cfg)
+    return cfg
+  }
+
+  private async loadTwoFAConfig(schoolId: string, campusId: string | null): Promise<TwoFAConfig> {
     const parse = (cfg: TwoFAConfig | null): TwoFAConfig => ({
       roles_required: cfg?.roles_required ?? [],
       setup_skippable: cfg?.setup_skippable ?? true,
@@ -419,6 +450,8 @@ class TwoFAService {
     cfg: TwoFAConfig
   ): Promise<void> {
     const updates = { two_fa_config: cfg, updated_at: new Date().toISOString() }
+    twoFAConfigGeneration++
+    twoFAConfigCache.clear()
 
     let q = supabase.from('school_settings').update(updates).eq('school_id', schoolId)
     q = campusId ? q.eq('campus_id', campusId) : q.is('campus_id', null)
@@ -434,6 +467,8 @@ class TwoFAService {
       })
       if (insertErr) throw insertErr
     }
+    twoFAConfigGeneration++
+    twoFAConfigCache.clear()
   }
 
   async isTwoFARequiredForRole(

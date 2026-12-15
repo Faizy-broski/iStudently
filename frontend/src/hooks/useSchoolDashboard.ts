@@ -61,7 +61,7 @@ export const useSchoolDashboard = () => {
   const { user, loading: authLoading, profile } = useAuth()
   const { canUse } = usePermissions()
   const campusContext = useCampus()
-  const { selectedAcademicYear } = useAcademic()
+  const { selectedAcademicYear, loading: yearsLoading } = useAcademic()
 
   // Memoize campus ID to prevent unnecessary refetches
   const campusId = useMemo(() => campusContext?.selectedCampus?.id, [campusContext?.selectedCampus?.id])
@@ -70,7 +70,10 @@ export const useSchoolDashboard = () => {
   // year so switching either triggers a refetch scoped to the new selection
   // A staff account only loads the analytics when its role grants the Dashboard module
   // (otherwise every call would be refused).
-  const swrKey = user && !authLoading && (profile?.role !== 'staff' || canUse('/admin/dashboard'))
+  // Waits for the campus and the academic year: a key built before they resolved loaded the four
+  // dashboard calls once unscoped and again scoped (8 heavy requests per visit).
+  const scopeReady = !campusContext?.loading && !yearsLoading
+  const swrKey = user && !authLoading && scopeReady && (profile?.role !== 'staff' || canUse('/admin/dashboard'))
     ? ['school-dashboard', user.id, campusId, selectedAcademicYear]
     : null
 

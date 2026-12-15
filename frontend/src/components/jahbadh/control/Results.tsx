@@ -16,7 +16,8 @@ import { jcApi, type JcExport } from "@/lib/api/jahbadh-control"
 import { cn } from "@/lib/utils"
 import { Tile } from "../shared"
 import { toast } from "sonner"
-import { DocButton, EmptyCard, Note, jcRun, pct, useJc, type TabProps } from "./shared"
+import { defaultGradeId, DocButton, EmptyCard, Note, jcRun, pct, useJc, type TabProps } from "./shared"
+import { jcConfirm } from "../dialogs"
 
 export function ResultsTab(props: TabProps) {
   const t = useTranslations("examControl")
@@ -56,7 +57,7 @@ function useResults(sessionId: string) {
 function ResultsTable({ sessionId, overview: o }: TabProps) {
   const t = useTranslations("examControl")
   const r = useResults(sessionId)
-  const [grade, setGrade] = useState<string>(o.grades[0]?.grade_level_id ?? "")
+  const [grade, setGrade] = useState<string>(() => defaultGradeId(o.grades))
   const [search, setSearch] = useState("")
   if (r.error) return <Note tone="warning">{r.error.message}</Note>
   if (!r.data) return <Skeleton className="h-64" />
@@ -154,7 +155,7 @@ function SecondRound({ sessionId, overview: o, refresh }: TabProps) {
   const router = useRouter()
   const list = useJc(o.rights.manage ? ["jc-round2", sessionId] : null, () => jcApi.secondRoundList(sessionId))
   const create = async () => {
-    if (!window.confirm(t("confirmSecondRound"))) return
+    if (!(await jcConfirm(t("confirmSecondRound")))) return
     const res = await jcApi.createSecondRound(sessionId)
     if (!res.success) {
       toast.error((res as { code?: string }).code === "round2_needs_grades" ? t("round2NeedsGrades") : res.error ?? "Error")
@@ -241,13 +242,13 @@ function Messages({ sessionId, overview: o }: TabProps) {
   const [applied, setApplied] = useState("")
   const list = useJc(["jc-messages", sessionId, applied], () => jcApi.messages(sessionId, applied || undefined))
   const send = async () => {
-    if (!window.confirm(t("confirmSend", { n: list.data?.length ?? 0 }))) return
+    if (!(await jcConfirm(t("confirmSend", { n: list.data?.length ?? 0 })))) return
     await jcRun(jcApi.sendMessages(sessionId, applied || undefined), t("sent"))
   }
   return (
     <div className="space-y-3">
       <Note>{t("messagesHint")}</Note>
-      <p className="rounded-md border bg-muted/40 px-3 py-2 text-xs text-muted-foreground" dir="rtl">{o.session.settings.message_template}</p>
+      <p className="rounded-md border bg-muted/40 px-3 py-2 text-xs text-muted-foreground" dir="auto">{o.session.settings.message_template}</p>
       <div className="flex flex-wrap items-center gap-2">
         <Input className="w-96 max-w-full" placeholder={t("messageNote")} value={note} onChange={(e) => setNote(e.target.value)} />
         <Button variant="outline" onClick={() => setApplied(note)}>{t("preview")}</Button>
@@ -262,7 +263,7 @@ function Messages({ sessionId, overview: o }: TabProps) {
                 {list.data.map((m) => (
                   <TableRow key={m.id}>
                     <TableCell className="font-medium">{m.name}</TableCell>
-                    <TableCell className="max-w-md text-xs" dir="rtl">{m.text}</TableCell>
+                    <TableCell className="max-w-md text-xs" dir="auto">{m.text}</TableCell>
                     <TableCell>
                       {m.whatsapp ? (
                         <Button size="sm" variant="outline" asChild>
@@ -287,7 +288,7 @@ function ExportToGrades({ sessionId }: TabProps) {
   const [done, setDone] = useState<JcExport | null>(null)
   const data = done ?? preview.data
   const commit = async () => {
-    if (!window.confirm(t("confirmExport"))) return
+    if (!(await jcConfirm(t("confirmExport")))) return
     const res = await jcRun(jcApi.exportCommit(sessionId), t("exported"))
     if (res) setDone(res)
   }

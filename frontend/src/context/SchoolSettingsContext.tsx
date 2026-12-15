@@ -1,6 +1,6 @@
 'use client'
 
-import { createContext, useContext, useEffect, useState, useCallback, useRef } from 'react'
+import { createContext, useContext, useEffect, useState, useCallback, useRef, useMemo } from 'react'
 import { useAuth } from '@/context/AuthContext'
 import { useCampus } from '@/context/CampusContext'
 import { getSchoolSettings } from '@/lib/api/school-settings'
@@ -97,8 +97,12 @@ export function SchoolSettingsProvider({ children }: { children: React.ReactNode
     }
   }, [])
 
+  // Admins pick a campus: wait until it is resolved instead of fetching once without it and again
+  // with it (two requests, and a settings flip that re-rendered the whole shell).
+  const waitingForCampus = isAdminRole && !!campusContext?.loading && !campusContext?.selectedCampus
+
   useEffect(() => {
-    if (authLoading || !profile) return
+    if (authLoading || !profile || waitingForCampus) return
     if (lastFetchedCampusRef.current === campusId) return
     const prev = lastFetchedCampusRef.current
     lastFetchedCampusRef.current = campusId
@@ -119,7 +123,7 @@ export function SchoolSettingsProvider({ children }: { children: React.ReactNode
 
     setLoading(true)
     void fetchSettings(campusId)
-  }, [authLoading, profile, campusId, fetchSettings])
+  }, [authLoading, profile, campusId, fetchSettings, waitingForCampus])
 
   const refreshSettings = useCallback(async () => {
     clearSettingsCache()
@@ -144,8 +148,13 @@ export function SchoolSettingsProvider({ children }: { children: React.ReactNode
     [settings]
   )
 
+  const contextValue = useMemo(
+    () => ({ settings, loading, isPluginActive, isModuleAllowed, refreshSettings }),
+    [settings, loading, isPluginActive, isModuleAllowed, refreshSettings],
+  )
+
   return (
-    <SchoolSettingsContext.Provider value={{ settings, loading, isPluginActive, isModuleAllowed, refreshSettings }}>
+    <SchoolSettingsContext.Provider value={contextValue}>
       {children}
     </SchoolSettingsContext.Provider>
   )

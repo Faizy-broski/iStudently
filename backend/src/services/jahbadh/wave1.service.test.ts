@@ -181,6 +181,10 @@ describe('sub-item marks', () => {
     expect(cell).toMatchObject({ derived: 'subitems', partial: true })
     expect(db.jg_subitem_marks).toHaveLength(1)
     expect(db.jg_audit_log?.some((a) => a.action === 'subitem.upsert')).toBe(true)
+    // PUT …/marks with a sub-item id (issue 23): saved as a sub-item mark with its checks, not "Unknown component".
+    await jg.saveMarks(ctx, 'quran', [{ student_id: 'a', component_id: 'quran-1-3-s1', value: 12 }], admin)
+    expect(db.jg_subitem_marks.find((m) => m.student_id === 'a' && m.subitem_id === 'quran-1-3-s1')!.value).toBe(12)
+    await expect(jg.saveMarks(ctx, 'quran', [{ student_id: 'a', component_id: 'quran-1-3-s1', value: 99 }], admin)).rejects.toMatchObject({ code: 'invalid_marks' })
   })
 
   it('a monthly sub-item is refused here (it belongs to the monthly log)', async () => {

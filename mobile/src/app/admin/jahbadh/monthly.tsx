@@ -1,5 +1,5 @@
 import { jgPdfPath, type JgMonthlyCellInput, type JgMonthlyKindFilter, type JgMonthlyLog } from '@studently/api-client';
-import { fmtMark, learnerWord, type JgMonthlyKind } from '@studently/shared-utils';
+import { fmtMark, type JgMonthlyKind } from '@studently/shared-utils';
 import { router, Stack, useLocalSearchParams } from 'expo-router';
 import { CalendarRange, FileDown, Printer } from 'lucide-react-native';
 import { useState } from 'react';
@@ -18,7 +18,7 @@ import { Icon } from '@/components/ui/icon';
 import { Input } from '@/components/ui/input';
 import { Skeleton } from '@/components/ui/skeleton';
 import { Text } from '@/components/ui/text';
-import { JgBlocked, parseMark, SectionHeader, useJg, useJgSection } from '@/features/jahbadh/shared';
+import { JgBlocked, parseMark, SectionHeader, useJg, useJgSection, useLearnerWord } from '@/features/jahbadh/shared';
 import { jahbadhGrades } from '@/lib/api';
 import { useApi } from '@/lib/data';
 import { shareApiFile } from '@/lib/share-file';
@@ -194,6 +194,7 @@ function MonthlyRows({
   onPrint: (blank: boolean) => void;
 }) {
   const { t } = useTranslation();
+  const learnerWord = useLearnerWord();
   const shown = new Set(data.columns.map((c) => c.component_id));
   const monthMax = data.components.filter((c) => shown.has(c.id)).reduce((a, c) => a + Number(c.max), 0);
   return (

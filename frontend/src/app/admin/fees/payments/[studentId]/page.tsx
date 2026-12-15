@@ -1,6 +1,7 @@
 'use client'
 
 import { useState, useRef, useCallback, use, useEffect, useMemo } from 'react'
+import { useRouter } from 'next/navigation'
 import { useCampus } from '@/context/CampusContext'
 import { useAuth } from '@/context/AuthContext'
 import { useSchoolSettings } from '@/hooks/useSchoolSettings'
@@ -111,6 +112,8 @@ export default function StudentPaymentsPage({ params }: { params: Promise<{ stud
     const tm = useTranslations('fees.months')
     const resolvedParams = use(params)
     const studentId = resolvedParams.studentId
+    // Client navigation between students (a full reload re-ran the whole sign-in chain).
+    const router = useRouter()
     
     const { selectedCampus, loading: campusLoading } = useCampus() || {}
     useAuth()
@@ -650,7 +653,7 @@ export default function StudentPaymentsPage({ params }: { params: Promise<{ stud
                         size="sm"
                         className="h-7 w-7 p-0 bg-[#3d8fb5] hover:bg-[#3480a3] text-white disabled:opacity-30"
                         disabled={!prevStudentId}
-                        onClick={() => prevStudentId && (window.location.href = `/admin/fees/payments/${prevStudentId}`)}
+                        onClick={() => prevStudentId && router.push(`/admin/fees/payments/${prevStudentId}`)}
                     >
                         <IconChevronLeft className="h-4 w-4 rtl:rotate-180" />
                     </Button>
@@ -661,7 +664,7 @@ export default function StudentPaymentsPage({ params }: { params: Promise<{ stud
                         size="sm"
                         className="h-7 w-7 p-0 bg-[#3d8fb5] hover:bg-[#3480a3] text-white disabled:opacity-30"
                         disabled={!nextStudentId}
-                        onClick={() => nextStudentId && (window.location.href = `/admin/fees/payments/${nextStudentId}`)}
+                        onClick={() => nextStudentId && router.push(`/admin/fees/payments/${nextStudentId}`)}
                     >
                         <IconChevronRight className="h-4 w-4 rtl:rotate-180" />
                     </Button>

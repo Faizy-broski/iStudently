@@ -12,6 +12,9 @@ export function createFakeSupabase(db: FakeDb) {
       let op: 'select' | 'insert' | 'update' | 'delete' | 'upsert' = 'select'
       let payload: any
       let lim: number | undefined
+      let head = false
+      let wantCount = false
+      let rng: [number, number] | undefined
       const filters: Array<(r: any) => boolean> = []
       const rows = () => (db[table] ??= [])
       const run = (): { data: any; error: any } => {
@@ -32,11 +35,17 @@ export function createFakeSupabase(db: FakeDb) {
           return { data: hit, error: null }
         }
         let out = rows().filter(match).map((r) => ({ ...r }))
+        const count = out.length
+        if (rng) out = out.slice(rng[0], rng[1] + 1)
         if (lim !== undefined) out = out.slice(0, lim)
-        return { data: out, error: null }
+        return { data: head ? null : out, error: null, ...(wantCount ? { count } : {}) } as any
       }
       const b: any = {
-        select: () => b,
+        select: (_cols?: string, opts?: { count?: string; head?: boolean }) => {
+          if (opts?.count) wantCount = true
+          if (opts?.head) head = true
+          return b
+        },
         insert: (p: any) => { op = 'insert'; payload = p; return b },
         upsert: (p: any) => { op = 'upsert'; payload = p; return b },
         update: (p: any) => { op = 'update'; payload = p; return b },
@@ -46,6 +55,10 @@ export function createFakeSupabase(db: FakeDb) {
         is: (c: string, v: unknown) => { filters.push((r) => (r[c] ?? null) === v); return b },
         in: (c: string, vs: unknown[]) => { filters.push((r) => vs.includes(r[c])); return b },
         lt: (c: string, v: any) => { filters.push((r) => r[c] < v); return b },
+        gt: (c: string, v: any) => { filters.push((r) => r[c] > v); return b },
+        gte: (c: string, v: any) => { filters.push((r) => r[c] >= v); return b },
+        lte: (c: string, v: any) => { filters.push((r) => r[c] <= v); return b },
+        range: (from: number, to: number) => { rng = [from, to]; return b },
         not: (c: string, o: string, v: any) => {
           if (o === 'is') filters.push((r) => (r[c] ?? null) !== v)
           else if (o === 'in') filters.push((r) => !String(v).replace(/[()]/g, '').split(',').includes(r[c]))

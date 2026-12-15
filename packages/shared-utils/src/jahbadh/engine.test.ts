@@ -1,6 +1,8 @@
 import { describe, expect, it } from 'vitest'
 import {
   competitionRanks,
+  fmtPct,
+  pctRound,
   computeSubject,
   decisionFor,
   estimateFor,
@@ -282,5 +284,17 @@ describe('subject summary', () => {
       computeSubject(comps, {}, null, rule),
     ]
     expect(summarizeSubject(results)).toMatchObject({ recorded: 3, pass: 1, round2: 1, incomplete: 1, needSupport: 1 })
+  })
+})
+
+describe('one percent rule (test report issue 7)', () => {
+  it('rounds half up the same way on every page, whatever floating point does', () => {
+    expect(fmtPct(0.6455, 1)).toBe('64.6%') // 64.55 → 64.6, never 64.5
+    expect(fmtPct(0.9675, 1)).toBe('96.8%')
+    expect(fmtPct(0.9675, 2)).toBe('96.75%')
+    expect(fmtPct(0.968, 0)).toBe('97%')
+    expect(fmtPct(1, 1)).toBe('100%')
+    expect(fmtPct(null)).toBe('')
+    expect(pctRound(64.549999999, 1)).toBe(64.6)
   })
 })

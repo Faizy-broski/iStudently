@@ -64,7 +64,16 @@ export default function JahbadhDailyAttendance() {
 
   const codeOf = (studentId: string, date: string, original: JgDayCode | null) => {
     const v = draft[key(studentId, date)];
-    return v === undefined || v === 'auto' ? original : v;
+    if (v === 'auto') return null; // cleared: back to the platform once saved
+    return v === undefined ? original : v;
+  };
+  // Tapping the selected code again clears the cell (test report issue 40): a stored Jahbadh code goes
+  // back to the platform ('auto'), anything else back to what was loaded.
+  const clearCell = (drafts: Record<string, Draft>, k: string, source: 'jahbadh' | 'platform' | null, loaded: JgDayCode | null) => {
+    if (source === 'jahbadh') return setCell(drafts, k, 'auto', loaded);
+    const next = { ...drafts };
+    delete next[k];
+    return next;
   };
   const dayHasEmpty = (date: string) => (data?.rows ?? []).some((row) => codeOf(row.student.id, date, row.days[date]?.code ?? null) === null);
 
@@ -79,7 +88,7 @@ export default function JahbadhDailyAttendance() {
         const loaded = row.days[date]?.code ?? null;
         const k = key(row.student.id, date);
         const v = next[k];
-        if ((v === undefined || v === 'auto' ? loaded : v) === null) next = setCell(next, k, 'ح', loaded);
+        if ((v === undefined ? loaded : v === 'auto' ? null : v) === null) next = setCell(next, k, 'ح', loaded);
       }
       return next;
     });
@@ -180,7 +189,11 @@ export default function JahbadhDailyAttendance() {
                             <Pressable
                               key={c}
                               disabled={!data.can_edit}
-                              onPress={() => setDraft((d) => setCell(d, key(row.student.id, current), c, loaded))}
+                              onPress={() => {
+                                const k = key(row.student.id, current);
+                                const source = cell?.source ?? null;
+                                setDraft((d) => (on && (source === 'jahbadh' || k in d) ? clearCell(d, k, source, loaded) : setCell(d, k, c, loaded)));
+                              }}
                               accessibilityRole="button"
                               accessibilityState={{ selected: on }}
                               accessibilityLabel={`${row.student.name} — ${c === 'ح' ? t('app.jgd_present') : c}`}

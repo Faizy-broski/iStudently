@@ -2,7 +2,7 @@
 // (same paths); types are imported type-only (the web does not import packages at runtime). Keep both in step.
 import type {
   JcAnswerKey, JcAnswerKeyInput, JcAnswerSheets, JcItemAnalysis, JcSimilarity, JcMastery, JcFairness, JcArchivedTest,
-  JgQuizTarget, JgQuizKey, JgQuizKeyInput, JgQuizGrading, JgQuizCommitPreview, JaVersion,
+  JgQuizTarget, JgQuizKey, JgQuizKeyInput, JgQuizGrading, JgQuizCommitPreview, JgQuizMonth, JaVersion,
 } from "@studently/api-client/modules/jahbadh-assessment";
 import { jgRequest, jgOpenPdfPath } from "./jahbadh-grades";
 
@@ -47,12 +47,14 @@ export const jaApi = {
   quizTargets: (sectionId: string) => get<JgQuizTarget[]>(`${qg(sectionId)}/targets`),
   quizKeys: (sectionId: string) => get<JgQuizKey[]>(qg(sectionId)),
   saveQuizKey: (sectionId: string, body: JgQuizKeyInput) => post<JgQuizGrading>(qg(sectionId), body),
-  quizKey: (sectionId: string, quizKeyId: string) => get<JgQuizGrading>(`${qg(sectionId)}/${id(quizKeyId)}`),
+  quizKey: (sectionId: string, quizKeyId: string, month?: number | null) => get<JgQuizGrading>(`${qg(sectionId)}/${id(quizKeyId)}${q({ month })}`),
   deleteQuizKey: (sectionId: string, quizKeyId: string) => del<{ deleted: boolean }>(`${qg(sectionId)}/${id(quizKeyId)}`),
   saveQuizAnswers: (sectionId: string, quizKeyId: string, entries: { student_id: string; answers: string | (string | null)[] | null }[]) =>
     put<JgQuizGrading>(`${qg(sectionId)}/${id(quizKeyId)}/answers`, { entries }),
-  quizCommitPreview: (sectionId: string, quizKeyId: string) => get<JgQuizCommitPreview>(`${qg(sectionId)}/${id(quizKeyId)}/commit`),
-  quizCommit: (sectionId: string, quizKeyId: string) => post<{ written: number; target: JgQuizTarget }>(`${qg(sectionId)}/${id(quizKeyId)}/commit`, {}),
+  quizCommitPreview: (sectionId: string, quizKeyId: string, month?: number | null) => get<JgQuizCommitPreview>(`${qg(sectionId)}/${id(quizKeyId)}/commit${q({ month })}`),
+  /** 400 `month_required` on a monthly target without a month; 409 `no_change` when every mark already matches. */
+  quizCommit: (sectionId: string, quizKeyId: string, month?: number | null) =>
+    post<{ written: number; unchanged: number; target: JgQuizTarget; month?: JgQuizMonth | null }>(`${qg(sectionId)}/${id(quizKeyId)}/commit`, month == null ? {} : { month_idx: month }),
   /** The signed-in user's platform quizzes (to take auto-graded scores from). */
   myQuizzes: () => get<{ id: string; title: string }[]>(`/quiz${q({ mine: 1 })}`),
 };

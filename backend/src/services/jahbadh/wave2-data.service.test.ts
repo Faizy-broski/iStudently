@@ -333,6 +333,26 @@ describe('rollover to next year (#29)', () => {
     await expect(roll.applyRollover(ctx, [{ student_id: 'a', next_grade_id: 'gl-other' }], admin)).rejects.toMatchObject({ code: 'invalid_next_grade' })
   })
 
+  it('moves pre-school to grade 1 and never offers a pre-school level as a next grade (report issue 1)', async () => {
+    db.jg_grade_level_map = [
+      { school_id: 's1', grade_level_id: 'gl-kg1', grade_code: 1, grade_level: { name: 'التمهيدي' } },
+      { school_id: 's1', grade_level_id: 'gl-kg2', grade_code: 2, grade_level: { name: 'KG2' } },
+      { school_id: 's1', grade_level_id: 'gl1', grade_code: 1, grade_level: { name: 'الصف الأول' } },
+      { school_id: 's1', grade_level_id: 'gl2', grade_code: 2, grade_level: { name: 'الصف الثاني' } },
+    ]
+    const pre = makeCtx({ gradeCode: 1, noFail: true })
+    pre.section.grade_level_id = 'gl-kg1'
+    const p = await roll.previewRollover(pre)
+    expect(p.next_grade_options.map((o) => o.id)).toEqual(['gl1'])
+    expect(p.rows[0]).toMatchObject({ kind: 'promote', next_grade_id: 'gl1' })
+    const g1 = makeCtx({ gradeCode: 1, noFail: true })
+    g1.section.grade_level_id = 'gl1'
+    expect((await roll.previewRollover(g1)).next_grade_options.map((o) => o.id)).toEqual(['gl2'])
+    // After jahbadh_preschool.sql the stored flag wins over the name.
+    db.jg_grade_level_map[0].is_preschool = false
+    expect((await roll.previewRollover(pre)).next_grade_options.map((o) => o.id)).toEqual(['gl2'])
+  })
+
   it('graduates the last secondary grade', async () => {
     const p = await roll.previewRollover(makeCtx({ gradeCode: 13 }))
     expect(p.rows[0].kind).toBe('graduate')

@@ -18,6 +18,7 @@ export function installPrintStyle() {
   html, body { margin: 0 !important; padding: 0 !important; background: #fff !important; }
   body > *:not(#${STAGE_ROOT_ID}) { display: none !important; }
   #${STAGE_ROOT_ID} { position: static !important; z-index: auto !important; }
+  #${STAGE_ROOT_ID}, #${STAGE_ROOT_ID} * { visibility: visible !important; }
   [data-jgi-sheet] { break-after: page; page-break-after: always; }
   [data-jgi-sheet]:last-child { break-after: auto; page-break-after: auto; }
   #${STAGE_ID}, #${STAGE_ID} * { -webkit-print-color-adjust: exact; print-color-adjust: exact; }

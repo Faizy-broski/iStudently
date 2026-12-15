@@ -19,14 +19,14 @@ import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Switch } from '@/components/ui/switch';
 import { Text } from '@/components/ui/text';
-import { locale } from '@/i18n';
 import { Textarea } from '@/components/ui/textarea';
 import { ShareBar } from '@/features/jahbadh/shared';
 import { ScanField, useScanError } from '@/features/exam-control/scan';
-import { JcError, MiniTile, Note, pct, useOverview, usePrintDoc, useSessionId } from '@/features/exam-control/shared';
+import { defaultGradeId, JcError, MiniTile, Note, pct, useOverview, usePrintDoc, useSessionId } from '@/features/exam-control/shared';
 import { jahbadhControl } from '@/lib/api';
 import { useApi } from '@/lib/data';
 import { useAction } from '@/lib/use-action';
+import { jgDateTime } from '@/features/jahbadh/dates';
 
 type Pane = 'gate' | 'mismatches' | 'report' | 'comparison' | 'sample' | 'appeals' | 'graders' | 'stubs';
 const NONE = '__none__';
@@ -127,7 +127,7 @@ function Gate({ id, o, refresh }: P) {
         <Note text={t('examControl.chiefOnlyGate')} />
       )}
       {g.events.map((e, i) => (
-        <Text key={i} variant="muted" className="text-xs">{`${new Date(e.created_at).toLocaleString(locale)} — ${t(`examControl.event_${e.kind}`)}`}</Text>
+        <Text key={i} variant="muted" className="text-xs">{`${jgDateTime(e.created_at)} — ${t(`examControl.event_${e.kind}`)}`}</Text>
       ))}
     </FormSection>
   );
@@ -200,7 +200,8 @@ function Report({ id, o }: P) {
   const print = usePrintDoc(id);
   if (q.error) return <Note tone="destructive" text={q.error.message} />;
   if (!q.data) return <LoadingList rows={3} />;
-  const g = q.data.grades.find((x) => x.grade_level_id === gradePick) ?? q.data.grades[0];
+  const grades = q.data.grades;
+  const g = grades.find((x) => x.grade_level_id === (gradePick ?? defaultGradeId(grades))) ?? grades[0];
   if (!g) return <Note text={t('examControl.noGradesYet')} />;
   const school = q.data.school;
   return (
@@ -467,7 +468,7 @@ function Appeals({ id, o }: P) {
             <StatusChip label={a.applied ? t('examControl.applied') : t('examControl.superseded')} tone={a.applied ? 'success' : 'muted'} />
           </View>
           <Text className="text-xs">{`${name(a.subject_key)}: ${a.before ?? '—'} → ${a.after}`}</Text>
-          <Text variant="muted" className="text-xs">{`${new Date(a.created_at).toLocaleString(locale)} · ${a.reason}`}</Text>
+          <Text variant="muted" className="text-xs">{`${jgDateTime(a.created_at)} · ${a.reason}`}</Text>
         </View>
       ))}
     </View>

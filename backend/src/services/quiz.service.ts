@@ -1,4 +1,5 @@
 import { supabase } from '../config/supabase'
+import { mapLimit } from '../utils/map-limit'
 import {
   matchingPairCount,
   matchingPermutation,
@@ -1342,9 +1343,8 @@ export const getAnswerBreakdown = async (quizId: string): Promise<AnswerBreakdow
 
   if (error) throw error
 
-  const results: AnswerBreakdownRow[] = []
-
-  for (const map of maps || []) {
+  // Questions are independent: 6 at a time, in order (one query per question used to run in a row).
+  const results: AnswerBreakdownRow[] = await mapLimit(maps || [], 6, async (map) => {
     const { data: answers } = await supabase
       .from('quiz_answers')
       .select('answer, points')
@@ -1359,7 +1359,7 @@ export const getAnswerBreakdown = async (quizId: string): Promise<AnswerBreakdow
         : 0
 
     const q = map.question as any
-    results.push({
+    return {
       question_id: q?.id,
       question_title: q?.title,
       question_type: q?.type,
@@ -1369,8 +1369,8 @@ export const getAnswerBreakdown = async (quizId: string): Promise<AnswerBreakdow
       correct_pct: total > 0 ? Math.round((correct / total) * 100) : 0,
       total_points: Number(map.points),
       avg_points: Math.round(avgPoints * 10) / 10,
-    })
-  }
+    }
+  })
 
   return results
 }

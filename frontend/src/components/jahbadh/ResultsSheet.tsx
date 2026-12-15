@@ -10,10 +10,11 @@ import { Button } from "@/components/ui/button"
 import { Card, CardContent } from "@/components/ui/card"
 import { Skeleton } from "@/components/ui/skeleton"
 import { jgApi, openJgPdf, type JgResults, type JgSecondRound } from "@/lib/api/jahbadh-grades"
-import { decisionTone, fmtMark, fmtPct, learnerWord, type JgRound2Need } from "@/lib/jahbadh"
+import { decisionTone, fmtMark, fmtPct, type JgRound2Need } from "@/lib/jahbadh"
 import { cn } from "@/lib/utils"
-import { JgBlocked, ResultChip, SectionPicker, toneClass, useJgContext, useJgSection, useJgSections, useSectionParam, SectionsBlocked, sectionsReady, type JgBase } from "./shared"
+import { JgBlocked, ResultChip, SectionPicker, toneClass, useJgContext, useJgSection, useJgSections, useSectionParam, SectionsBlocked, sectionsReady, useLearnerWord, type JgBase } from "./shared"
 import { Round2Official } from "./Official"
+import { ltrIso } from "@/lib/jahbadh-dates"
 
 function useSectionData<T>(kind: "results" | "second-round", campusId: string | null, sectionId: string | null) {
   return useSWR(sectionId ? [`jg-${kind}`, sectionId, campusId] : null, async () => {
@@ -49,6 +50,7 @@ function Header({ base, title, sectionId, campusId, kind }: { base: JgBase; titl
 /** Final results sheet (brief B6-4): one row per student, final mark per taught subject, overall and decision. */
 export function ResultsSheet({ base }: { base: JgBase }) {
   const t = useTranslations("grades")
+  const learner = useLearnerWord()
   const { isAdmin, campusId } = useJgContext()
   const { sections, sectionId } = useJgSection(campusId)
   const data = useSectionData<JgResults>("results", campusId, sectionId)
@@ -64,18 +66,18 @@ export function ResultsSheet({ base }: { base: JgBase }) {
         <Skeleton className="h-96 w-full" />
       ) : (
         <>
-          <p className="text-sm text-muted-foreground" dir="rtl">
-            {t("resultsTitle", { grade: r.section.grade_level_name, section: r.section.name, year: r.academic_year.name ?? "" })}
+          <p className="text-sm text-muted-foreground" dir="auto">
+            {t("resultsTitle", { grade: r.section.grade_level_name, section: r.section.name, year: ltrIso(r.academic_year.name) })}
           </p>
           <div className="overflow-auto rounded-xl border">
             <table className="w-max min-w-full border-collapse text-sm">
               <thead className="bg-card">
                 <tr>
                   <th className="border p-2">#</th>
-                  <th className="min-w-48 border p-2 text-start">{t("studentName", { word: learnerWord(r.rule.grade_code) })}</th>
+                  <th className="min-w-48 border p-2 text-start">{t("studentName", { word: learner(r.rule.grade_code) })}</th>
                   {r.subjects.map((s) => (
                     <th key={s.id} className="h-28 border p-1 align-bottom text-xs">
-                      <span className="inline-block [writing-mode:vertical-rl] rotate-180" dir="rtl">{s.short_name}</span>
+                      <span className="inline-block [writing-mode:vertical-rl] rotate-180" dir="auto">{s.short_name}</span>
                     </th>
                   ))}
                   <th className="border p-2 text-xs">{t("overallTotal")}</th>
@@ -97,7 +99,7 @@ export function ResultsSheet({ base }: { base: JgBase }) {
                 {r.students.map((st, i) => (
                   <tr key={st.student.id} className={cn("even:bg-muted/30")}>
                     <td className="border p-1 text-center tabular-nums">{i + 1}</td>
-                    <td className="border p-1 whitespace-nowrap" dir="rtl">{st.student.name}</td>
+                    <td className="border p-1 whitespace-nowrap" dir="auto">{st.student.name}</td>
                     {r.subjects.map((s) => {
                       const sub = st.subjects[s.id]
                       const res = sub.result
@@ -111,13 +113,13 @@ export function ResultsSheet({ base }: { base: JgBase }) {
                     })}
                     <td className="border p-1 text-center font-bold tabular-nums">{fmtMark(st.total)}</td>
                     <td className="border p-1 text-center tabular-nums">{fmtPct(st.pct, 1)}</td>
-                    <td className="border p-1 text-center" dir="rtl">{st.estimate ?? ""}</td>
+                    <td className="border p-1 text-center" dir="auto">{st.estimate ?? ""}</td>
                     <td className="border p-1 text-center tabular-nums" title={st.incomplete ? t("unrankedHint") : undefined}>{st.rank ?? (st.incomplete ? "—" : "")}</td>
-                    <td className="border p-1 text-xs" dir="rtl">{st.support_subjects.join("، ")}</td>
+                    <td className="border p-1 text-xs" dir="auto">{st.support_subjects.join("، ")}</td>
                     <td className="border p-1 text-center">
                       <ResultChip label={st.decision} tone={decisionTone(st.decision)} />
-                      {st.missing_text ? <p className="mt-0.5 text-xs text-muted-foreground" dir="rtl">{st.missing_text}</p> : null}
-                      {st.over_round2_limit ? <p className="mt-0.5 text-xs text-destructive" dir="rtl">{t("overRound2Limit")}</p> : null}
+                      {st.missing_text ? <p className="mt-0.5 text-xs text-muted-foreground" dir="auto">{st.missing_text}</p> : null}
+                      {st.over_round2_limit ? <p className="mt-0.5 text-xs text-destructive" dir="auto">{t("overRound2Limit")}</p> : null}
                     </td>
                   </tr>
                 ))}
@@ -143,6 +145,7 @@ function NeedCell({ need }: { need: JgRound2Need }) {
 /** Failing & second round (brief B6-5): tiles, per-subject summary, compact list with the needed score. */
 export function SecondRound({ base }: { base: JgBase }) {
   const t = useTranslations("grades")
+  const learner = useLearnerWord()
   const { isAdmin, campusId } = useJgContext()
   const { sections, sectionId } = useJgSection(campusId)
   const data = useSectionData<JgSecondRound>("second-round", campusId, sectionId)
@@ -167,7 +170,7 @@ export function SecondRound({ base }: { base: JgBase }) {
       ) : !r ? (
         <Skeleton className="h-96 w-full" />
       ) : r.no_fail ? (
-        <Card><CardContent className="py-8 text-center" dir="rtl">{t("noFailMessage", { grade: r.section.grade_level_name })}</CardContent></Card>
+        <Card><CardContent className="py-8 text-center" dir="auto">{t("noFailMessage", { grade: r.section.grade_level_name })}</CardContent></Card>
       ) : (
         <>
           <div className="grid grid-cols-2 gap-2 md:grid-cols-3 lg:grid-cols-6">
@@ -186,7 +189,7 @@ export function SecondRound({ base }: { base: JgBase }) {
               <thead>
                 <tr>
                   <th className="border p-2 text-start">{t("subject")}</th>
-                  {r.subjects.map((s) => <th key={s.id} className="border p-2 text-xs" dir="rtl">{s.short_name}</th>)}
+                  {r.subjects.map((s) => <th key={s.id} className="border p-2 text-xs" dir="auto">{s.short_name}</th>)}
                   <th className="border p-2 text-xs">{t("total")}</th>
                 </tr>
               </thead>
@@ -207,8 +210,8 @@ export function SecondRound({ base }: { base: JgBase }) {
               <thead>
                 <tr>
                   <th className="border p-2">#</th>
-                  <th className="min-w-48 border p-2 text-start">{t("studentName", { word: learnerWord(r.rule.grade_code) })}</th>
-                  {r.subjects.map((s) => <th key={s.id} className="border p-2 text-xs" dir="rtl">{s.short_name}</th>)}
+                  <th className="min-w-48 border p-2 text-start">{t("studentName", { word: learner(r.rule.grade_code) })}</th>
+                  {r.subjects.map((s) => <th key={s.id} className="border p-2 text-xs" dir="auto">{s.short_name}</th>)}
                   <th className="border p-2 text-xs">{t("subjectCount")}</th>
                   <th className="border p-2 text-xs">{t("decision")}</th>
                 </tr>
@@ -217,7 +220,7 @@ export function SecondRound({ base }: { base: JgBase }) {
                 {r.students.map((st, i) => (
                   <tr key={st.student.id} className="even:bg-muted/30">
                     <td className="border p-1 text-center tabular-nums">{i + 1}</td>
-                    <td className="border p-1 whitespace-nowrap" dir="rtl">{st.student.name}</td>
+                    <td className="border p-1 whitespace-nowrap" dir="auto">{st.student.name}</td>
                     {r.subjects.map((s) => <td key={s.id} className="border p-1 text-center text-xs tabular-nums"><NeedCell need={st.cells[s.id] ?? null} /></td>)}
                     <td className="border p-1 text-center tabular-nums">{st.subject_count}</td>
                     <td className="border p-1 text-center"><ResultChip label={st.decision} tone={decisionTone(st.decision)} /></td>

@@ -15,6 +15,7 @@ import {
   type JcScoreCell,
 } from '../../../lib/jahbadh'
 import { logJgAudit } from '../audit.service'
+import { mapLimit } from '../../../utils/map-limit'
 import { secondRoundList } from './round2'
 import { isNotMigrated, JgError } from '../grades.service'
 import { cleanSettings, getGrades, listCommittees, loadSecrets, loadStudents, logJc, need, sessionContext, uniqueSessionCode, type JcContext, type JcGradeRow, type JcStudentRow, type JcSubject } from './core'
@@ -231,7 +232,15 @@ export async function gate(ctx: JcContext) {
   const { data: events } = await supabase.from('jc_unmask_events').select('kind, approved_by, created_at').eq('session_id', ctx.session.id).order('created_at')
   const last = (kind: string) => [...(events ?? [])].reverse().find((e: any) => e.kind === kind || e.kind === 'revoke')
   const approved = last('approve')?.kind === 'approve' || last('approve')?.kind === 'unmask'
-  const entered = st.expectedCells.filter((c) => st.official.has(c)).length
+  // A cell nobody entered but recorded absent on the exam day exports as «غ» (E7), so it is complete.
+  const absences = await dayAbsences(ctx)
+  const touched = new Set(st.rows.map((r) => st.k(r.session_student_id, r.subject_key)))
+  const fromDay = (c: string) => {
+    if (touched.has(c)) return false
+    const [ss, col] = c.split('|')
+    return absences.has(`${ss}|${col.split('~')[0]}`)
+  }
+  const entered = st.expectedCells.filter((c) => st.official.has(c) || fromDay(c)).length
   const input = {
     expected: st.expectedCells.length,
     entered,
@@ -688,6 +697,28 @@ export async function exportToGrades(ctx: JcContext, commit: boolean, opts: { on
   /** Official score of a cell, or «غ» when the student was recorded absent on the exam day (E7). */
   const withAbsence = (ssId: string, subjectKey: string, o: { score: number | null; absent: boolean } | null | undefined) =>
     o ? { o, fromAttendance: false } : absences.has(`${ssId}|${subjectKey}`) ? { o: { score: null, absent: true }, fromAttendance: true } : null
+  // Grade-sheet components computed from sub-items ignore a component mark: such papers need parts.
+  const allComps = [...new Set(list.flatMap((s) => st.subjectsOf(s).map((sub) => sub.component_id)).filter(Boolean) as string[])]
+  const { data: compItems } = allComps.length && !second ? await supabase.from('jg_subitems').select('component_id').in('component_id', allComps) : { data: [] as any[] }
+  const hasSubitems = new Set((compItems ?? []).map((x: any) => x.component_id))
+  // Existing grade-sheet values, read in parallel (one sequential pair per student timed out on big grades).
+  const existingOf = new Map<string, { marks: any[]; items: any[] }>()
+  if (!second) {
+    await mapLimit(list, 8, async (s) => {
+      const subjects = st.subjectsOf(s)
+      const compIds = subjects.map((sub) => sub.component_id).filter(Boolean) as string[]
+      const subitemIds = subjects.flatMap((sub) => (sub.parts ?? []).map((p) => p.subitem_id)).filter(Boolean) as string[]
+      const [{ data: marks }, { data: items }] = await Promise.all([
+        compIds.length
+          ? supabase.from('jg_marks').select('component_id, value, is_absent').eq('student_id', s.student_id).eq('academic_year_id', ctx.session.academic_year_id).in('component_id', compIds)
+          : Promise.resolve({ data: [] as any[] }),
+        subitemIds.length
+          ? supabase.from('jg_subitem_marks').select('subitem_id, value, is_absent').eq('student_id', s.student_id).eq('academic_year_id', ctx.session.academic_year_id).in('subitem_id', subitemIds)
+          : Promise.resolve({ data: [] as any[] }),
+      ])
+      existingOf.set(s.id, { marks: marks ?? [], items: items ?? [] })
+    })
+  }
   for (const s of list) {
     const home = sectionOf.get(s.student_id)
     if (!home?.section_id) {
@@ -697,14 +728,7 @@ export async function exportToGrades(ctx: JcContext, commit: boolean, opts: { on
     const base = { school_id: home.school_id, academic_year_id: ctx.session.academic_year_id, section_id: home.section_id, student_id: s.student_id, source: 'control_import', entered_by: ctx.actor.profileId, entered_at: now }
     const subjects = st.subjectsOf(s)
     if (!second) {
-      const compIds = subjects.map((sub) => sub.component_id).filter(Boolean) as string[]
-      const subitemIds = subjects.flatMap((sub) => (sub.parts ?? []).map((p) => p.subitem_id)).filter(Boolean) as string[]
-      const [{ data: existing }, { data: existingItems }] = await Promise.all([
-        supabase.from('jg_marks').select('component_id, value, is_absent').eq('student_id', s.student_id).eq('academic_year_id', ctx.session.academic_year_id).in('component_id', compIds.length ? compIds : ['00000000-0000-0000-0000-000000000000']),
-        subitemIds.length
-          ? supabase.from('jg_subitem_marks').select('subitem_id, value, is_absent').eq('student_id', s.student_id).eq('academic_year_id', ctx.session.academic_year_id).in('subitem_id', subitemIds)
-          : Promise.resolve({ data: [] as any[] }),
-      ])
+      const { marks: existing, items: existingItems } = existingOf.get(s.id) ?? { marks: [], items: [] }
       const push = (target: string, subject: string, before: string | null, after: string, fromAttendance: boolean, write: () => void) => {
         const action = before === null ? 'new' : before === after ? 'same' : 'change'
         changes.push({ student: s.id, name: s.name, national_id: s.national_id, subject, target, before, after, action, ...(fromAttendance ? { from_attendance: true } : {}) })
@@ -727,6 +751,10 @@ export async function exportToGrades(ctx: JcContext, commit: boolean, opts: { on
         }
         if (sub.parts?.length && linked.length) {
           skipped.push({ student: s.id, name: s.name, subject: sub.name, reason: 'parts_partly_linked' })
+          continue
+        }
+        if (hasSubitems.has(sub.component_id)) {
+          skipped.push({ student: s.id, name: s.name, subject: sub.name, reason: 'needs_parts' })
           continue
         }
         const cell = withAbsence(s.id, sub.key, st.subjectOfficial(s.id, sub))

@@ -87,11 +87,11 @@ function RolloverBody({ sectionId, campusId }: { sectionId: string; campusId: st
                 return (
                   <TableRow key={r.student.id}>
                     <TableCell className="tabular-nums">{i + 1}</TableCell>
-                    <TableCell dir="rtl" className="whitespace-nowrap">{r.student.name}{r.no_enrollment ? <span className="ms-2 text-xs text-destructive">{t("noEnrollment")}</span> : null}</TableCell>
-                    <TableCell dir="rtl" className="text-xs">{r.decision}</TableCell>
+                    <TableCell dir="auto" className="whitespace-nowrap">{r.student.name}{r.no_enrollment ? <span className="ms-2 text-xs text-destructive">{t("noEnrollment")}</span> : null}</TableCell>
+                    <TableCell dir="auto" className="text-xs">{r.decision}</TableCell>
                     <TableCell className="tabular-nums">{r.pct === null ? "—" : fmtPct(r.pct, 1)}</TableCell>
                     <TableCell><ResultChip label={t(`kind_${r.kind}`)} tone={KIND_TONE[r.kind]} /></TableCell>
-                    <TableCell dir="rtl">{r.enrollment_label ?? "—"}</TableCell>
+                    <TableCell dir="auto">{r.enrollment_label ?? "—"}</TableCell>
                     <TableCell>
                       {r.kind === "promote" || r.kind === "repeat" ? (
                         <Select value={chosen || undefined} onValueChange={(v) => setNext((n) => ({ ...n, [r.student.id]: v }))} disabled={r.no_enrollment || held[r.student.id]}>
@@ -117,8 +117,8 @@ function RolloverBody({ sectionId, campusId }: { sectionId: string; campusId: st
         <Card>
           <CardContent className="space-y-2 pt-6 text-sm">
             <p>{t("rolloverResult", { planned: result.planned, held: result.held })}</p>
-            {result.missing_next_grade.length ? <p className="text-warning" dir="rtl">{t("missingNextGrade")}: {result.missing_next_grade.join("، ")}</p> : null}
-            {result.no_enrollment.length ? <p className="text-destructive" dir="rtl">{t("noEnrollment")}: {result.no_enrollment.join("، ")}</p> : null}
+            {result.missing_next_grade.length ? <p className="text-warning" dir="auto">{t("missingNextGrade")}: {result.missing_next_grade.join("، ")}</p> : null}
+            {result.no_enrollment.length ? <p className="text-destructive" dir="auto">{t("noEnrollment")}: {result.no_enrollment.join("، ")}</p> : null}
           </CardContent>
         </Card>
       ) : null}

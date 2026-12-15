@@ -106,9 +106,9 @@ export function Distribution({ base }: { base: JgBase }) {
               <div className="sm:col-span-2 lg:col-span-4">
                 <p className="text-xs text-muted-foreground">{t("ruleText")}</p>
                 {edit ? (
-                  <Textarea dir="rtl" value={view.rule.rule_text} onChange={(e) => patchRule({ rule_text: e.target.value })} />
+                  <Textarea dir="auto" value={view.rule.rule_text} onChange={(e) => patchRule({ rule_text: e.target.value })} />
                 ) : (
-                  <p className="rounded-lg bg-muted p-2" dir="rtl">{view.rule.rule_text}</p>
+                  <p className="rounded-lg bg-muted p-2" dir="auto">{view.rule.rule_text}</p>
                 )}
               </div>
             </CardContent>
@@ -119,7 +119,7 @@ export function Distribution({ base }: { base: JgBase }) {
               <Card key={s.id}>
                 <CardHeader className="pb-2">
                   <CardTitle className="flex items-center justify-between text-base">
-                    <span dir="rtl">{s.name}</span>
+                    <span dir="auto">{s.name}</span>
                     <span className="text-xs font-normal text-muted-foreground">
                       {t("subjectMeta", { max: fmtMark(s.components.reduce((a, c) => a + Number(c.max_score), 0)), periods: s.weekly_periods })}
                     </span>
@@ -133,9 +133,9 @@ export function Distribution({ base }: { base: JgBase }) {
                         if (!comps.length) return null
                         return comps.map((c, i) => (
                           <tr key={c.id} className="border-b last:border-0">
-                            {i === 0 ? <td rowSpan={comps.length} className="w-28 p-1 align-top text-xs text-muted-foreground" dir="rtl">{view.rule.stage_names[stage - 1]}</td> : null}
-                            <td className="p-1" dir="rtl">
-                              {edit ? <Input className="h-8" dir="rtl" value={c.name} onChange={(e) => patchComp(s.id, c.id, { name: e.target.value })} /> : c.name}
+                            {i === 0 ? <td rowSpan={comps.length} className="w-28 p-1 align-top text-xs text-muted-foreground" dir="auto">{view.rule.stage_names[stage - 1]}</td> : null}
+                            <td className="p-1" dir="auto">
+                              {edit ? <Input className="h-8" dir="auto" value={c.name} onChange={(e) => patchComp(s.id, c.id, { name: e.target.value })} /> : c.name}
                             </td>
                             <td className="w-20 p-1 text-center tabular-nums">
                               {edit ? <Input className="h-8 text-center" type="number" step="0.5" value={c.max_score} onChange={(e) => patchComp(s.id, c.id, { max_score: e.target.value })} /> : fmtMark(c.max_score)}

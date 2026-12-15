@@ -283,10 +283,18 @@ export async function updateSession(ctx: JcContext, body: { name?: string; stage
     if (next.show_names !== ctx.session.settings.show_names) need(ctx.chief, 'Only the control chief can show names')
     patch.settings = next
   }
+  const stageChanged = patch.stage !== undefined && patch.stage !== ctx.session.stage
+  // The papers follow the stage; scores are keyed by paper, so the stage is frozen once scores exist.
+  if (stageChanged) {
+    assertUnlocked(ctx)
+    if (await sessionHasScores(ctx.session.id)) throw new JgError(409, 'Scores were already entered for this session; the stage can no longer change', 'has_scores')
+  }
   const { error } = await supabase.from('jc_sessions').update(patch).eq('id', ctx.session.id)
   if (error) throw error
-  await logJc(ctx, 'session.update', 'jc_sessions', ctx.session.id, { settings: ctx.session.settings, status: ctx.session.status }, patch)
-  return getOverview(await sessionContext(ctx.session.id, ctx.actor))
+  await logJc(ctx, 'session.update', 'jc_sessions', ctx.session.id, { settings: ctx.session.settings, status: ctx.session.status, stage: ctx.session.stage }, patch)
+  const next = await sessionContext(ctx.session.id, ctx.actor)
+  if (stageChanged) await refreshPapers(next)
+  return getOverview(next)
 }
 
 /** Encrypted-mode KEY/OFFSET: stored encrypted, never returned (only "set" / "not set"). */
@@ -378,26 +386,42 @@ export interface JcGradeRow {
   subjects: JcSubject[]
 }
 
+/** Exam names of the official memo («امتحان الفترة», «اختبار …»). */
+const EXAM_NAME = /امتحان|اختبار/
+
 /**
- * Examined subjects of a grade for the session's stage, from the official distribution: each exam
- * paper of the stage is one control subject (physics ج1 and ج2 are separate). Grades without exams
+ * The exam component(s) of a subject in a stage. `is_exam` is only set on the papers replaced by the
+ * second round (year/semester end); period exams have `is_exam = false`, so they are found by name
+ * (activities, applications and practical work are never papers).
+ */
+export function stageExamComponents<C extends { stage: number; is_exam: boolean; name: string }>(components: C[], stage: number): C[] {
+  const inStage = components.filter((c) => c.stage === stage)
+  const flagged = inStage.filter((c) => c.is_exam)
+  return flagged.length ? flagged : inStage.filter((c) => EXAM_NAME.test(c.name ?? ''))
+}
+
+/**
+ * Examined subjects of a grade for the session's stage, from the official distribution: one paper per
+ * subject = the stage's exam component (physics ج1 and ج2 stay separate papers). A component split
+ * into sub-items is entered per part at the sub-items' own marks (the paper is out of their sum; the
+ * grade sheet divides by the divisor), so the parts export to jg_subitem_marks. Grades without exams
  * (1–3) use the stage total as the score, as the brief's default.
  */
-async function defaultSubjects(rootId: string, version: string, gradeCode: number, stage: number): Promise<JcSubject[]> {
+export async function defaultSubjects(rootId: string, version: string, gradeCode: number, stage: number): Promise<JcSubject[]> {
   const grade = await getGrade(rootId, version, gradeCode)
   if (!grade) throw new JgError(409, 'Run the grades setup first', 'not_setup')
   const out: JcSubject[] = []
   for (const s of grade.subjects) {
     const meta = subjectMeta(s.components.map((c) => ({ id: c.id, stage: c.stage, max: c.max_score, isExam: c.is_exam })), { noFail: grade.rule.no_fail })
-    const exams = s.components.filter((c) => c.stage === stage && c.is_exam)
-    // An exam component split into sub-items (Appendix B, divisor 1) gives the subject's default exam parts.
-    const partsOf = (c: (typeof exams)[number]): JcPart[] | undefined => {
+    const exams = stageExamComponents(s.components, stage)
+    const paper = (c: (typeof exams)[number], key: string, name: string): JcSubject => {
       const items = c.subitems ?? []
-      if (items.length < 2 || Number(c.divisor ?? 1) !== 1 || !jcPartsAddUp(items.map((x) => ({ max: x.max_score })), c.max_score)) return undefined
-      return items.map((x, i) => ({ index: i + 1, name: x.name, max: Number(x.max_score), subitem_id: x.id }))
+      if (!items.length) return { key, name, max: Number(c.max_score), component_id: c.id }
+      const max = Math.round(items.reduce((a, x) => a + Number(x.max_score), 0) * 100) / 100
+      return { key, name, max, component_id: c.id, parts: items.map((x, i) => ({ index: i + 1, name: x.name, max: Number(x.max_score), subitem_id: x.id })) }
     }
-    if (exams.length === 1) out.push({ key: s.key, name: s.short_name, max: exams[0].max_score, component_id: exams[0].id, parts: partsOf(exams[0]) })
-    else if (exams.length > 1) exams.forEach((c, i) => out.push({ key: `${s.key}#${i + 1}`, name: `${s.short_name} — ${c.name}`, max: c.max_score, component_id: c.id, parts: partsOf(c) }))
+    if (exams.length === 1) out.push(paper(exams[0], s.key, s.short_name))
+    else if (exams.length > 1) exams.forEach((c, i) => out.push(paper(c, `${s.key}#${i + 1}`, `${s.short_name} — ${c.name}`)))
     else if (grade.rule.no_fail && meta.stageMax[stage]) out.push({ key: s.key, name: s.short_name, max: meta.stageMax[stage], component_id: null })
   }
   return out
@@ -471,6 +495,40 @@ export async function setGrades(ctx: JcContext, gradeLevelIds: string[], overrid
   for (const x of newParts) await writeParts(ctx, x.grade_level_id, x.subject.key, x.subject.parts!)
   await logJc(ctx, 'grades.set', 'jc_session_grades', null, current, rows)
   return getGrades(ctx)
+}
+
+async function sessionHasScores(sessionId: string): Promise<boolean> {
+  const { count, error } = await supabase.from('jc_scores').select('session_student_id', { count: 'exact', head: true }).eq('session_id', sessionId)
+  if (error) throw error
+  return !!count
+}
+
+/**
+ * Rebuilds every grade's papers (and exam parts) from the official distribution for the session's
+ * stage: used after the stage changes and by «تحديث الأوراق». Refused once scores exist (they are
+ * keyed by paper). Numbering codes are kept.
+ */
+export async function refreshPapers(ctx: JcContext) {
+  need(ctx.can.manage)
+  assertUnlocked(ctx)
+  if (await sessionHasScores(ctx.session.id)) throw new JgError(409, 'Scores were already entered for this session; the papers can no longer change', 'has_scores')
+  const settings = await getSettings(ctx.rootId, ctx.session.campus_id)
+  const current = await getGrades(ctx)
+  for (const g of current) {
+    const subjects = await defaultSubjects(ctx.rootId, settings.version_label, g.grade_code, ctx.session.stage)
+    const { error } = await supabase
+      .from('jc_session_grades')
+      .update({ subjects: subjects.map(({ parts: _p, ...x }) => x) })
+      .eq('session_id', ctx.session.id)
+      .eq('grade_level_id', g.grade_level_id)
+    if (error) throw error
+    const del = await supabase.from('jc_exam_parts').delete().eq('session_id', ctx.session.id).eq('grade_level_id', g.grade_level_id)
+    if (del.error && !isNotMigrated(del.error)) throw del.error
+    if (!del.error) for (const sub of subjects) if (sub.parts?.length) await writeParts(ctx, g.grade_level_id, sub.key, sub.parts)
+  }
+  const after = await getGrades(ctx)
+  await logJc(ctx, 'grades.refresh', 'jc_session_grades', null, { papers: current.reduce((a, g) => a + g.subjects.length, 0) }, { papers: after.reduce((a, g) => a + g.subjects.length, 0) })
+  return after
 }
 
 async function writeParts(ctx: JcContext, gradeLevelId: string, subjectKey: string, parts: JcPart[]) {
@@ -604,11 +662,39 @@ export async function pullStudents(ctx: JcContext) {
   return { added: rows.length, students: await loadStudents(ctx) }
 }
 
+/**
+ * Writes per-student fields in bulk (upsert on id, 500 a request): one UPDATE per student took ~90
+ * round trips and hit the 30 s timeout on big grades. The NOT NULL columns ride along so the upsert
+ * never inserts a half row; only the columns in `patch` change.
+ */
+async function bulkPatchStudents(ctx: JcContext, base: Map<string, Pick<JcStudentRow, 'id' | 'student_id' | 'grade_level_id'>>, patches: { id: string; patch: Record<string, unknown> }[]) {
+  const groups = new Map<string, { id: string; patch: Record<string, unknown> }[]>()
+  // Rows of one upsert must share their columns.
+  for (const p of patches) {
+    const k = Object.keys(p.patch).sort().join(',')
+    const list = groups.get(k) ?? []
+    list.push(p)
+    groups.set(k, list)
+  }
+  for (const list of groups.values()) {
+    const rows = list.map((p) => {
+      const b = base.get(p.id)
+      if (!b) throw new JgError(400, 'Unknown student in this session')
+      return { id: b.id, session_id: ctx.session.id, student_id: b.student_id, grade_level_id: b.grade_level_id, ...p.patch }
+    })
+    for (let i = 0; i < rows.length; i += 500) {
+      const { error } = await supabase.from('jc_students').upsert(rows.slice(i, i + 500), { onConflict: 'id' })
+      if (error) throw error
+    }
+  }
+}
+
 export async function updateStudents(ctx: JcContext, entries: { id: string; status?: string; special_case?: string | null; special_note?: string | null; extra_minutes?: number | null }[]) {
   need(ctx.can.manage)
   const statuses = ['participating', 'exempt', 'withdrawn', 'transferred']
   const cases = ['extra_time', 'reader', 'scribe', 'other']
   const current = new Map((await loadStudents(ctx)).map((s) => [s.id, s]))
+  const patches: { id: string; patch: Record<string, unknown> }[] = []
   for (const e of entries) {
     const cur = current.get(e.id)
     if (!cur) throw new JgError(400, 'Unknown student in this session')
@@ -624,11 +710,9 @@ export async function updateStudents(ctx: JcContext, entries: { id: string; stat
     }
     if (e.special_note !== undefined) patch.special_note = e.special_note ? String(e.special_note).slice(0, 300) : null
     if (e.extra_minutes !== undefined) patch.extra_minutes = e.extra_minutes === null ? null : Math.max(0, Math.min(240, Math.round(Number(e.extra_minutes) || 0)))
-    if (Object.keys(patch).length) {
-      const { error } = await supabase.from('jc_students').update(patch).eq('id', e.id).eq('session_id', ctx.session.id)
-      if (error) throw error
-    }
+    if (Object.keys(patch).length) patches.push({ id: e.id, patch })
   }
+  await bulkPatchStudents(ctx, current, patches)
   await logJc(ctx, 'students.update', 'jc_students', null, null, entries)
   return loadStudents(ctx)
 }
@@ -667,10 +751,7 @@ export async function generateNumbers(ctx: JcContext) {
   // Clear seats of non-participants, then write the new numbers.
   const { error: ce } = await supabase.from('jc_students').update({ seat_number: null, rank_in_grade: null }).eq('session_id', ctx.session.id)
   if (ce) throw ce
-  for (const n of nums) {
-    const { error } = await supabase.from('jc_students').update({ seat_number: n.seatNumber, rank_in_grade: n.rankInGrade }).eq('id', n.id)
-    if (error) throw error
-  }
+  await bulkPatchStudents(ctx, byId, nums.map((n) => ({ id: n.id, patch: { seat_number: n.seatNumber, rank_in_grade: n.rankInGrade } })))
   const { error: de } = await supabase.from('jc_secrets').delete().eq('session_id', ctx.session.id)
   if (de) throw de
   for (let i = 0; i < secrets.length; i += 500) {
@@ -736,8 +817,17 @@ export async function saveCommittees(ctx: JcContext, list: Partial<JcCommittee>[
       notes: c.notes ? String(c.notes).slice(0, 300) : null,
     }
   })
-  for (const r of rows) {
-    const { error } = r.id ? await supabase.from('jc_committees').update(r).eq('id', r.id) : await supabase.from('jc_committees').insert(r)
+  // Two requests at most: existing committees upserted on id, new ones inserted.
+  const mine = new Set(current.map((c) => c.id))
+  if (rows.some((r) => r.id && !mine.has(r.id as string))) throw new JgError(400, 'Unknown committee in this session')
+  const existing = rows.filter((r) => r.id)
+  const fresh = rows.filter((r) => !r.id)
+  if (existing.length) {
+    const { error } = await supabase.from('jc_committees').upsert(existing, { onConflict: 'id' })
+    if (error) throw error
+  }
+  if (fresh.length) {
+    const { error } = await supabase.from('jc_committees').insert(fresh)
     if (error) throw error
   }
   await logJc(ctx, 'committees.save', 'jc_committees', null, current, rows)
@@ -762,19 +852,31 @@ export async function distribute(ctx: JcContext) {
   const counts = new Map<string, number>()
   for (const p of Object.values(placed)) if (p.committeeId) counts.set(p.committeeId, (counts.get(p.committeeId) ?? 0) + 1)
   const models = new Map(committees.map((c) => [c.id, paperModels(counts.get(c.id) ?? 0, c.seat_columns)]))
-  await supabase.from('jc_students').update({ committee_id: null, seat_index: null, paper_model: null, global_order: null }).eq('session_id', ctx.session.id)
-  for (let i = 0; i < order.length; i++) {
-    const p = placed[order[i]]
-    const model = p.committeeId && s.paper_models ? models.get(p.committeeId)?.[p.seatIndex!] ?? null : null
-    const { error } = await supabase.from('jc_students').update({ global_order: i + 1, committee_id: p.committeeId, seat_index: p.seatIndex, paper_model: model }).eq('id', order[i])
-    if (error) throw error
-  }
+  const { error: ce } = await supabase.from('jc_students').update({ committee_id: null, seat_index: null, paper_model: null, global_order: null }).eq('session_id', ctx.session.id)
+  if (ce) throw ce
+  await bulkPatchStudents(
+    ctx,
+    new Map(part.map((x) => [x.id, x])),
+    order.map((id, i) => {
+      const p = placed[id]
+      const model = p.committeeId && s.paper_models ? models.get(p.committeeId)?.[p.seatIndex!] ?? null : null
+      return { id, patch: { global_order: i + 1, committee_id: p.committeeId ?? null, seat_index: p.seatIndex ?? null, paper_model: model } }
+    }),
+  )
   // A committee filled by special cases is marked as the special-needs committee.
   if (s.special_last) {
-    for (const c of committees) {
-      const inside = part.filter((x) => placed[x.id]?.committeeId === c.id)
-      const special = inside.length > 0 && inside.every((x) => x.special_case)
-      if (special !== c.is_special_needs) await supabase.from('jc_committees').update({ is_special_needs: special }).eq('id', c.id)
+    const flip = (want: boolean) =>
+      committees.filter((c) => {
+        const inside = part.filter((x) => placed[x.id]?.committeeId === c.id)
+        const special = inside.length > 0 && inside.every((x) => x.special_case)
+        return special === want && special !== c.is_special_needs
+      }).map((c) => c.id)
+    for (const want of [true, false]) {
+      const ids = flip(want)
+      if (ids.length) {
+        const { error } = await supabase.from('jc_committees').update({ is_special_needs: want }).in('id', ids)
+        if (error) throw error
+      }
     }
   }
   await logJc(ctx, 'distribute', 'jc_students', null, null, { placed: order.length, unassigned: Object.values(placed).filter((p) => !p.committeeId).length })
@@ -815,6 +917,7 @@ export async function getOverview(ctx: JcContext) {
       committees: committees.length,
       capacity: committees.reduce((a, c) => a + c.capacity, 0),
       special: part.filter((s) => s.special_case).length,
+      no_national_id: part.filter((s) => !s.national_id).length,
     },
   }
 }

@@ -5,6 +5,7 @@ import { User } from '@supabase/supabase-js'
 import { createClient } from '@/lib/supabase/client'
 import { Profile, AuthContextType } from '@/types'
 import { API_URL } from '@/config/api'
+import { forgetAuthToken } from '@/lib/auth/token-cache'
 
 const AuthContext = createContext<AuthContextType | undefined>(undefined)
 
@@ -141,6 +142,8 @@ function isOnAuthPage(): boolean {
  * Prevents multiple API calls from triggering simultaneous redirects
  */
 export async function handleSessionExpiry() {
+  // A 401 means the copied token must not be reused: the next call reads the session again.
+  forgetAuthToken()
   // Skip if already on auth pages (prevents redirect loop)
   if (isOnAuthPage()) return
 
@@ -478,21 +481,22 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
 
     const fetchSchoolBranding = async (schoolId: string) => {
       try {
-        const { data: schoolData } = await supabase
-          .from('schools')
-          .select('id, name, parent_school_id, logo_url')
-          .eq('id', schoolId)
-          .single()
+        // The school row and its appearance settings are independent: read them together.
+        const [{ data: schoolData }, { data: appearance }] = await Promise.all([
+          supabase
+            .from('schools')
+            .select('id, name, parent_school_id, logo_url')
+            .eq('id', schoolId)
+            .single(),
+          supabase
+            .from('school_settings')
+            .select('logo_shape, logo_border_width, logo_border_color')
+            .eq('school_id', schoolId)
+            .is('campus_id', null)
+            .maybeSingle(),
+        ])
 
         if (!schoolData) return null
-
-        // Fetch logo display appearance settings from school_settings
-        const { data: appearance } = await supabase
-          .from('school_settings')
-          .select('logo_shape, logo_border_width, logo_border_color')
-          .eq('school_id', schoolId)
-          .is('campus_id', null)
-          .maybeSingle()
 
         if (appearance) {
           (schoolData as any).logo_shape = appearance.logo_shape
@@ -500,29 +504,32 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
           (schoolData as any).logo_border_color = appearance.logo_border_color
         }
 
-        // If campus has no logo, inherit from parent network school
+        // If campus has no logo, inherit from parent network school (logo and appearance together)
         if (!schoolData.logo_url && schoolData.parent_school_id) {
-          const { data: parentSchool } = await supabase
-            .from('schools')
-            .select('logo_url')
-            .eq('id', schoolData.parent_school_id)
-            .single()
+          const [{ data: parentSchool }, parentAppearanceRes] = await Promise.all([
+            supabase
+              .from('schools')
+              .select('logo_url')
+              .eq('id', schoolData.parent_school_id)
+              .single(),
+            appearance
+              ? Promise.resolve({ data: null as { logo_shape: unknown; logo_border_width: unknown; logo_border_color: unknown } | null })
+              : supabase
+                  .from('school_settings')
+                  .select('logo_shape, logo_border_width, logo_border_color')
+                  .eq('school_id', schoolData.parent_school_id)
+                  .is('campus_id', null)
+                  .maybeSingle(),
+          ])
 
           if (parentSchool?.logo_url) {
             schoolData.logo_url = parentSchool.logo_url
           }
-          if (!appearance) {
-            const { data: parentAppearance } = await supabase
-              .from('school_settings')
-              .select('logo_shape, logo_border_width, logo_border_color')
-              .eq('school_id', schoolData.parent_school_id)
-              .is('campus_id', null)
-              .maybeSingle()
-            if (parentAppearance) {
-              (schoolData as any).logo_shape = parentAppearance.logo_shape
-              (schoolData as any).logo_border_width = parentAppearance.logo_border_width
-              (schoolData as any).logo_border_color = parentAppearance.logo_border_color
-            }
+          const parentAppearance = parentAppearanceRes.data
+          if (!appearance && parentAppearance) {
+            (schoolData as any).logo_shape = parentAppearance.logo_shape
+            (schoolData as any).logo_border_width = parentAppearance.logo_border_width
+            (schoolData as any).logo_border_color = parentAppearance.logo_border_color
           }
         }
 
@@ -603,6 +610,10 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
           setUser(user)
         }
 
+        // The 2FA status only needs the token: start it now, alongside the profile reads, and still
+        // wait for it before the UI unlocks (it was the last step of the chain, one after another).
+        const twoFACheck = checkTwoFABeforeUnlock(session?.access_token ?? '')
+
         // User is authenticated, fetch profile
 
         // Check profile cache first to avoid redundant fetches
@@ -615,7 +626,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
           if (isMounted) {
             setProfile(profileCache.profile)
             setProfileFetchPending(false) // Profile loaded from cache, clear pending flag
-            await checkTwoFABeforeUnlock(session?.access_token ?? '')
+            await twoFACheck
             setLoading(false) // Profile from cache, loading complete
             clearLoadingTimeout()
           }
@@ -721,12 +732,15 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
                 userId: user.id
               }
               setProfile(retryProfile)
-              await checkTwoFABeforeUnlock(session?.access_token ?? '')
+              await twoFACheck
               setLoading(false)
               clearLoadingTimeout()
             }
             return
           } else if (profile) {
+            // The school branding only needs profile.school_id: start it with the role lookups below
+            // (it ran after them). A student with no school_id on the profile still waits for it.
+            const brandingEarly = profile.school_id ? fetchSchoolBranding(profile.school_id) : null
             // For teachers, staff, and librarians, fetch their staff_id and campus_id (school_id in staff table IS the campus)
             if (profile.role === 'teacher' || profile.role === 'staff' || profile.role === 'librarian') {
               const { data: staffData } = await supabase
@@ -776,7 +790,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
             }
 
             if (profile.school_id) {
-              const schoolData = await fetchSchoolBranding(profile.school_id)
+              const schoolData = await (brandingEarly ?? fetchSchoolBranding(profile.school_id))
               if (schoolData) profile.school = schoolData
             }
 
@@ -787,7 +801,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
               profileCache = { profile, userId: user.id, timestamp: now }
 
               // CRITICAL: Only set loading false after profile is loaded (and 2FA checked)
-              await checkTwoFABeforeUnlock(session?.access_token ?? '')
+              await twoFACheck
               setLoading(false)
               clearLoadingTimeout()
             }

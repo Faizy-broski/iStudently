@@ -349,6 +349,8 @@ export interface JgGradeMapEntry {
   name: string
   grade_code: number | null
   suggested_code: number | null
+  /** Pre-school level: marked with the grade 1 memo, rolls over to grade 1. Missing on older servers. */
+  is_preschool?: boolean
 }
 
 export interface JgSubjectLinks {
@@ -668,7 +670,7 @@ export function jahbadhGradesApi(api: ApiClient) {
     settings: (campusId?: string | null) => api.get<JgSettings>(`/jahbadh-grades/settings${qs({ campus_id: campusId ?? undefined })}`),
     saveSettings: (body: Partial<JgSettings>, campusId?: string | null) => api.put<JgSettings>('/jahbadh-grades/settings', { ...body, campus_id: campusId ?? null }),
     gradeMap: (campusId?: string | null) => api.get<JgGradeMapEntry[]>(`/jahbadh-grades/grade-map${qs({ campus_id: campusId ?? undefined })}`),
-    saveGradeMap: (entries: { grade_level_id: string; grade_code: number | null }[], campusId?: string | null) =>
+    saveGradeMap: (entries: { grade_level_id: string; grade_code: number | null; is_preschool?: boolean }[], campusId?: string | null) =>
       api.put<JgGradeMapEntry[]>('/jahbadh-grades/grade-map', { entries, campus_id: campusId ?? undefined }),
     subjectLinks: (gradeLevelId: string, campusId?: string | null) =>
       api.get<JgSubjectLinks>(`/jahbadh-grades/subject-links${qs({ grade_level_id: gradeLevelId, campus_id: campusId ?? undefined })}`),
@@ -705,7 +707,9 @@ export function jahbadhGradesApi(api: ApiClient) {
     reportCards: (sectionId: string, scope: JgScope, campusId?: string | null) =>
       api.get<{ cards: JgReportCardPreview[]; options: JgReportCardOptions }>(`${sec(sectionId)}/report-cards${qs({ scope, campus_id: campusId ?? undefined })}`),
     publications: (sectionId: string, campusId?: string | null) => api.get<JgPublication[]>(`${sec(sectionId)}/publications${cq(campusId)}`),
-    publish: (sectionId: string, scope: JgScope, campusId?: string | null) => api.post<JgPublication[]>(`${sec(sectionId)}/publications${cq(campusId)}`, { scope }),
+    /** 409 `audit_errors` (entry errors) or `students_without_marks` (details.students; resend with forceMissing to confirm). */
+    publish: (sectionId: string, scope: JgScope, campusId?: string | null, forceMissing = false) =>
+      api.post<JgPublication[]>(`${sec(sectionId)}/publications${cq(campusId)}`, forceMissing ? { scope, force_missing: true } : { scope }),
     unpublish: (sectionId: string, publicationId: string, campusId?: string | null) =>
       api.del<JgPublication[]>(`${sec(sectionId)}/publications/${id(publicationId)}${cq(campusId)}`),
     dashboard: (sectionId: string, campusId?: string | null) => api.get<JgDashboard>(`${sec(sectionId)}/dashboard${cq(campusId)}`),
@@ -728,8 +732,9 @@ export function jahbadhGradesApi(api: ApiClient) {
       api.put<JgRubric>(`${sec(sectionId)}/rubrics/${id(rubricId)}${cq(campusId)}`, body),
     deleteRubric: (sectionId: string, rubricId: string, campusId?: string | null) =>
       api.del<JgRubricSummary[]>(`${sec(sectionId)}/rubrics/${id(rubricId)}${cq(campusId)}`),
-    applyRubric: (sectionId: string, rubricId: string, subjectId: string, componentId: string, campusId?: string | null) =>
-      api.post<{ applied: number; component: string }>(`${sec(sectionId)}/rubrics/${id(rubricId)}/apply${cq(campusId)}`, { subject_id: subjectId, component_id: componentId }),
+    /** A monthly component needs `monthIdx` (400 `month_required`); 409 `no_change` when every mark already matches. */
+    applyRubric: (sectionId: string, rubricId: string, subjectId: string, componentId: string, campusId?: string | null, monthIdx?: number | null) =>
+      api.post<{ applied: number; unchanged: number; component: string; month_idx: number | null }>(`${sec(sectionId)}/rubrics/${id(rubricId)}/apply${cq(campusId)}`, { subject_id: subjectId, component_id: componentId, ...(monthIdx == null ? {} : { month_idx: monthIdx }) }),
     myReportCards: () => api.get<JgMyReportCard[]>('/jahbadh-grades/my/report-cards'),
     audit: (sectionId: string, campusId?: string | null, limit = 200) => api.get<JgAuditEntry[]>(`${sec(sectionId)}/audit${qs({ limit, campus_id: campusId ?? undefined })}`),
   }

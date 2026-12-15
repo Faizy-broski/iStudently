@@ -19,6 +19,31 @@ describe("daily attendance draft", () => {
     expect(Object.keys(d)).toHaveLength(0)
   })
 
+  it("clears after ت: an empty cell goes back to empty (issue 40)", () => {
+    let d: Drafts = {}
+    for (let i = 0; i < 4; i++) d = tapCell(d, k, null)
+    expect(shownCode(d, k, null)).toBe("ت")
+    d = tapCell(d, k, null)
+    expect(shownCode(d, k, null)).toBeNull()
+    expect(Object.keys(d)).toHaveLength(0)
+    expect(shownCode(tapCell(d, k, null), k, null)).toBe("ح")
+  })
+
+  it("clears a stored Jahbadh code back to the platform (auto), shown empty until saved", () => {
+    let d: Drafts = tapCell({}, k, "ع", "jahbadh") // ع → ت
+    expect(shownCode(d, k, "ع")).toBe("ت")
+    d = tapCell(d, k, "ع", "jahbadh")
+    expect(d[k]).toBe("auto")
+    expect(shownCode(d, k, "ع")).toBeNull()
+    d = tapCell(d, k, "ع", "jahbadh")
+    expect(shownCode(d, k, "ع")).toBe("ح")
+  })
+
+  it("a loaded ت that is not a Jahbadh code wraps to ح (clearing would change nothing)", () => {
+    const d = tapCell({}, k, "ت", "platform")
+    expect(shownCode(d, k, "ت")).toBe("ح")
+  })
+
   it("keeps an empty cell in the draft once it gets a code", () => {
     const d = tapCell({}, k, null)
     expect(d[k]).toBe("ح")

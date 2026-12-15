@@ -8,6 +8,7 @@ jest.mock('../../../utils/html-pdf.util', () => ({
 jest.mock('../../push-notifications.service', () => ({ pushNotificationsService: { sendToProfiles: jest.fn(async () => undefined) } }))
 
 import { classBoard, subjectOverview } from '../../../lib/jahbadh'
+import { computeSection, forgetComputed, jgWriteGeneration } from '../grades.service'
 import { db, resetDb } from '../jg-test-db'
 import { loadFixture } from '../jg-test-fixtures'
 import type { JgPrintHeader } from '../print.service'
@@ -43,6 +44,27 @@ describe('class model and infographics (grade 13)', () => {
     const res = await ins.infographics(ctx, 'stage:1', 'final')
     expect(res.compare?.scope.kind).toBe('final')
     expect(res.scopes.some((s) => s.value === 'final')).toBe(true)
+  })
+})
+
+describe('per-request computation (report issue 24)', () => {
+  it('computes a section once per request; a write starts over and moves the write generation', async () => {
+    const ctx = loadFixture(13)
+    const a = await computedClass(ctx)
+    const b = await computedClass(ctx)
+    expect(b.cls.students.map((s) => s.pct)).toEqual(a.cls.students.map((s) => s.pct))
+    const s1 = await computeSection(ctx)
+    const s2 = await computeSection(ctx)
+    expect(s2.marks).toBe(s1.marks)
+    expect(s2.students).not.toBe(s1.students) // callers get their own list to sort or filter
+    const removed = db.students.pop()!
+    expect((await computeSection(ctx)).students).toHaveLength(s1.students.length) // same request: memo
+    const gen = jgWriteGeneration()
+    forgetComputed(ctx)
+    expect(jgWriteGeneration()).toBe(gen + 1)
+    const s3 = await computeSection(ctx)
+    expect(s3.students).toHaveLength(s1.students.length - 1)
+    expect(s3.students.some((s) => s.student.id === removed.id)).toBe(false)
   })
 })
 
@@ -99,8 +121,21 @@ describe('approval, verification, certificates, plans, points (grade 3)', () => 
     const bad = new Set(a.issues.filter((i) => i.level === 'error').map((i) => i.student_id))
     db.students = db.students.filter((s) => !bad.has(s.id))
     expect(cls.students.length).toBeGreaterThan(db.students.length - 1)
+    // The data changed outside the services: the next calls are a new request.
+    forgetComputed(ctx)
     return ctx
   }
+
+  it('a student with no marks blocks publishing until the admin confirms the list (issues 11, 35)', async () => {
+    const ctx = await cleanCtx()
+    await expect(ins.assertPublishable(ctx)).resolves.toBeUndefined()
+    db.students.push({ ...db.students[0], id: 'st-new', student_number: '999' })
+    forgetComputed(ctx)
+    const a = await ins.getAudit(ctx)
+    expect(a.issues.find((i) => i.student_id === 'st-new')).toMatchObject({ level: 'error', kind: 'student_no_marks' })
+    await expect(ins.assertPublishable(ctx)).rejects.toMatchObject({ status: 409, code: 'students_without_marks', details: { count: 1, students: [{ id: 'st-new' }] } })
+    await expect(ins.assertPublishable(ctx, { forceMissing: true, actor: admin })).resolves.toBeUndefined()
+  })
 
   it('approval snapshot matches, then lists a later change', async () => {
     const ctx = await cleanCtx()
@@ -109,6 +144,7 @@ describe('approval, verification, certificates, plans, points (grade 3)', () => 
     const sid = db.students[0].id
     const mark = db.jg_marks.find((m) => m.student_id === sid && m.value !== null) ?? db.jg_monthly_marks.find((m) => m.student_id === sid && m.value !== null)!
     mark.value = Number(mark.value) === 0 ? 1 : 0
+    forgetComputed(ctx)
     const changed = await ins.getApproval(ctx)
     expect(changed.status).toBe('changed')
     expect(changed.changes.length).toBeGreaterThan(0)
@@ -124,6 +160,7 @@ describe('approval, verification, certificates, plans, points (grade 3)', () => 
     expect((await ins.checkCode(ctx, codes[sid])).status).toBe('matches')
     const mark = db.jg_marks.find((m) => m.student_id === sid && m.value !== null) ?? db.jg_monthly_marks.find((m) => m.student_id === sid && m.value !== null)!
     mark.value = Number(mark.value) === 0 ? 1 : 0
+    forgetComputed(ctx)
     expect((await ins.checkCode(ctx, codes[sid])).status).toBe('outdated')
     expect((await ins.issueCodes(ctx, 'final', admin))[sid]).not.toBe(codes[sid])
     expect((await ins.verificationArchive(ctx)).codes.length).toBeGreaterThan(db.students.length)

@@ -22,6 +22,9 @@ import {
   type JgLoadedSubject,
   type JgSectionContext,
 } from './grades.service'
+import { activeMonths } from '../../lib/jahbadh'
+import { loadMonthlyMarks } from './grades.service'
+import { monthlyQuery, saveMonthly } from './monthly.service'
 import { logJgAudit } from './audit.service'
 
 /**
@@ -47,6 +50,8 @@ export interface JgQuizTarget {
   stage: number
   label: string
   max: number
+  /** Entered month by month (monthly log): a quiz writes one month, picked when committing (report issue 32). */
+  monthly: boolean
 }
 
 /** Input columns the caller may target: components entered once, and sub-items (not second-round branches). */
@@ -56,9 +61,9 @@ export function quizTargets(ctx: JgSectionContext): JgQuizTarget[] {
     if (!ctx.enterable.has(s.id)) continue
     for (const c of s.components) {
       if (c.subitems.length) {
-        for (const it of c.subitems) out.push({ subject_id: s.id, subject_name: s.short_name || s.name, kind: 'subitem', id: it.id, stage: c.stage, label: `${c.name} — ${it.name}`, max: Number(it.max_score) })
+        for (const it of c.subitems) out.push({ subject_id: s.id, subject_name: s.short_name || s.name, kind: 'subitem', id: it.id, stage: c.stage, label: `${c.name} — ${it.name}`, max: Number(it.max_score), monthly: !!c.monthly_kind })
       } else {
-        out.push({ subject_id: s.id, subject_name: s.short_name || s.name, kind: 'component', id: c.id, stage: c.stage, label: c.name, max: Number(c.max_score) })
+        out.push({ subject_id: s.id, subject_name: s.short_name || s.name, kind: 'component', id: c.id, stage: c.stage, label: c.name, max: Number(c.max_score), monthly: !!c.monthly_kind })
       }
     }
   }
@@ -219,18 +224,29 @@ async function platformScores(quizId: string): Promise<Map<string, { earned: num
   return out
 }
 
+/** The month a monthly target writes to (`month` from the caller, else the stage's first month in use). */
+function targetMonth(ctx: JgSectionContext, target: JgQuizTarget, month: unknown) {
+  if (!target.monthly) return null
+  const q = monthlyQuery(ctx, target.subject_id, { stage: target.stage, month })
+  const names = ctx.settings.month_names[target.stage - 1]
+  return { idx: q.monthIdx, stage: q.stage, options: activeMonths(names).map((idx) => ({ idx, name: names[idx] })) }
+}
+
 /** The grading table: every student with answers / platform score, scaled result and current mark. */
-export async function getQuizKey(ctx: JgSectionContext, keyId: string) {
+export async function getQuizKey(ctx: JgSectionContext, keyId: string, month?: unknown) {
   const row = await getRow(ctx, keyId)
   const { target } = targetOf(ctx, row)
   const def = defOf(row, target.max)
+  const m = targetMonth(ctx, target, month)
   const [students, answers, current, platform] = await Promise.all([
     sectionStudents(ctx.section.id),
     supabase.from('jg_quiz_answers').select('student_id, answers').eq('quiz_key_id', row.id).then((r) => {
       if (r.error) throw r.error
       return new Map((r.data ?? []).map((x: any) => [x.student_id, (Array.isArray(x.answers) ? x.answers : []) as JaAnswer[]]))
     }),
-    target.kind === 'component'
+    m
+      ? loadMonthlyMarks(ctx, [target.id]).then((list) => new Map(list.filter((x) => x.month_idx === m.idx).map((x) => [x.student_id, x.is_absent ? 'غ' : x.value])))
+      : target.kind === 'component'
       ? loadMarks(ctx, [target.id]).then((m) => new Map(m.map((x) => [x.student_id, x.is_absent ? 'غ' : x.value])))
       : loadSubItemMarks(ctx, [target.id]).then((m) => new Map(m.map((x) => [x.student_id, x.is_absent ? 'غ' : x.value]))),
     row.platform_quiz_id ? platformScores(row.platform_quiz_id) : Promise.resolve(null),
@@ -251,7 +267,14 @@ export async function getQuizKey(ctx: JgSectionContext, keyId: string) {
     }
   })
   const questions = questionSummary(def, [...answers.values()].map((x) => ({ answers: x, version: 'A' as const })))
-  return { key: row, target, rows, questions, counts: { students: rows.length, graded: rows.filter((r) => r.score !== null).length } }
+  return {
+    key: row,
+    target,
+    month: m ? { idx: m.idx, name: m.options.find((o) => o.idx === m.idx)?.name ?? '', options: m.options } : null,
+    rows,
+    questions,
+    counts: { students: rows.length, graded: rows.filter((r) => r.score !== null).length },
+  }
 }
 
 export async function saveQuizAnswers(ctx: JgSectionContext, keyId: string, entries: { student_id: string; answers: string | (string | null)[] | null }[], actor: JgActor) {
@@ -285,16 +308,29 @@ export async function saveQuizAnswers(ctx: JgSectionContext, keyId: string, entr
  * saveMarks / saveSubItemMarks, so ownership, enrolment, stage locks and monthly rules apply and every
  * change is audited; only students with a score are written.
  */
-export async function commitQuizKey(ctx: JgSectionContext, keyId: string, actor: JgActor, preview = false) {
-  const view = await getQuizKey(ctx, keyId)
+export async function commitQuizKey(ctx: JgSectionContext, keyId: string, actor: JgActor, preview = false, month?: unknown) {
+  const view = await getQuizKey(ctx, keyId, month)
   const scored = view.rows.filter((r) => r.score !== null)
   const changes = scored.map((r) => ({ student_id: r.student_id, name: r.name, from: r.current, to: r.score }))
-  if (preview) return { target: view.target, changes, unchanged: changes.filter((c) => c.from === c.to).length }
+  const unchanged = changes.filter((c) => c.from === c.to).length
+  if (preview) return { target: view.target, month: view.month, changes, unchanged }
   if (!scored.length) throw new JgError(400, 'No graded answers to write')
   const t = view.target
-  const grid =
-    t.kind === 'component'
-      ? await saveMarks(ctx, t.subject_id, scored.map((r) => ({ student_id: r.student_id, component_id: t.id, value: r.score })), actor, t.stage, 'auto_grading')
-      : await saveSubItemMarks(ctx, t.subject_id, scored.map((r) => ({ student_id: r.student_id, subitem_id: t.id, value: r.score })), actor, t.stage, 'auto_grading')
-  return { written: scored.length, target: t, grid }
+  // A monthly column needs the month the teacher picked: never a silent default (report issue 32).
+  if (t.monthly && (month === undefined || month === null || month === '')) throw new JgError(400, 'Pick the month to write into', 'month_required')
+  if (unchanged === scored.length) throw new JgError(409, 'Every mark already has this value: nothing to write', 'no_change')
+  const toWrite = scored.filter((r) => r.current !== r.score)
+  let grid: unknown
+  if (t.monthly) {
+    grid = await saveMonthly(
+      ctx, t.subject_id, { stage: t.stage, monthIdx: view.month!.idx, kind: 'all' },
+      toWrite.map((r) => ({ student_id: r.student_id, target_id: t.id, value: r.score })), actor,
+    )
+    await logJgAudit(audit(ctx, actor, 'quiz_key.commit', keyId, null, { target_id: t.id, month_idx: view.month!.idx, count: toWrite.length }))
+  } else {
+    grid = t.kind === 'component'
+      ? await saveMarks(ctx, t.subject_id, toWrite.map((r) => ({ student_id: r.student_id, component_id: t.id, value: r.score })), actor, t.stage, 'auto_grading')
+      : await saveSubItemMarks(ctx, t.subject_id, toWrite.map((r) => ({ student_id: r.student_id, subitem_id: t.id, value: r.score })), actor, t.stage, 'auto_grading')
+  }
+  return { written: toWrite.length, unchanged, target: t, month: view.month, grid }
 }

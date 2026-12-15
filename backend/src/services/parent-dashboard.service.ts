@@ -98,6 +98,18 @@ class ParentDashboardService {
   /**
    * Get list of all children for a parent
    */
+  /** Whether the student is one of the parent's active children (the check getStudentsList was loaded for). */
+  async hasStudent(parentId: string, studentId: string): Promise<boolean> {
+    const { count, error } = await supabase
+      .from('parent_student_links')
+      .select('student_id', { count: 'exact', head: true })
+      .eq('parent_id', parentId)
+      .eq('student_id', studentId)
+      .eq('is_active', true)
+    if (error) throw error
+    return (count ?? 0) > 0
+  }
+
   async getStudentsList(parentId: string): Promise<ParentStudent[]> {
     const { data, error } = await supabase
       .from('parent_student_links')
@@ -732,15 +744,7 @@ class ParentDashboardService {
    * Get fee payment history for a student
    */
   async getPaymentHistory(studentId: string): Promise<any[]> {
-    // First get student's school_id
-    const { data: student } = await supabase
-      .from('students')
-      .select('school_id')
-      .eq('id', studentId)
-      .single()
-
-    if (!student) return []
-
+    // (The student row read here was never used: a missing student simply has no fees.)
     // Get all fees with payment history
     // fee_structures references fee_category_id for the name
     const { data: fees, error } = await supabase

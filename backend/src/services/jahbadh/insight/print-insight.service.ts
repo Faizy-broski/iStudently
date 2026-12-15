@@ -1,7 +1,7 @@
-import { certificateText, JG_CERTIFICATE_AR, JG_EXPECTED_AR, type JgCertificateKind, type JgNeed } from '../../../lib/jahbadh'
+import { certificateText, fmtPct, JG_CERTIFICATE_AR, JG_EXPECTED_AR, type JgCertificateKind, type JgNeed } from '../../../lib/jahbadh'
 import { escapeHtml as esc, renderHtmlToPdf } from '../../../utils/html-pdf.util'
 import { footHtml, officialHeaderHtml, page, type JgPrintHeader } from '../print.service'
-import { FIT_SCRIPT, fmtPct2, qrSvgOf, sheet, sheets, signatureRow } from '../print-layout'
+import { FIT_SCRIPT, qrSvgOf, sheet, sheets, signatureRow } from '../print-layout'
 import type * as svc from './insight.service'
 
 /**
@@ -14,7 +14,8 @@ const doc = (title: string, body: string, orientation: 'portrait' | 'landscape',
 export const pdf = (html: string, landscape = false) => renderHtmlToPdf(html, { landscape, margin: { top: '0', bottom: '0' } })
 const titleHtml = (t: string) => `<div class="title">${esc(t)}</div>`
 const foot = () => footHtml('', { brand: false })
-const pct = (p: number | null | undefined) => (p === null || p === undefined ? '—' : fmtPct2(p))
+// One decimal, as on the insight screens (test report issue 7).
+const pct = (p: number | null | undefined) => (p === null || p === undefined ? '—' : fmtPct(p, 1))
 const pts = (x: number | null | undefined) => (x === null || x === undefined ? '—' : `${x > 0 ? '+' : ''}${Math.round(x * 10) / 10}`)
 const yearOf = (name: string | null) => (name ? `${name} م` : '')
 

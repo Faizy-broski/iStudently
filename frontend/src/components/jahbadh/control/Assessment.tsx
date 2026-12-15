@@ -1,6 +1,7 @@
 "use client"
 
 import { useMemo, useState } from "react"
+import { useSWRConfig } from "swr"
 import { useTranslations } from "next-intl"
 import { Archive, FileText, Plus, Printer, RotateCcw, Save, Search, Trash2, Upload } from "lucide-react"
 import { toast } from "sonner"
@@ -21,7 +22,9 @@ import {
 } from "@/lib/api/jahbadh-assessment"
 import { cn } from "@/lib/utils"
 import { toneClass } from "../shared"
-import { EmptyCard, Note, jcRun, pct, useJc, type TabProps } from "./shared"
+import { defaultGradeId, EmptyCard, Note, jcRun, pct, useJc, type TabProps } from "./shared"
+import { useUnsavedFlag } from "@/components/unsaved-changes/UnsavedChangesProvider"
+import { jcConfirm, jcPrompt } from "../dialogs"
 
 const OPTIONS_4 = ["أ", "ب", "ج", "د"]
 const OPTIONS_5 = ["أ", "ب", "ج", "د", "ه"]
@@ -113,7 +116,7 @@ export function AssessmentTab({ sessionId, overview }: TabProps) {
 
 function NewKeyDialog({ grades, onClose, onCreate }: { grades: JcGrade[]; onClose: () => void; onCreate: (body: JcAnswerKeyInput) => void }) {
   const t = useTranslations("examControl")
-  const [gradeId, setGradeId] = useState(grades[0]?.grade_level_id ?? "")
+  const [gradeId, setGradeId] = useState(() => defaultGradeId(grades))
   const grade = grades.find((g) => g.grade_level_id === gradeId)
   const [subjectKey, setSubjectKey] = useState("")
   const subject = grade?.subjects.find((s) => s.key === subjectKey)
@@ -188,11 +191,11 @@ function KeyWorkspace({ sessionId, answerKey, title, overview, onSaved, onDelete
   const r = overview.rights
   const [tab, setTab] = useState("answers")
   const remove = async () => {
-    if (!window.confirm(t("as_confirmDeleteKey"))) return
+    if (!(await jcConfirm(t("as_confirmDeleteKey")))) return
     if (await jcRun(jaApi.deleteKey(sessionId, answerKey.id), t("deleted"))) onDeleted()
   }
   const archive = async () => {
-    const name = window.prompt(t("as_archiveName"), title)
+    const name = await jcPrompt(t("as_archiveName"), title)
     if (name === null) return
     await jcRun(jaApi.archiveKey(sessionId, answerKey.id, { name }), t("as_archived"))
   }
@@ -217,7 +220,7 @@ function KeyWorkspace({ sessionId, answerKey, title, overview, onSaved, onDelete
             {r.manage ? <TabsTrigger value="similarity">{t("as_tab_similarity")}</TabsTrigger> : null}
             <TabsTrigger value="prints">{t("as_tab_prints")}</TabsTrigger>
           </TabsList>
-          <TabsContent value="key"><KeyEditor sessionId={sessionId} answerKey={answerKey} editable={r.manage} onSaved={onSaved} /></TabsContent>
+          <TabsContent value="key"><KeyEditor key={`${answerKey.id}-${answerKey.updated_at}`} sessionId={sessionId} answerKey={answerKey} editable={r.manage} onSaved={onSaved} /></TabsContent>
           {tab === "answers" ? <TabsContent value="answers"><AnswersPanel sessionId={sessionId} answerKey={answerKey} /></TabsContent> : null}
           {tab === "analysis" ? <TabsContent value="analysis"><AnalysisPanel sessionId={sessionId} keyId={answerKey.id} /></TabsContent> : null}
           {tab === "mastery" ? <TabsContent value="mastery"><MasteryPanel sessionId={sessionId} keyId={answerKey.id} /></TabsContent> : null}
@@ -231,6 +234,7 @@ function KeyWorkspace({ sessionId, answerKey, title, overview, onSaved, onDelete
 
 function KeyEditor({ sessionId, answerKey, editable, onSaved }: { sessionId: string; answerKey: JcAnswerKey; editable: boolean; onSaved: () => void }) {
   const t = useTranslations("examControl")
+  const { mutate } = useSWRConfig()
   const n = answerKey.question_count
   const opts = answerKey.options === 5 ? OPTIONS_5 : OPTIONS_4
   const pad = <T,>(arr: T[] | undefined, fill: T) => Array.from({ length: n }, (_, i) => arr?.[i] ?? fill)
@@ -268,7 +272,11 @@ function KeyEditor({ sessionId, answerKey, editable, onSaved }: { sessionId: str
       similarity_ratio: Number(simRatio) || undefined,
     }), t("saved"))
     setBusy(false)
-    if (res) onSaved()
+    if (res) {
+      onSaved()
+      // Sheets, analysis, mastery, similarity and fairness are graded against the key: reload them.
+      void mutate((k) => Array.isArray(k) && typeof k[0] === "string" && k[0].startsWith("ja-") && k[0] !== "ja-keys" && k[1] === sessionId)
+    }
   }
 
   return (
@@ -354,6 +362,7 @@ function AnswersPanel({ sessionId, answerKey }: { sessionId: string; answerKey: 
   const [partsNote, setPartsNote] = useState<null | "parts_not_available" | "enter_by_part">(null)
   const data = sheets.data
   const dirty = Object.keys(draft).length
+  useUnsavedFlag(dirty > 0)
 
   const answerText = (row: JcAnswerSheets["rows"][number]) => (row.answers ? row.answers.map((a) => (a === "" ? "-" : a)).join("") : "")
   const rows = useMemo(() => {
@@ -386,7 +395,7 @@ function AnswersPanel({ sessionId, answerKey }: { sessionId: string; answerKey: 
     const e = Number(entry) as 1 | 2
     const preview = await jaApi.transferPreview(sessionId, answerKey.id, e)
     if (!preview.success) return transferError(preview)
-    if (!window.confirm(t("as_confirmTransfer", { count: preview.data?.count ?? 0, entry: e }))) return
+    if (!(await jcConfirm(t("as_confirmTransfer", { count: preview.data?.count ?? 0, entry: e })))) return
     const res = await jaApi.transfer(sessionId, answerKey.id, e)
     if (!res.success) return transferError(res)
     toast.success(t("as_transferred", { transferred: res.data?.transferred ?? 0, saved: res.data?.saved ?? 0, cleared: res.data?.cleared ?? 0 }))
@@ -420,7 +429,7 @@ function AnswersPanel({ sessionId, answerKey }: { sessionId: string; answerKey: 
         <Button variant="outline" disabled={dirty > 0 || data.unmasked} onClick={transfer}><Upload className="size-4" />{t("as_transfer")}</Button>
         <Button disabled={!dirty || busy || data.unmasked} onClick={save}><Save className="size-4" />{t("as_saveAnswers", { count: dirty })}</Button>
       </div>
-      <div className="overflow-x-auto rounded-md border">
+      <div data-no-unsaved-warning className="overflow-x-auto rounded-md border">
         <Table>
           <TableHeader>
             <TableRow>
@@ -760,7 +769,7 @@ function PrintsPanel({ sessionId, keyId, canBubble }: { sessionId: string; keyId
 
 function FairnessCard({ sessionId, grades }: { sessionId: string; grades: JcGrade[] }) {
   const t = useTranslations("examControl")
-  const [gradeId, setGradeId] = useState(grades[0]?.grade_level_id ?? "")
+  const [gradeId, setGradeId] = useState(() => defaultGradeId(grades))
   const [threshold, setThreshold] = useState("0.05")
   const res = useJc(gradeId ? ["ja-fairness", sessionId, gradeId, threshold] : null, () => jaApi.fairness(sessionId, gradeId, Number(threshold) || undefined))
   const f = res.data
@@ -821,11 +830,11 @@ function ArchiveCard({ sessionId, grades, chief, onRecalled }: { sessionId: stri
   const t = useTranslations("examControl")
   const list = useJc(["ja-archive", sessionId], () => jaApi.archive(sessionId))
   const [recall, setRecall] = useState<string | null>(null)
-  const [gradeId, setGradeId] = useState(grades[0]?.grade_level_id ?? "")
+  const [gradeId, setGradeId] = useState(() => defaultGradeId(grades))
   const [subjectKey, setSubjectKey] = useState("")
   const grade = grades.find((g) => g.grade_level_id === gradeId)
   const remove = async (archiveId: string) => {
-    if (!window.confirm(t("as_confirmDeleteArchive"))) return
+    if (!(await jcConfirm(t("as_confirmDeleteArchive")))) return
     if (await jcRun(jaApi.deleteArchive(sessionId, archiveId), t("deleted"))) void list.mutate()
   }
   const doRecall = async () => {
