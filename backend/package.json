@@ -14,7 +14,8 @@
     "typecheck:tests": "tsc -p tsconfig.test.json --noEmit",
     "lint": "eslint src/**/*.ts",
     "seed:quran": "ts-node scripts/seed-quran-reference.ts",
-    "seed:quran:fixture": "ts-node scripts/seed-quran-reference.ts --fixture"
+    "seed:quran:fixture": "ts-node scripts/seed-quran-reference.ts --fixture",
+    "verify:start": "tsc --outDir .verify-dist && NODE_ENV=test node -e \"require('./.verify-dist/app.js'); console.log('startup OK'); setTimeout(() => process.exit(0), 500)\"; s=$?; rm -rf .verify-dist; exit $s"
   },
   "keywords": [
     "school-management",
