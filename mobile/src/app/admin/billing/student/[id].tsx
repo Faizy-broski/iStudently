@@ -24,20 +24,21 @@ import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Switch } from '@/components/ui/switch';
 import { Text } from '@/components/ui/text';
+import { feeErrorText, withCreditConfirm } from '@/features/admin/fee-errors';
 import { usePrintContext } from '@/features/admin/print-context';
 import { useCurrency } from '@/features/admin/use-currency';
 import { useSession } from '@/features/auth/session';
 import { useCampus } from '@/features/campus/campus';
 import { adminFees, media } from '@/lib/api';
 import { useApi } from '@/lib/data';
-import { formatDate } from '@/lib/format';
+import { formatDate, roundMoney } from '@/lib/format';
 import { buildPrintHtml, escapeHtml, printHtml, sharePdf } from '@/lib/print';
 import { pickDocuments } from '@/lib/upload';
 import { cn } from '@/lib/utils';
 
 const METHODS: PaymentMethod[] = ['cash', 'online', 'bank_deposit', 'cheque'];
 const METHOD_KEY: Record<string, string> = { cash: 'cash', online: 'online', bank_deposit: 'bank', cheque: 'cheque' };
-type Edit = { id: string; amount: string; payment_date: string; comment: string; payment_method: PaymentMethod; is_lunch_payment: boolean; manual_receipt_number: string };
+type Edit = { id: string; amount: string; original: number; reason: string; payment_date: string; comment: string; payment_method: PaymentMethod; is_lunch_payment: boolean; manual_receipt_number: string };
 
 /**
  * One student's payments (web: /admin/fees/payments/[studentId]): totals, previous/next student,
@@ -54,7 +55,8 @@ export default function StudentLedgerScreen() {
   const isAdmin = me.status === 'ready' && me.me.profile.role === 'admin';
   const { id } = useLocalSearchParams<{ id: string }>();
   const { scopeId, campus } = useCampus();
-  const { money } = useCurrency();
+  const cur = useCurrency();
+  const { money, balance } = cur;
   const print = usePrintContext();
   const ledger = useApi(scopeId ? ['admin', 'ledger', scopeId, id] : null, ([, , sid, sId]) => adminFees.ledger(sid as string, sId as string));
   // Same list as the web's previous/next (first 500 students of the campus).
@@ -88,7 +90,7 @@ export default function StudentLedgerScreen() {
   // A refund is a negative payment linked to the original; what is left to refund excludes earlier refunds.
   const refunded = new Map<string, number>();
   for (const x of payments) if (x.refund_of) refunded.set(x.refund_of, (refunded.get(x.refund_of) ?? 0) + Math.abs(Number(x.amount)));
-  const refundable = (x: StudentPayment) => Math.max(0, Math.round((Number(x.amount) - (refunded.get(x.id) ?? 0)) * 100) / 100);
+  const refundable = (x: StudentPayment) => Math.max(0, roundMoney(Number(x.amount) - (refunded.get(x.id) ?? 0), cur.code));
 
   async function receipt(pay: StudentPayment, mode: 'print' | 'pdf') {
     const rows: [string, string][] = [
@@ -97,7 +99,7 @@ export default function StudentLedgerScreen() {
       [p('student'), `${name} (${info?.student_number ?? ''})`],
       [p('th_method'), methodLabel(pay.payment_method)],
       [p('amountPaid'), money(pay.amount)],
-      [p('balance'), money(data.summary.balance)],
+      [p('balance'), balance(data.summary.balance)],
       ...(pay.comment ? ([[p('th_comment'), pay.comment]] as [string, string][]) : []),
       ...(pay.created_by_profile ? ([[p('receivedBy'), `${pay.created_by_profile.first_name} ${pay.created_by_profile.last_name}`]] as [string, string][]) : []),
     ];
@@ -116,7 +118,7 @@ export default function StudentLedgerScreen() {
       .sort((a, b) => new Date(a.payment_date).getTime() - new Date(b.payment_date).getTime())
       .map((x) => {
         paid += x.amount;
-        return `<tr><td>${escapeHtml(formatDate(x.payment_date))}</td><td>${escapeHtml(x.receipt_number || `RCP-${x.id.substring(0, 8).toUpperCase()}`)}</td><td>${escapeHtml(x.payment_method || '-')}</td><td>${escapeHtml(money(x.amount))}</td><td>${escapeHtml(money(data.summary.totalFees - paid))}</td><td>${escapeHtml(x.comment || '-')}</td></tr>`;
+        return `<tr><td>${escapeHtml(formatDate(x.payment_date))}</td><td>${escapeHtml(x.receipt_number || `RCP-${x.id.substring(0, 8).toUpperCase()}`)}</td><td>${escapeHtml(x.payment_method || '-')}</td><td>${escapeHtml(money(x.amount))}</td><td>${escapeHtml(balance(data.summary.totalFees - paid))}</td><td>${escapeHtml(x.comment || '-')}</td></tr>`;
       })
       .join('');
     const cellCss = `border:1px solid ${colors.printText};padding:8px;text-align:start;font-size:13px`;
@@ -124,7 +126,7 @@ export default function StudentLedgerScreen() {
       <div style="text-align:center;border-bottom:2px solid ${colors.printText};padding-bottom:16px;margin-bottom:16px"><h1 style="font-size:24px;margin:0 0 4px">${escapeHtml(campus?.name ?? print.school?.name ?? '')}</h1><p style="color:${colors.printMuted};margin:0">${escapeHtml(p('feeChallan'))}</p></div>
       <table style="width:100%;margin-bottom:24px"><tr><td><p><strong>${escapeHtml(p('student'))}:</strong> ${escapeHtml(name || '-')}</p><p><strong>${escapeHtml(p('istudentlyId'))}:</strong> ${escapeHtml(info?.student_number || '-')}</p></td><td style="text-align:end"><p><strong>${escapeHtml(p('th_createdAt'))}:</strong> ${escapeHtml(formatDate(new Date().toISOString()))}</p></td></tr></table>
       <table style="width:100%;border-collapse:collapse;margin-bottom:24px"><tr>${[p('th_paymentDate'), p('th_receipt'), p('th_method'), p('th_amount'), p('th_balance'), p('th_comment')].map((h) => `<th style="${cellCss};background:${colors.printSurface}">${escapeHtml(h)}</th>`).join('')}</tr>${rows.replace(/<td>/g, `<td style="${cellCss}">`)}</table>
-      <table style="width:100%;background:${colors.printSurface};border:1px solid ${colors.printBorder};margin-bottom:24px"><tr><td style="text-align:center;padding:24px"><p style="color:${colors.printMuted};font-size:14px">${escapeHtml(p('th_amount'))}</p><p style="font-size:28px;font-weight:bold;color:${colors.success}">${escapeHtml(money(data.summary.totalPayments))}</p></td><td style="text-align:center;padding:24px"><p style="color:${colors.printMuted};font-size:14px">${escapeHtml(p('th_balance'))}</p><p style="font-size:28px;font-weight:bold;color:${colors.success}">${escapeHtml(money(data.summary.balance))}</p></td></tr></table>
+      <table style="width:100%;background:${colors.printSurface};border:1px solid ${colors.printBorder};margin-bottom:24px"><tr><td style="text-align:center;padding:24px"><p style="color:${colors.printMuted};font-size:14px">${escapeHtml(p('th_amount'))}</p><p style="font-size:28px;font-weight:bold;color:${colors.success}">${escapeHtml(money(data.summary.totalPayments))}</p></td><td style="text-align:center;padding:24px"><p style="color:${colors.printMuted};font-size:14px">${escapeHtml(p('th_balance'))}</p><p style="font-size:28px;font-weight:bold;color:${colors.success}">${escapeHtml(balance(data.summary.balance))}</p></td></tr></table>
       <table style="width:100%;border-top:1px solid ${colors.printText}"><tr><td style="font-size:12px;color:${colors.printMuted};padding-top:16px">${escapeHtml(p('computerGenerated'))}</td><td style="text-align:end;padding-top:64px"><div style="display:inline-block;border-top:1px solid ${colors.printText};width:200px;text-align:center;padding-top:4px">${escapeHtml(p('authorizedSignature'))}</div></td></tr></table></div>`;
     await output(buildPrintHtml({ title: p('paymentReceipts'), pages: [body], school: print.school, layout: print.layout, withHeader: false }), mode, `payments-${info?.student_number ?? id}.pdf`);
   }
@@ -140,19 +142,34 @@ export default function StudentLedgerScreen() {
 
   async function saveEdit() {
     if (!edit || !scopeId) return;
-    const amount = parseFloat(edit.amount);
-    if (!(amount > 0)) return toast.error(p('enterAtLeastOne'));
+    const amount = parseFloat(cur.input(edit.amount));
+    if (!(amount > 0)) return toast.error(t('app.fpay_invalid_amount'));
+    const changed = roundMoney(amount, cur.code) !== roundMoney(edit.original, cur.code);
+    // A changed amount is confirmed first; the server refuses it otherwise (409 confirm_amount_change).
+    if (changed && !(await confirm({ title: t('app.fpay_amount_change_title'), body: t('app.fpay_amount_change_body', { from: money(edit.original), to: money(amount) }) }))) return;
+    const reason = edit.reason.trim();
     setSavingEdit(true);
-    const res = await adminFees.updatePayment(scopeId, edit.id, {
-      amount,
-      payment_date: new Date(edit.payment_date).toISOString(),
-      comment: edit.comment || null,
-      is_lunch_payment: edit.is_lunch_payment,
-      payment_method: edit.payment_method,
-      manual_receipt_number: edit.manual_receipt_number || null,
-    });
+    const res = await withCreditConfirm(
+      (allowCredit) =>
+        adminFees.updatePayment(scopeId, edit.id, {
+          amount,
+          // A calendar day (the server stores it at 12:00 UTC); an ISO midnight was saved as the day before.
+          payment_date: edit.payment_date.slice(0, 10),
+          comment: edit.comment || null,
+          is_lunch_payment: edit.is_lunch_payment,
+          payment_method: edit.payment_method,
+          manual_receipt_number: edit.manual_receipt_number || null,
+          confirm_amount_change: changed || undefined,
+          allow_credit: allowCredit || undefined,
+          reason: changed && reason ? reason : undefined,
+        }),
+      confirm,
+      t,
+      money,
+    );
     setSavingEdit(false);
-    if (!res.success) return toast.error(res.error || p('saveFailed'));
+    if (!res) return;
+    if (!res.success) return toast.error(feeErrorText(res, t, money, p('saveFailed')));
     toast.success(p('paymentSaved'));
     setEdit(null);
     refresh();
@@ -213,7 +230,13 @@ export default function StudentLedgerScreen() {
             <Label>{p('th_mrn')}</Label>
             <Input value={edit.manual_receipt_number} onChangeText={(v) => setEdit({ ...edit, manual_receipt_number: v })} />
             <Label>{p('th_amount')}</Label>
-            <Input value={edit.amount} onChangeText={(v) => setEdit({ ...edit, amount: v.replace(/[^\d.]/g, '') })} keyboardType="decimal-pad" />
+            <Input value={edit.amount} onChangeText={(v) => setEdit({ ...edit, amount: cur.input(v) })} keyboardType="decimal-pad" />
+            {edit.amount && parseFloat(edit.amount) !== edit.original ? (
+              <>
+                <Label>{t('app.fpay_reason')}</Label>
+                <Input value={edit.reason} onChangeText={(v) => setEdit({ ...edit, reason: v })} />
+              </>
+            ) : null}
             <Label>{p('paymentDate')}</Label>
             <DateField value={edit.payment_date} onChange={(v) => setEdit({ ...edit, payment_date: v ?? edit.payment_date })} />
             <Label>{p('th_comment')}</Label>
@@ -299,6 +322,8 @@ export default function StudentLedgerScreen() {
                   setEdit({
                     id: pay.id,
                     amount: String(pay.amount),
+                    original: Number(pay.amount),
+                    reason: '',
                     payment_date: pay.payment_date.slice(0, 10),
                     comment: pay.comment ?? '',
                     payment_method: (pay.payment_method ?? 'cash') as PaymentMethod,
@@ -366,7 +391,7 @@ export default function StudentLedgerScreen() {
           <View className="items-center gap-0.5">
             <Text className="text-white text-xs opacity-80">{p('balance')}</Text>
             <Text className={cn('text-3xl font-bold', data.summary.balance > 0 ? 'text-brand-accent' : 'text-white')} numberOfLines={1} adjustsFontSizeToFit>
-              {money(data.summary.balance)}
+              {balance(data.summary.balance)}
             </Text>
           </View>
           <View className="flex-row gap-2">
@@ -417,7 +442,7 @@ export default function StudentLedgerScreen() {
             <DialogTitle>{p('refundPayment')}</DialogTitle>
           </DialogHeader>
           <Label>{p('refundAmount')}</Label>
-          <Input value={refundAmount} onChangeText={(v) => setRefundAmount(v.replace(/[^0-9.]/g, ''))} keyboardType="decimal-pad" />
+          <Input value={refundAmount} onChangeText={(v) => setRefundAmount(cur.input(v))} keyboardType="decimal-pad" />
           {refunding ? <Text className="text-muted-foreground text-xs">{p('refundMaxHint', { amount: money(refundable(refunding)) })}</Text> : null}
           <Label>{p('refundReason')}</Label>
           <Input value={refundReason} onChangeText={setRefundReason} />

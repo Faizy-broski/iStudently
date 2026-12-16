@@ -20,7 +20,7 @@ import { cn } from '@/lib/utils';
 export default function StudentFees() {
   const { t } = useTranslation();
   const k = (key: string, o?: Record<string, unknown>) => t(`student_billing.fees.${key}`, o);
-  const { money } = usePortalCurrency();
+  const { money, balance } = usePortalCurrency();
   const fees = useApi(['student', 'fees'], () => student.getStudentFees());
   const elements = useApi(['student', 'billing-elements'], () => portal.myBillingElements());
 
@@ -86,7 +86,7 @@ export default function StudentFees() {
                     <View className="bg-muted/50 flex-row justify-between rounded-xl px-3 py-2">
                       <Amount label={k('col_amount')} value={money(f.final_amount)} />
                       <Amount label={k('col_paid')} value={money(f.amount_paid)} tone="text-success" />
-                      <Amount label={k('col_balance')} value={money(f.balance)} tone="font-semibold text-destructive" />
+                      <Amount label={k('col_balance')} value={balance(f.balance)} tone={f.balance < 0 ? 'font-semibold text-success' : 'font-semibold text-destructive'} />
                     </View>
                   </View>
                 </View>

@@ -520,3 +520,78 @@ body {
     box-shadow: -20px -20px 0 0 oklch(0.141 0.005 285.823);
   }
 }
+/* ── Dark mode safety net (2026-12-16) ───────────────────────────────────────────────────────────
+   Many pages were written for light mode only: brand navy text (text-[#022172], 550+ uses), white
+   cards and light-grey hovers, with no dark: variant, so they were unreadable in dark mode (navy on
+   navy, white text on a light hover). These rules apply ONLY in dark mode and ONLY to elements that
+   do not set their own dark: colour ([class*="dark:…"]), so pages that already handle dark mode are
+   unchanged. Unlayered on purpose: they must win over the light utility they correct. */
+.dark .text-\[\#022172\]:not([class*="dark:text-"]),
+.dark .text-\[\#003dd6\]:not([class*="dark:text-"]),
+.dark .text-\[\#1e3a5f\]:not([class*="dark:text-"]),
+.dark .text-blue-900:not([class*="dark:text-"]),
+.dark .text-indigo-900:not([class*="dark:text-"]) {
+  color: oklch(0.80 0.08 260);
+}
+.dark .text-\[\#0369a1\]:not([class*="dark:text-"]) {
+  color: oklch(0.80 0.10 230);
+}
+.dark .text-gray-900:not([class*="dark:text-"]),
+.dark .text-gray-800:not([class*="dark:text-"]),
+.dark .text-gray-700:not([class*="dark:text-"]),
+.dark .text-slate-900:not([class*="dark:text-"]),
+.dark .text-slate-800:not([class*="dark:text-"]),
+.dark .text-slate-700:not([class*="dark:text-"]),
+.dark .text-black:not([class*="dark:text-"]) {
+  color: var(--foreground);
+}
+.dark .text-gray-600:not([class*="dark:text-"]),
+.dark .text-gray-500:not([class*="dark:text-"]),
+.dark .text-slate-600:not([class*="dark:text-"]),
+.dark .text-slate-500:not([class*="dark:text-"]) {
+  color: var(--muted-foreground);
+}
+/* Not a box that frames an image, QR code or canvas (those stay white: QR codes must scan). */
+.dark .bg-white:not([class*="dark:bg-"]):not(:has(> img, > svg, > canvas)) {
+  background-color: var(--card);
+}
+.dark .bg-gray-50:not([class*="dark:bg-"]),
+.dark .bg-gray-100:not([class*="dark:bg-"]),
+.dark .bg-slate-50:not([class*="dark:bg-"]),
+.dark .bg-slate-100:not([class*="dark:bg-"]) {
+  background-color: var(--muted);
+}
+.dark .hover\:bg-gray-50:hover:not([class*="dark:hover:bg-"]),
+.dark .hover\:bg-gray-100:hover:not([class*="dark:hover:bg-"]),
+.dark .hover\:bg-slate-50:hover:not([class*="dark:hover:bg-"]),
+.dark .hover\:bg-white:hover:not([class*="dark:hover:bg-"]) {
+  background-color: var(--accent);
+}
+.dark .bg-blue-50:not([class*="dark:bg-"]),
+.dark .bg-indigo-50:not([class*="dark:bg-"]),
+.dark .bg-sky-50:not([class*="dark:bg-"]) {
+  background-color: color-mix(in oklch, oklch(0.62 0.15 255) 16%, transparent);
+}
+.dark .bg-green-50:not([class*="dark:bg-"]),
+.dark .bg-emerald-50:not([class*="dark:bg-"]) {
+  background-color: color-mix(in oklch, oklch(0.65 0.15 150) 16%, transparent);
+}
+.dark .bg-red-50:not([class*="dark:bg-"]) {
+  background-color: color-mix(in oklch, oklch(0.62 0.2 25) 16%, transparent);
+}
+.dark .bg-yellow-50:not([class*="dark:bg-"]),
+.dark .bg-amber-50:not([class*="dark:bg-"]),
+.dark .bg-orange-50:not([class*="dark:bg-"]) {
+  background-color: color-mix(in oklch, oklch(0.75 0.15 75) 16%, transparent);
+}
+.dark .border-gray-100:not([class*="dark:border-"]),
+.dark .border-gray-200:not([class*="dark:border-"]),
+.dark .border-gray-300:not([class*="dark:border-"]),
+.dark .border-slate-200:not([class*="dark:border-"]) {
+  border-color: var(--border);
+}
+/* Native form controls (selects, date inputs) follow the theme instead of staying light. */
+.dark select:not([class*="dark:bg-"]),
+.dark input[type="date"]:not([class*="dark:bg-"]) {
+  color-scheme: dark;
+}

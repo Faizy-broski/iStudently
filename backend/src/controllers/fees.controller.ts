@@ -3,6 +3,16 @@ import { cronSecretValid } from '../utils/cron-secret'
 import { AuthRequest } from '../middlewares/auth.middleware'
 import { feesService } from '../services/fees.service'
 import { validateCampusAccess, resolveSchoolId } from '../utils/campus-validation'
+import { MoneyError } from '../utils/money'
+
+/** A refused money rule keeps its status, stable code and details (the web translates the code). */
+function sendFeeError(res: Response, context: string, error: any) {
+    if (error instanceof MoneyError) {
+        return res.status(error.status).json({ success: false, error: error.message, code: error.code, details: error.details })
+    }
+    console.error(context, error)
+    return res.status(500).json({ success: false, error: error.message })
+}
 
 export class FeesController {
     // ==========================================
@@ -695,8 +705,7 @@ export class FeesController {
 
             return res.json({ success: true, data: fee })
         } catch (error: any) {
-            console.error('Error adjusting fee:', error)
-            return res.status(500).json({ success: false, error: error.message })
+            return sendFeeError(res, 'Error adjusting fee:', error)
         }
     }
 
@@ -1023,7 +1032,7 @@ export class FeesController {
                 return res.status(status || 403).json({ success: false, error: error || 'Not authenticated' })
             }
 
-            const { student_id, amount, payment_date, comment, is_lunch_payment, file_url, receipt_number, payment_method, manual_receipt_number } = req.body
+            const { student_id, amount, payment_date, comment, is_lunch_payment, file_url, receipt_number, payment_method, manual_receipt_number, allow_credit } = req.body
 
             if (!student_id || amount === undefined) {
                 return res.status(400).json({ success: false, error: 'student_id and amount are required' })
@@ -1039,13 +1048,13 @@ export class FeesController {
                 receipt_number,
                 payment_method: payment_method || 'cash',
                 created_by: userId,
-                manual_receipt_number
+                manual_receipt_number,
+                allow_credit: allow_credit === true,
             })
 
             return res.status(201).json({ success: true, data: payment })
         } catch (error: any) {
-            console.error('Error recording direct payment:', error)
-            return res.status(500).json({ success: false, error: error.message })
+            return sendFeeError(res, 'Error recording direct payment:', error)
         }
     }
 
@@ -1125,7 +1134,7 @@ export class FeesController {
                 return res.status(400).json({ success: false, error: 'paymentId is required' })
             }
 
-            const { amount, payment_date, comment, is_lunch_payment, file_url, receipt_number, payment_method, manual_receipt_number } = req.body
+            const { amount, payment_date, comment, is_lunch_payment, file_url, receipt_number, payment_method, manual_receipt_number, confirm_amount_change, allow_credit, reason } = req.body
 
             const payment = await feesService.updatePayment(paymentId, schoolId, {
                 amount: amount !== undefined ? parseFloat(amount) : undefined,
@@ -1136,12 +1145,16 @@ export class FeesController {
                 receipt_number,
                 payment_method,
                 manual_receipt_number,
+            }, {
+                confirmAmountChange: confirm_amount_change === true,
+                allowCredit: allow_credit === true,
+                reason: typeof reason === 'string' ? reason.slice(0, 500) : null,
+                changedBy: req.profile?.id ?? null,
             })
 
             return res.json({ success: true, data: payment })
         } catch (error: any) {
-            console.error('Error updating payment:', error)
-            return res.status(500).json({ success: false, error: error.message })
+            return sendFeeError(res, 'Error updating payment:', error)
         }
     }
 

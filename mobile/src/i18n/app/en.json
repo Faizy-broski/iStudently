@@ -4757,5 +4757,17 @@
   "pay_col_email": "Email",
   "pay_col_phone": "Phone",
   "pay_col_bank": "Bank",
-  "pay_col_payments": "Payments"
+  "pay_col_payments": "Payments",
+  "fpay_credit_amount": "{amount} credit",
+  "fpay_credit": "Credit",
+  "fpay_total_credit": "Credit balances",
+  "fpay_overpay_title": "Amount above what is owed",
+  "fpay_overpay_body": "The student owes {outstanding}. Record the extra as credit?",
+  "fpay_overpay_confirm": "Record as credit",
+  "fpay_amount_change_title": "Change the payment amount?",
+  "fpay_amount_change_body": "From {from} to {to}. The change is written to the payment audit log.",
+  "fpay_reason": "Reason for the change (optional)",
+  "fpay_invalid_amount": "Enter an amount greater than zero.",
+  "fpay_duplicate_receipt": "The manual receipt number {number} is already used.",
+  "fpay_discount_over": "The discount cannot be more than the outstanding balance ({outstanding})."
 }

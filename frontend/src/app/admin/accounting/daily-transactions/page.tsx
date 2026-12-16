@@ -10,9 +10,11 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table'
 import { IconLoader, IconPrinter } from '@tabler/icons-react'
 import useSWR from 'swr'
-import { format, parse } from 'date-fns'
+import { format } from 'date-fns'
 import { useTranslations } from 'next-intl'
 import { useSchoolSettings } from '@/hooks/useSchoolSettings'
+import { jgDate } from '@/lib/jahbadh-dates'
+import { localDay } from '@/lib/fee-refresh'
 
 const MONTHS = [
     { value: '01', monthKey: '0' },
@@ -47,7 +49,7 @@ const getYears = () => {
 
 interface Transaction {
     id: string
-    type: 'income' | 'expense' | 'staff_payment'
+    type: 'income' | 'expense' | 'staff_payment' | 'student_payment' | 'payee_payment'
     title: string
     amount: number
     date: string
@@ -99,7 +101,16 @@ export default function DailyTransactionsPage() {
         { revalidateOnFocus: false }
     )
 
-    const isLoading = loadingIncomes || loadingExpenses || loadingStaffPayments
+    // Student fee payments (refunds negative) and payee payments of the period: they count in the
+    // totals below but were missing from the list (finance test report, issues 5 and 26). An older
+    // backend without the range parameters answers 400: the list then shows what it can.
+    const { data: rangeTx, isLoading: loadingRange } = useSWR(
+        campusId ? ['accounting-range-transactions', campusId, academicYear, appliedFilters.startDate, appliedFilters.endDate] : null,
+        () => accountingApi.getTransactionsInRange(campusId!, academicYear, appliedFilters.startDate, appliedFilters.endDate).catch(() => null),
+        { revalidateOnFocus: false }
+    )
+
+    const isLoading = loadingIncomes || loadingExpenses || loadingStaffPayments || loadingRange
 
     const transactionsByDate = useMemo(() => {
         const allTransactions: Transaction[] = []
@@ -137,6 +148,31 @@ export default function DailyTransactionsPage() {
             })
         })
 
+        rangeTx?.studentPayments?.forEach(payment => {
+            allTransactions.push({
+                id: payment.id,
+                type: 'student_payment',
+                title: payment.receipt_number || payment.manual_receipt_number
+                    ? t('receipt_label', { number: payment.receipt_number || payment.manual_receipt_number || '' })
+                    : (payment.comment || '-'),
+                amount: Number(payment.amount || 0),
+                // A timestamp: the school's calendar day.
+                date: localDay(payment.payment_date),
+                staff_name: payment.student_name || payment.student_number || undefined,
+            })
+        })
+
+        rangeTx?.payeePayments?.forEach(payment => {
+            allTransactions.push({
+                id: payment.id,
+                type: 'payee_payment',
+                title: payment.description || payment.reference_number || '-',
+                amount: Number(payment.amount || 0),
+                date: String(payment.payment_date).slice(0, 10),
+                staff_name: payment.payees?.name || undefined,
+            })
+        })
+
         allTransactions.sort((a, b) => new Date(b.date).getTime() - new Date(a.date).getTime())
 
         const grouped: Record<string, Transaction[]> = {}
@@ -146,7 +182,7 @@ export default function DailyTransactionsPage() {
         })
 
         return grouped
-    }, [incomes, expenses, staffPayments])
+    }, [incomes, expenses, staffPayments, rangeTx, t])
 
     const handleApplyFilters = () => {
         let startDate: string | undefined
@@ -160,15 +196,15 @@ export default function DailyTransactionsPage() {
         setAppliedFilters({ startDate, endDate })
     }
 
-    const formatDateDisplay = (dateStr: string) => {
-        const date = parse(dateStr, 'yyyy-MM-dd', new Date())
-        return format(date, 'MMMM d, yyyy')
-    }
+    const formatDateDisplay = (dateStr: string) => jgDate(dateStr)
+    const isInflow = (type: Transaction['type']) => type === 'income' || type === 'student_payment'
 
     const getTypeLabel = (type: string) => {
         if (type === 'income') return t('type_income')
         if (type === 'expense') return t('type_expense')
         if (type === 'staff_payment') return t('type_staff_payment')
+        if (type === 'student_payment') return t('type_student_payment')
+        if (type === 'payee_payment') return t('type_payee_payment')
         return type
     }
 
@@ -176,6 +212,8 @@ export default function DailyTransactionsPage() {
         if (type === 'income') return 'text-green-600'
         if (type === 'expense') return 'text-red-600'
         if (type === 'staff_payment') return 'text-orange-600'
+        if (type === 'student_payment') return 'text-emerald-600'
+        if (type === 'payee_payment') return 'text-rose-600'
         return ''
     }
 
@@ -209,7 +247,7 @@ export default function DailyTransactionsPage() {
                     <p className="text-muted-foreground">{t('subtitle', { campus: selectedCampus.name })}</p>
                 </div>
                 <Button onClick={() => window.print()} variant="outline">
-                    <IconPrinter className="h-4 w-4 mr-2" />
+                    <IconPrinter className="h-4 w-4 me-2" />
                     {tCommon('print')}
                 </Button>
             </div>
@@ -224,7 +262,7 @@ export default function DailyTransactionsPage() {
                                     <SelectValue />
                                 </SelectTrigger>
                                 <SelectContent>
-                                    <SelectItem value="N/A">N/A</SelectItem>
+                                    <SelectItem value="N/A">{tCommon('na')}</SelectItem>
                                     {MONTHS.map(m => (
                                         <SelectItem key={m.value} value={m.value}>{tCommon(`months.${m.monthKey}`)}</SelectItem>
                                     ))}
@@ -235,7 +273,7 @@ export default function DailyTransactionsPage() {
                                     <SelectValue />
                                 </SelectTrigger>
                                 <SelectContent>
-                                    <SelectItem value="N/A">N/A</SelectItem>
+                                    <SelectItem value="N/A">{tCommon('na')}</SelectItem>
                                     {getDaysInMonth(startMonth === 'N/A' ? '01' : startMonth, startYear === 'N/A' ? String(today.getFullYear()) : startYear).map(d => (
                                         <SelectItem key={d.value} value={d.value}>{d.label}</SelectItem>
                                     ))}
@@ -246,7 +284,7 @@ export default function DailyTransactionsPage() {
                                     <SelectValue />
                                 </SelectTrigger>
                                 <SelectContent>
-                                    <SelectItem value="N/A">N/A</SelectItem>
+                                    <SelectItem value="N/A">{tCommon('na')}</SelectItem>
                                     {getYears().map(y => (
                                         <SelectItem key={y.value} value={y.value}>{y.label}</SelectItem>
                                     ))}
@@ -308,7 +346,9 @@ export default function DailyTransactionsPage() {
                                 const dayIncomes = transactions.filter(tx => tx.type === 'income').reduce((sum, tx) => sum + tx.amount, 0)
                                 const dayExpenses = transactions.filter(tx => tx.type === 'expense').reduce((sum, tx) => sum + tx.amount, 0)
                                 const dayStaffPayments = transactions.filter(tx => tx.type === 'staff_payment').reduce((sum, tx) => sum + tx.amount, 0)
-                                const dayBalance = dayIncomes - dayExpenses - dayStaffPayments
+                                const dayStudentPayments = transactions.filter(tx => tx.type === 'student_payment').reduce((sum, tx) => sum + tx.amount, 0)
+                                const dayPayeePayments = transactions.filter(tx => tx.type === 'payee_payment').reduce((sum, tx) => sum + tx.amount, 0)
+                                const dayBalance = dayIncomes + dayStudentPayments - dayExpenses - dayPayeePayments - dayStaffPayments
 
                                 return (
                                     <div key={dateKey} className="border rounded-lg overflow-hidden">
@@ -324,7 +364,7 @@ export default function DailyTransactionsPage() {
                                                     <TableHead>{t('col_type')}</TableHead>
                                                     <TableHead>{t('col_description')}</TableHead>
                                                     <TableHead>{t('col_category_staff')}</TableHead>
-                                                    <TableHead className="text-right">{t('col_amount')}</TableHead>
+                                                    <TableHead className="text-end">{t('col_amount')}</TableHead>
                                                 </TableRow>
                                             </TableHeader>
                                             <TableBody>
@@ -335,8 +375,9 @@ export default function DailyTransactionsPage() {
                                                         </TableCell>
                                                         <TableCell>{tx.title}</TableCell>
                                                         <TableCell>{tx.category || tx.staff_name || '-'}</TableCell>
-                                                        <TableCell className={`text-right ${tx.type === 'income' ? 'text-green-600' : 'text-red-600'}`}>
-                                                            {tx.type === 'income' ? '+' : '-'}{formatCurrency(tx.amount)}
+                                                        <TableCell className={`text-end ${isInflow(tx.type) && tx.amount >= 0 ? 'text-green-600' : 'text-red-600'}`}>
+                                                            {/* Refunds are negative student payments: shown as money going out. */}
+                                                            {isInflow(tx.type) ? (tx.amount >= 0 ? '+' : '-') : '-'}{formatCurrency(Math.abs(tx.amount))}
                                                         </TableCell>
                                                     </TableRow>
                                                 ))}
@@ -345,7 +386,9 @@ export default function DailyTransactionsPage() {
                                         <div className="bg-muted/50 px-4 py-2 text-sm flex justify-between">
                                             <span>
                                                 {t('day_income')}: {formatCurrency(dayIncomes)} |{' '}
+                                                {t('day_student_payments')}: {formatCurrency(dayStudentPayments)} |{' '}
                                                 {t('day_expenses')}: {formatCurrency(dayExpenses)} |{' '}
+                                                {t('day_payees')}: {formatCurrency(dayPayeePayments)} |{' '}
                                                 {t('day_staff')}: {formatCurrency(dayStaffPayments)}
                                             </span>
                                         </div>
@@ -368,6 +411,11 @@ export default function DailyTransactionsPage() {
                             <div className="flex justify-between text-sm">
                                 <span>{t('total_incomes')}</span>
                                 <span className="text-green-600">{formatCurrency(totals?.total_incomes || 0)}</span>
+                            </div>
+                            {/* The balance includes student payments (incomes + student payments − expenses). */}
+                            <div className="flex justify-between text-sm">
+                                <span>{t('plus_student_payments')}</span>
+                                <span className="text-green-600">{formatCurrency(totals?.total_student_payments || 0)}</span>
                             </div>
                             <div className="flex justify-between text-sm">
                                 <span>{t('less_expenses')}</span>

@@ -2,10 +2,23 @@
 
 import * as React from "react"
 import * as TabsPrimitive from "@radix-ui/react-tabs"
+import { useLocale } from "next-intl"
 
 import { cn } from "@/lib/utils"
 
-const Tabs = TabsPrimitive.Root
+/**
+ * Radix Tabs default to dir="ltr" and write it on their own element, which laid tab contents out
+ * left to right in the Arabic interface (finance test report, issue 27). The page language decides
+ * unless a dir is passed.
+ */
+const Tabs = React.forwardRef<
+  React.ElementRef<typeof TabsPrimitive.Root>,
+  React.ComponentPropsWithoutRef<typeof TabsPrimitive.Root>
+>(({ dir, ...props }, ref) => {
+  const locale = useLocale()
+  return <TabsPrimitive.Root ref={ref} dir={dir ?? (locale === "ar" ? "rtl" : "ltr")} {...props} />
+})
+Tabs.displayName = TabsPrimitive.Root.displayName
 
 const TabsList = React.forwardRef<
   React.ElementRef<typeof TabsPrimitive.List>,

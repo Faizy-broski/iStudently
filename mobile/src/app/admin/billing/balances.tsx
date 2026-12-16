@@ -56,7 +56,7 @@ export default function Balances() {
   const tp = (k: string, o?: Record<string, unknown>) => t(`fees.payments.${k}`, o);
   const toast = useToast();
   const { scopeId, campus } = useCampus();
-  const { money } = useCurrency();
+  const { money, balance } = useCurrency();
   const year = useAcademicYear();
   const [cumulative, setCumulative] = useState(false);
   const [view, setView] = useState<ViewMode>('original');
@@ -137,7 +137,7 @@ export default function Balances() {
       view === 'expanded'
         ? [b('th_student'), b('th_studentId'), b('gradeLevel'), b('th_ethnicity'), b('th_gender'), b('th_address'), b('th_city'), b('th_state'), b('th_zip'), b('th_balance')]
         : [b('th_student'), b('th_studentId'), b('gradeLevel'), b('th_balance')];
-    const data = sorted.map((r) => (view === 'expanded' ? [r.student_name, r.student_number, r.grade_level, r.ethnicity, r.gender, r.address, r.city, r.state, r.zip_code, money(r.balance)] : [r.student_name, r.student_number, r.grade_level, money(r.balance)]));
+    const data = sorted.map((r) => (view === 'expanded' ? [r.student_name, r.student_number, r.grade_level, r.ethnicity, r.gender, r.address, r.city, r.state, r.zip_code, balance(r.balance)] : [r.student_name, r.student_number, r.grade_level, balance(r.balance)]));
     try {
       await shareTextFile('student_balances.csv', toCsv(headers, data), 'text/csv', 'public.comma-separated-values-text');
     } catch {
@@ -177,7 +177,7 @@ export default function Balances() {
             </>
           ) : null}
         </View>
-        <Text className={cn('font-semibold', tone(r))}>{money(r.balance)}</Text>
+        <Text className={cn('font-semibold', r.balance < 0 ? 'text-success ' : tone(r))}>{balance(r.balance)}</Text>
       </Pressable>
     );
   }
@@ -223,7 +223,7 @@ export default function Balances() {
     rows.length > 0 ? (
       <View className="bg-muted/50 mx-4 mt-2 flex-row items-center justify-between rounded-lg px-4 py-3">
         <Text className="font-semibold">{view === 'family' ? b('grandTotal', { count: rows.length }) : tp('totalFees')}</Text>
-        <Text className="font-semibold">{money(total)}</Text>
+        <Text className="font-semibold">{balance(total)}</Text>
       </View>
     ) : null;
 
@@ -251,7 +251,7 @@ export default function Balances() {
                 <Text className="text-primary-foreground flex-1 font-semibold" numberOfLines={1}>
                   {`${b('familyPrefix', { name: item.name })} (${item.students.length} ${tp('student')})`}
                 </Text>
-                <Text className="text-primary-foreground font-semibold">{`${tp('balance')}: ${money(item.total)}`}</Text>
+                <Text className="text-primary-foreground font-semibold">{`${tp('balance')}: ${balance(item.total)}`}</Text>
               </View>
               <CardContent className="px-0">{item.students.map((r) => studentRow(r, true))}</CardContent>
             </Card>

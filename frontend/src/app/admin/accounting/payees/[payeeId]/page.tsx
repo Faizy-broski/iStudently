@@ -15,9 +15,18 @@ import useSWR from 'swr'
 import Link from 'next/link'
 import * as accountingApi from '@/lib/api/accounting'
 import type { Payee, PayeePayment } from '@/lib/api/accounting'
+import { useTranslations } from 'next-intl'
+import { useSchoolSettings } from '@/hooks/useSchoolSettings'
+import { jgDate } from '@/lib/jahbadh-dates'
+
+// Empty is allowed; anything else must look like an address (the server answers 400 otherwise).
+const isValidPayeeEmail = (email: string) => !email.trim() || /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email.trim())
 
 export default function PayeeDetailPage() {
     const router = useRouter()
+    const t = useTranslations('admin.accounting.payees')
+    const tf = useTranslations('admin.accounting.payees.form')
+    const { formatCurrency, amountStep } = useSchoolSettings()
     const params = useParams()
     const payeeId = params.payeeId as string
     
@@ -89,7 +98,11 @@ export default function PayeeDetailPage() {
     const handleSave = async () => {
         if (!campusId) return
         if (!formData.name.trim()) {
-            toast.error('الاسم مطلوب')
+            toast.error(tf('name_required'))
+            return
+        }
+        if (!isValidPayeeEmail(formData.email)) {
+            toast.error(tf('invalid_email'))
             return
         }
 
@@ -97,12 +110,13 @@ export default function PayeeDetailPage() {
         try {
             await accountingApi.updatePayee(payeeId, {
                 campus_id: campusId,
-                ...formData
+                ...formData,
+                email: formData.email.trim()
             })
-            toast.success('تم تحديث المستفيد بنجاح')
+            toast.success(tf('updated'))
             mutatePayee()
         } catch (error: unknown) {
-            const errorMessage = error instanceof Error ? error.message : 'فشل تحديث المستفيد'
+            const errorMessage = error instanceof Error ? error.message : tf('update_failed')
             toast.error(errorMessage)
         } finally {
             setSaving(false)
@@ -111,15 +125,15 @@ export default function PayeeDetailPage() {
 
     const handleDelete = async () => {
         if (!campusId) return
-        if (!confirm('هل أنت متأكد من حذف هذا المستفيد؟')) return
+        if (!confirm(tf('confirm_delete'))) return
 
         setDeleting(true)
         try {
             await accountingApi.deletePayee(campusId, payeeId)
-            toast.success('تم حذف المستفيد بنجاح')
+            toast.success(tf('deleted'))
             router.push('/admin/accounting/payees')
         } catch (error: unknown) {
-            const errorMessage = error instanceof Error ? error.message : 'فشل حذف المستفيد'
+            const errorMessage = error instanceof Error ? error.message : tf('delete_failed')
             toast.error(errorMessage)
         } finally {
             setDeleting(false)
@@ -129,7 +143,7 @@ export default function PayeeDetailPage() {
     const handleAddPayment = async () => {
         if (!campusId) return
         if (!paymentData.amount || parseFloat(paymentData.amount) <= 0) {
-            toast.error('المبلغ مطلوب')
+            toast.error(tf('amount_required'))
             return
         }
 
@@ -142,7 +156,7 @@ export default function PayeeDetailPage() {
                 description: paymentData.description,
                 reference_number: paymentData.reference_number
             })
-            toast.success('تمت إضافة الدفعة بنجاح')
+            toast.success(tf('payment_added'))
             setPaymentData({
                 amount: '',
                 payment_date: new Date().toISOString().split('T')[0],
@@ -152,7 +166,7 @@ export default function PayeeDetailPage() {
             setShowPaymentForm(false)
             mutatePayments()
         } catch (error: unknown) {
-            const errorMessage = error instanceof Error ? error.message : 'فشل إضافة الدفعة'
+            const errorMessage = error instanceof Error ? error.message : tf('payment_add_failed')
             toast.error(errorMessage)
         } finally {
             setSavingPayment(false)
@@ -161,25 +175,20 @@ export default function PayeeDetailPage() {
 
     const handleDeletePayment = async (paymentId: string) => {
         if (!campusId) return
-        if (!confirm('هل أنت متأكد من حذف هذه الدفعة؟')) return
+        if (!confirm(tf('confirm_delete_payment'))) return
 
         try {
             await accountingApi.deletePayeePayment(campusId, paymentId)
-            toast.success('تم حذف الدفعة')
+            toast.success(tf('payment_deleted'))
             mutatePayments()
         } catch (error: unknown) {
-            const errorMessage = error instanceof Error ? error.message : 'فشل حذف الدفعة'
+            const errorMessage = error instanceof Error ? error.message : tf('payment_delete_failed')
             toast.error(errorMessage)
         }
     }
 
-    const formatCurrency = (amount: number) => {
-        return new Intl.NumberFormat('en-US', { style: 'currency', currency: 'USD' }).format(amount)
-    }
-
-    const formatDate = (dateStr: string) => {
-        return new Date(dateStr).toLocaleDateString('en-US', { year: 'numeric', month: 'short', day: 'numeric' })
-    }
+    // Campus currency (3 decimals for LYD) and dd/mm/yyyy dates; it showed US dollars.
+    const formatDate = (dateStr: string) => jgDate(dateStr)
 
     const totalPayments = useMemo(() => 
         payments.reduce((sum, p) => sum + Number(p.amount), 0), 
@@ -199,7 +208,7 @@ export default function PayeeDetailPage() {
             <div className="container mx-auto py-6">
                 <Card>
                     <CardContent className="pt-6">
-                        <p className="text-muted-foreground text-center">يرجى اختيار فرع.</p>
+                        <p className="text-muted-foreground text-center">{t('select_campus')}</p>
                     </CardContent>
                 </Card>
             </div>
@@ -211,7 +220,7 @@ export default function PayeeDetailPage() {
             <div className="container mx-auto py-6">
                 <Card>
                     <CardContent className="pt-6">
-                        <p className="text-muted-foreground text-center">المستفيد غير موجود.</p>
+                        <p className="text-muted-foreground text-center">{tf('not_found')}</p>
                     </CardContent>
                 </Card>
             </div>
@@ -224,7 +233,7 @@ export default function PayeeDetailPage() {
             <div className="flex items-center justify-between">
                 <div className="flex items-center gap-3">
                     <IconUsers className="h-8 w-8 text-[#3d8fb5]" />
-                    <h1 className="text-3xl font-bold tracking-tight">المستفيدون</h1>
+                    <h1 className="text-3xl font-bold tracking-tight">{t('title')}</h1>
                 </div>
                 <div className="flex items-center gap-2">
                     <Button 
@@ -232,14 +241,14 @@ export default function PayeeDetailPage() {
                         onClick={handleDelete}
                         disabled={deleting}
                     >
-                        {deleting ? 'جارٍ الحذف...' : 'حذف'}
+                        {deleting ? tf('deleting') : tf('delete')}
                     </Button>
                     <Button 
                         onClick={handleSave}
                         disabled={saving}
                         className="bg-[#3d8fb5] hover:bg-[#357ea0]"
                     >
-                        {saving ? 'جارٍ الحفظ...' : 'حفظ'}
+                        {saving ? tf('saving') : tf('save')}
                     </Button>
                 </div>
             </div>
@@ -247,7 +256,7 @@ export default function PayeeDetailPage() {
             {/* Back Link */}
             <div className="flex items-center gap-2">
                 <Link href="/admin/accounting/payees" className="text-[#3d8fb5] hover:underline">
-                    « رجوع
+                    « {tf('back')}
                 </Link>
                 <span className="font-medium">{payee.name}</span>
             </div>
@@ -256,7 +265,7 @@ export default function PayeeDetailPage() {
             <Card>
                 <CardContent className="pt-6">
                     <div className="grid grid-cols-2 gap-x-12 gap-y-4">
-                        {/* Left Column */}
+                        {/* Start column */}
                         <div className="space-y-4">
                             <div>
                                 <span className="text-sm underline">{formData.name}</span>
@@ -265,43 +274,43 @@ export default function PayeeDetailPage() {
                                     onChange={(e) => handleChange('name', e.target.value)}
                                     className="border-0 border-b rounded-none focus-visible:ring-0 px-0 hidden"
                                 />
-                                <Label className="text-[#3d8fb5] text-xs block">الاسم</Label>
+                                <Label className="text-[#3d8fb5] text-xs block">{tf('name')}</Label>
                             </div>
                             <div>
                                 <span className="text-sm underline">{formData.phone || '-'}</span>
-                                <Label className="text-[#3d8fb5] text-xs block">رقم الهاتف</Label>
+                                <Label className="text-[#3d8fb5] text-xs block">{tf('phone')}</Label>
                             </div>
                             <div>
                                 <span className="text-sm underline">{formData.bank || '-'}</span>
-                                <Label className="text-[#3d8fb5] text-xs block">البنك</Label>
+                                <Label className="text-[#3d8fb5] text-xs block">{tf('bank')}</Label>
                             </div>
                             <div>
                                 <span className="text-sm underline">{formData.swift_iban || '-'}</span>
-                                <Label className="text-[#3d8fb5] text-xs block">SWIFT أو IBAN</Label>
+                                <Label className="text-[#3d8fb5] text-xs block">{tf('swift_iban')}</Label>
                             </div>
                             <div className="pt-2">
-                                <span className="text-sm underline">{formData.rollover ? 'نعم' : 'لا'}</span>
-                                <span className="text-sm ml-1">ترحيل</span>
+                                <span className="text-sm underline">{formData.rollover ? tf('yes') : tf('no')}</span>
+                                <span className="text-sm ms-1">{tf('rollover')}</span>
                             </div>
                         </div>
 
-                        {/* Right Column */}
+                        {/* End column */}
                         <div className="space-y-4">
                             <div>
                                 <span className="text-sm underline">{formData.email || '-'}</span>
-                                <Label className="text-[#3d8fb5] text-xs block">البريد الإلكتروني</Label>
+                                <Label className="text-[#3d8fb5] text-xs block">{tf('email')}</Label>
                             </div>
                             <div>
                                 <span className="text-sm underline">{formData.address || '-'}</span>
-                                <Label className="text-[#3d8fb5] text-xs block">العنوان</Label>
+                                <Label className="text-[#3d8fb5] text-xs block">{tf('address')}</Label>
                             </div>
                             <div>
                                 <span className="text-sm underline">{formData.account_number || '-'}</span>
-                                <Label className="text-[#3d8fb5] text-xs block">رقم الحساب</Label>
+                                <Label className="text-[#3d8fb5] text-xs block">{tf('account_number')}</Label>
                             </div>
                             <div>
                                 <span className="text-sm underline">{formData.bsb_bic || '-'}</span>
-                                <Label className="text-[#3d8fb5] text-xs block">BSB أو BIC</Label>
+                                <Label className="text-[#3d8fb5] text-xs block">{tf('bic_swift')}</Label>
                             </div>
                         </div>
                     </div>
@@ -311,33 +320,33 @@ export default function PayeeDetailPage() {
             {/* Edit Form (Hidden by default, toggle to show) */}
             <Card>
                 <CardContent className="pt-6">
-                    <h3 className="font-medium mb-4">تعديل التفاصيل</h3>
+                    <h3 className="font-medium mb-4">{tf('edit_details')}</h3>
                     <div className="grid grid-cols-2 gap-x-12 gap-y-4">
-                        {/* Left Column */}
+                        {/* Start column */}
                         <div className="space-y-4">
                             <div>
-                                <Label className="text-[#3d8fb5] text-xs">الاسم</Label>
+                                <Label className="text-[#3d8fb5] text-xs">{tf('name')}</Label>
                                 <Input
                                     value={formData.name}
                                     onChange={(e) => handleChange('name', e.target.value)}
                                 />
                             </div>
                             <div>
-                                <Label className="text-[#3d8fb5] text-xs">رقم الهاتف</Label>
+                                <Label className="text-[#3d8fb5] text-xs">{tf('phone')}</Label>
                                 <Input
                                     value={formData.phone}
                                     onChange={(e) => handleChange('phone', e.target.value)}
                                 />
                             </div>
                             <div>
-                                <Label className="text-[#3d8fb5] text-xs">البنك</Label>
+                                <Label className="text-[#3d8fb5] text-xs">{tf('bank')}</Label>
                                 <Input
                                     value={formData.bank}
                                     onChange={(e) => handleChange('bank', e.target.value)}
                                 />
                             </div>
                             <div>
-                                <Label className="text-[#3d8fb5] text-xs">SWIFT أو IBAN</Label>
+                                <Label className="text-[#3d8fb5] text-xs">{tf('swift_iban')}</Label>
                                 <Input
                                     value={formData.swift_iban}
                                     onChange={(e) => handleChange('swift_iban', e.target.value)}
@@ -350,15 +359,15 @@ export default function PayeeDetailPage() {
                                     onCheckedChange={(checked) => handleChange('rollover', checked === true)}
                                 />
                                 <label htmlFor="rollover" className="text-sm cursor-pointer">
-                                    ترحيل
+                                    {tf('rollover')}
                                 </label>
                             </div>
                         </div>
 
-                        {/* Right Column */}
+                        {/* End column */}
                         <div className="space-y-4">
                             <div>
-                                <Label className="text-[#3d8fb5] text-xs">البريد الإلكتروني</Label>
+                                <Label className="text-[#3d8fb5] text-xs">{tf('email')}</Label>
                                 <Input
                                     type="email"
                                     value={formData.email}
@@ -366,21 +375,21 @@ export default function PayeeDetailPage() {
                                 />
                             </div>
                             <div>
-                                <Label className="text-[#3d8fb5] text-xs">العنوان</Label>
+                                <Label className="text-[#3d8fb5] text-xs">{tf('address')}</Label>
                                 <Input
                                     value={formData.address}
                                     onChange={(e) => handleChange('address', e.target.value)}
                                 />
                             </div>
                             <div>
-                                <Label className="text-[#3d8fb5] text-xs">رقم الحساب</Label>
+                                <Label className="text-[#3d8fb5] text-xs">{tf('account_number')}</Label>
                                 <Input
                                     value={formData.account_number}
                                     onChange={(e) => handleChange('account_number', e.target.value)}
                                 />
                             </div>
                             <div>
-                                <Label className="text-[#3d8fb5] text-xs">BSB أو BIC</Label>
+                                <Label className="text-[#3d8fb5] text-xs">{tf('bic_swift')}</Label>
                                 <Input
                                     value={formData.bsb_bic}
                                     onChange={(e) => handleChange('bsb_bic', e.target.value)}
@@ -398,7 +407,7 @@ export default function PayeeDetailPage() {
                     disabled={saving}
                     className="bg-[#3d8fb5] hover:bg-[#357ea0] px-8"
                 >
-                    {saving ? 'جارٍ الحفظ...' : 'حفظ'}
+                    {saving ? tf('saving') : tf('save')}
                 </Button>
             </div>
 
@@ -408,28 +417,28 @@ export default function PayeeDetailPage() {
                     href="#payments"
                     className="text-[#3d8fb5] hover:underline"
                 >
-                    المدفوعات
+                    {tf('payments')}
                 </Link>
             </div>
 
             <Card id="payments">
                 <CardContent className="pt-6">
-                    <h3 className="font-medium mb-4">سجل المدفوعات</h3>
+                    <h3 className="font-medium mb-4">{tf('payments_history')}</h3>
                     
                     {loadingPayments ? (
                         <div className="flex items-center justify-center py-4">
                             <IconLoader className="h-5 w-5 animate-spin text-muted-foreground" />
                         </div>
                     ) : payments.length === 0 ? (
-                        <p className="text-muted-foreground text-center py-4">لا توجد مدفوعات مسجلة.</p>
+                        <p className="text-muted-foreground text-center py-4">{tf('no_payments')}</p>
                     ) : (
                         <Table>
                             <TableHeader>
                                 <TableRow>
-                                    <TableHead className="text-[#3d8fb5]">التاريخ</TableHead>
-                                    <TableHead className="text-[#3d8fb5]">الوصف</TableHead>
-                                    <TableHead className="text-[#3d8fb5]">المرجع</TableHead>
-                                    <TableHead className="text-[#3d8fb5] text-right">المبلغ</TableHead>
+                                    <TableHead className="text-[#3d8fb5]">{tf('date')}</TableHead>
+                                    <TableHead className="text-[#3d8fb5]">{tf('description')}</TableHead>
+                                    <TableHead className="text-[#3d8fb5]">{tf('reference')}</TableHead>
+                                    <TableHead className="text-[#3d8fb5] text-end">{tf('amount')}</TableHead>
                                     <TableHead></TableHead>
                                 </TableRow>
                             </TableHeader>
@@ -439,7 +448,7 @@ export default function PayeeDetailPage() {
                                         <TableCell>{formatDate(payment.payment_date)}</TableCell>
                                         <TableCell>{payment.description || '-'}</TableCell>
                                         <TableCell>{payment.reference_number || '-'}</TableCell>
-                                        <TableCell className="text-right">{formatCurrency(payment.amount)}</TableCell>
+                                        <TableCell className="text-end">{formatCurrency(payment.amount)}</TableCell>
                                         <TableCell>
                                             <Button
                                                 variant="ghost"
@@ -452,8 +461,8 @@ export default function PayeeDetailPage() {
                                     </TableRow>
                                 ))}
                                 <TableRow className="font-semibold bg-muted/50">
-                                    <TableCell colSpan={3}>الإجمالي</TableCell>
-                                    <TableCell className="text-right">{formatCurrency(totalPayments)}</TableCell>
+                                    <TableCell colSpan={3}>{tf('total')}</TableCell>
+                                    <TableCell className="text-end">{formatCurrency(totalPayments)}</TableCell>
                                     <TableCell></TableCell>
                                 </TableRow>
                             </TableBody>
@@ -463,13 +472,13 @@ export default function PayeeDetailPage() {
                     {/* Add Payment Form */}
                     {showPaymentForm ? (
                         <div className="mt-4 p-4 border rounded-lg space-y-4">
-                            <h4 className="font-medium">إضافة دفعة</h4>
+                            <h4 className="font-medium">{tf('add_payment')}</h4>
                             <div className="grid grid-cols-2 gap-4">
                                 <div>
-                                    <Label>المبلغ</Label>
+                                    <Label>{tf('amount')}</Label>
                                     <Input
                                         type="number"
-                                        step="0.01"
+                                        step={amountStep}
                                         min="0"
                                         value={paymentData.amount}
                                         onChange={(e) => setPaymentData(prev => ({ ...prev, amount: e.target.value }))}
@@ -477,7 +486,7 @@ export default function PayeeDetailPage() {
                                     />
                                 </div>
                                 <div>
-                                    <Label>التاريخ</Label>
+                                    <Label>{tf('date')}</Label>
                                     <Input
                                         type="date"
                                         value={paymentData.payment_date}
@@ -485,19 +494,19 @@ export default function PayeeDetailPage() {
                                     />
                                 </div>
                                 <div>
-                                    <Label>الوصف</Label>
+                                    <Label>{tf('description')}</Label>
                                     <Input
                                         value={paymentData.description}
                                         onChange={(e) => setPaymentData(prev => ({ ...prev, description: e.target.value }))}
-                                        placeholder="وصف اختياري"
+                                        placeholder={tf('description_placeholder')}
                                     />
                                 </div>
                                 <div>
-                                    <Label>رقم المرجع</Label>
+                                    <Label>{tf('reference_number')}</Label>
                                     <Input
                                         value={paymentData.reference_number}
                                         onChange={(e) => setPaymentData(prev => ({ ...prev, reference_number: e.target.value }))}
-                                        placeholder="مرجع اختياري"
+                                        placeholder={tf('reference_placeholder')}
                                     />
                                 </div>
                             </div>
@@ -507,13 +516,13 @@ export default function PayeeDetailPage() {
                                     disabled={savingPayment}
                                     className="bg-[#3d8fb5] hover:bg-[#357ea0]"
                                 >
-                                    {savingPayment ? 'جارٍ الحفظ...' : 'إضافة دفعة'}
+                                    {savingPayment ? tf('saving') : tf('add_payment')}
                                 </Button>
                                 <Button 
                                     variant="outline"
                                     onClick={() => setShowPaymentForm(false)}
                                 >
-                                    إلغاء
+                                    {tf('cancel')}
                                 </Button>
                             </div>
                         </div>
@@ -523,8 +532,8 @@ export default function PayeeDetailPage() {
                             onClick={() => setShowPaymentForm(true)}
                             className="mt-4 text-[#3d8fb5]"
                         >
-                            <IconPlus className="h-4 w-4 mr-2" />
-                            إضافة دفعة
+                            <IconPlus className="h-4 w-4 me-2" />
+                            {tf('add_payment')}
                         </Button>
                     )}
                 </CardContent>

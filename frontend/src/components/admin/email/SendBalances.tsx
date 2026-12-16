@@ -24,6 +24,8 @@ import {
 } from "@/components/ui/select"
 import { PaginationWrapper } from "@/components/ui/pagination"
 import { toast } from "sonner"
+import { useLocale, useTranslations } from "next-intl"
+import { useCampus } from "@/context/CampusContext"
 import {
   Mail,
   Send,
@@ -38,32 +40,34 @@ import {
 
 // ─── Substitutions ────────────────────────────────────────────────────────────
 
-const SUBS = [
-  { key: "full_name", label: "Full Name" },
-  { key: "first_name", label: "First Name" },
-  { key: "last_name", label: "Last Name" },
-  { key: "email", label: "Email" },
-  { key: "grade", label: "Grade Level" },
-  { key: "student_id", label: "Student ID" },
-  { key: "balance", label: "Total Balance" },
-  { key: "fees_list", label: "Fees Breakdown Table" },
-]
+// Labels are translated (email.balances.sub_<key>); the {{tokens}} stay as they are.
+const SUBS = ["full_name", "first_name", "last_name", "email", "grade", "student_id", "balance", "fees_list"] as const
 
 // ─── Component ────────────────────────────────────────────────────────────────
 
 export function SendBalances({ toParents = false }: { toParents?: boolean }) {
+  const t = useTranslations("email.balances")
+  const locale = useLocale()
+  // The campus picked in the header (the list and the send were not limited to it).
+  const selectedCampusId = useCampus()?.selectedCampus?.id
   const richTextRef = useRef<RichTextEditorHandle>(null)
 
   const substitutionFields = useMemo(
-    () => SUBS.map((s) => ({ id: `{{${s.key}}}`, label: s.label })),
-    []
+    () => SUBS.map((key) => ({ id: `{{${key}}}`, label: t(`sub_${key}`) })),
+    [t]
   )
 
-  // Compose
-  const [subject, setSubject] = useState("Outstanding Balance – {{full_name}}")
-  const [body, setBody] = useState(
-    "<p>Dear {{full_name}},</p>\n<p>Your current outstanding balance is <strong>{{balance}}</strong>.</p>\n{{fees_list}}\n<p>Please contact the school office if you have any questions.</p>"
-  )
+  // Compose: the default text is in the page language; t.raw keeps the {{tokens}} (ICU would read them).
+  const [subject, setSubject] = useState<string>(() => String(t.raw("defaultSubject")))
+  const [body, setBody] = useState<string>(() => String(t.raw("defaultBody")))
+  // Switching the language before editing swaps the untouched default text too.
+  const [editedTemplate, setEditedTemplate] = useState(false)
+  useEffect(() => {
+    if (editedTemplate) return
+    setSubject(String(t.raw("defaultSubject")))
+    setBody(String(t.raw("defaultBody")))
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [locale])
   const [testEmail, setTestEmail] = useState("")
   const [academicYear, setAcademicYear] = useState("")
 
@@ -95,10 +99,10 @@ export function SendBalances({ toParents = false }: { toParents?: boolean }) {
     })
     setSending(false)
     setRunId(null)
-    const skippedSuffix = run.skipped_count ? `, ${run.skipped_count} skipped (no email on file)` : ""
+    const skippedSuffix = run.skipped_count ? t("skippedSuffix", { count: run.skipped_count }) : ""
     run.fail_count === 0
-      ? toast.success(`${run.success_count} balance email(s) sent${skippedSuffix}`)
-      : toast.warning(`${run.success_count} sent, ${run.fail_count} failed${skippedSuffix}`)
+      ? toast.success(t("sentToast", { count: run.success_count }) + skippedSuffix)
+      : toast.warning(t("partialToast", { sent: run.success_count, failed: run.fail_count }) + skippedSuffix)
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [isDone, run])
 
@@ -110,7 +114,7 @@ export function SendBalances({ toParents = false }: { toParents?: boolean }) {
     }
   }, [runError])
 
-  const sendingLabel = run && run.batches_total > 0 && !isDone ? `Sending… (${Math.round((run.batches_done / run.batches_total) * 100)}%)` : "Sending..."
+  const sendingLabel = run && run.batches_total > 0 && !isDone ? t("sendingPercent", { percent: Math.round((run.batches_done / run.batches_total) * 100) }) : t("sending")
 
   // ── Fetch ─────────────────────────────────────────────────────────────────
 
@@ -119,7 +123,7 @@ export function SendBalances({ toParents = false }: { toParents?: boolean }) {
   const fetchStudents = useCallback(async () => {
     setLoadingStudents(true)
     try {
-      const res = await getStudents({ page: 1, limit: 1000, search: search.trim() || undefined })
+      const res = await getStudents({ page: 1, limit: 1000, search: search.trim() || undefined, campus_id: selectedCampusId })
       const list = (res.data as any) || []
       setStudents(list)
       setTotal(list.length)
@@ -127,12 +131,17 @@ export function SendBalances({ toParents = false }: { toParents?: boolean }) {
     } finally {
       setLoadingStudents(false)
     }
-  }, [search])
+  }, [search, selectedCampusId])
 
   useEffect(() => {
-    const t = setTimeout(fetchStudents, 350)
-    return () => clearTimeout(t)
+    const timer = setTimeout(fetchStudents, 350)
+    return () => clearTimeout(timer)
   }, [fetchStudents])
+
+  // Another campus: the earlier selection is not in the new list.
+  useEffect(() => {
+    setSelectedIds(new Set())
+  }, [selectedCampusId])
 
   useEffect(() => {
     setPage(1)
@@ -160,9 +169,9 @@ export function SendBalances({ toParents = false }: { toParents?: boolean }) {
   // ── Submit ─────────────────────────────────────────────────────────────────
 
   const handleSubmit = async () => {
-    if (!subject.trim()) { toast.error("Subject is required"); return }
-    if (!body.trim()) { toast.error("Email body is required"); return }
-    if (selectedIds.size === 0) { toast.error("Select at least one student"); return }
+    if (!subject.trim()) { toast.error(t("subjectRequired")); return }
+    if (!body.trim()) { toast.error(t("bodyRequired")); return }
+    if (selectedIds.size === 0) { toast.error(t("selectAtLeastOne")); return }
 
     setSending(true)
     setResult(null)
@@ -173,12 +182,13 @@ export function SendBalances({ toParents = false }: { toParents?: boolean }) {
       body,
       test_email: testEmail.trim() || undefined,
       academic_year: academicYear || undefined,
+      campus_id: selectedCampusId,
     })
 
     if (res.success && res.data) {
       setRunId(res.data.run_id)
     } else {
-      toast.error(res.error || "Failed to send emails")
+      toast.error(res.error || t("sendFailed"))
       setSending(false)
     }
   }
@@ -190,27 +200,27 @@ export function SendBalances({ toParents = false }: { toParents?: boolean }) {
       <Card>
         <CardHeader>
           <CardTitle className="flex items-center gap-2">
-            <Mail className="h-5 w-5" /> Send Results
+            <Mail className="h-5 w-5" /> {t("resultsTitle")}
           </CardTitle>
         </CardHeader>
         <CardContent className="space-y-5">
           <div className={`grid gap-4 ${result.skipped_count ? "grid-cols-4" : "grid-cols-3"}`}>
             <div className="rounded-lg border p-4 text-center">
               <div className="text-3xl font-bold">{result.total}</div>
-              <div className="text-sm text-muted-foreground mt-1">Total</div>
+              <div className="text-sm text-muted-foreground mt-1">{t("total")}</div>
             </div>
             <div className="rounded-lg border border-green-200 bg-green-50 dark:bg-green-950/30 p-4 text-center">
               <div className="text-3xl font-bold text-green-600">{result.success_count}</div>
-              <div className="text-sm text-muted-foreground mt-1">Sent</div>
+              <div className="text-sm text-muted-foreground mt-1">{t("sent")}</div>
             </div>
             <div className="rounded-lg border border-red-200 bg-red-50 dark:bg-red-950/30 p-4 text-center">
               <div className="text-3xl font-bold text-red-600">{result.fail_count}</div>
-              <div className="text-sm text-muted-foreground mt-1">Failed</div>
+              <div className="text-sm text-muted-foreground mt-1">{t("failed")}</div>
             </div>
             {!!result.skipped_count && (
               <div className="rounded-lg border border-amber-200 bg-amber-50 dark:bg-amber-950/30 p-4 text-center">
                 <div className="text-3xl font-bold text-amber-600">{result.skipped_count}</div>
-                <div className="text-sm text-muted-foreground mt-1">Skipped</div>
+                <div className="text-sm text-muted-foreground mt-1">{t("skipped")}</div>
               </div>
             )}
           </div>
@@ -218,11 +228,11 @@ export function SendBalances({ toParents = false }: { toParents?: boolean }) {
           {!!result.skipped?.length && (
             <div>
               <h4 className="text-sm font-semibold mb-2 flex items-center gap-1.5">
-                <AlertTriangle className="h-4 w-4 text-amber-500" /> Skipped — no email on file
+                <AlertTriangle className="h-4 w-4 text-amber-500" /> {t("skippedNoEmail")}
               </h4>
               <p className="text-sm text-muted-foreground">
                 {result.skipped.slice(0, 10).map(s => s.name).join(", ")}
-                {result.skipped.length > 10 && ` +${result.skipped.length - 10} more`}
+                {result.skipped.length > 10 && ` ${t("more", { count: result.skipped.length - 10 })}`}
               </p>
             </div>
           )}
@@ -230,15 +240,15 @@ export function SendBalances({ toParents = false }: { toParents?: boolean }) {
           {result.errors.length > 0 && (
             <div>
               <h4 className="text-sm font-semibold mb-2 flex items-center gap-1.5">
-                <AlertTriangle className="h-4 w-4 text-amber-500" /> Failed Recipients
+                <AlertTriangle className="h-4 w-4 text-amber-500" /> {t("failedRecipients")}
               </h4>
               <div className="rounded-md border overflow-auto max-h-64">
                 <table className="w-full text-sm">
                   <thead>
                     <tr className="border-b bg-muted/50">
-                      <th className="text-left px-3 py-2">Name</th>
-                      <th className="text-left px-3 py-2">Email</th>
-                      <th className="text-left px-3 py-2">Error</th>
+                      <th className="text-start px-3 py-2">{t("thName")}</th>
+                      <th className="text-start px-3 py-2">{t("thEmail")}</th>
+                      <th className="text-start px-3 py-2">{t("thError")}</th>
                     </tr>
                   </thead>
                   <tbody>
@@ -256,7 +266,7 @@ export function SendBalances({ toParents = false }: { toParents?: boolean }) {
           )}
 
           <Button variant="outline" onClick={() => { setResult(null); setSelectedIds(new Set()) }}>
-            <RotateCcw className="h-4 w-4 mr-2" /> Send Another
+            <RotateCcw className="h-4 w-4 me-2" /> {t("sendAnother")}
           </Button>
         </CardContent>
       </Card>
@@ -271,25 +281,25 @@ export function SendBalances({ toParents = false }: { toParents?: boolean }) {
       <Card>
         <CardHeader>
           <CardTitle className="flex items-center gap-2">
-            <Banknote className="h-5 w-5" /> Compose Email
+            <Banknote className="h-5 w-5" /> {t("compose")}
           </CardTitle>
         </CardHeader>
         <CardContent className="space-y-5">
           {/* Subject */}
           <div className="space-y-1.5">
-            <Label htmlFor="subject">Subject <span className="text-destructive">*</span></Label>
-            <Input id="subject" value={subject} onChange={(e) => setSubject(e.target.value)} maxLength={200} />
+            <Label htmlFor="subject">{t("subject")} <span className="text-destructive">*</span></Label>
+            <Input id="subject" value={subject} onChange={(e) => { setSubject(e.target.value); setEditedTemplate(true) }} maxLength={200} />
           </div>
 
           {/* Body */}
           <div className="space-y-2">
             <Label htmlFor="body">
-              Body <span className="text-destructive">*</span>
+              {t("body")} <span className="text-destructive">*</span>
             </Label>
             <RichTextEditor
               ref={richTextRef}
               value={body}
-              onChange={setBody}
+              onChange={(v) => { setBody(v); setEditedTemplate(true) }}
               showMediaRecorder
             />
             {/* Rosario-style Substitution Field Picker */}
@@ -297,9 +307,9 @@ export function SendBalances({ toParents = false }: { toParents?: boolean }) {
               fields={substitutionFields}
               onInsert={(token) => insertSub(token)}
               onCopy={(token) => navigator.clipboard.writeText(token)}
-              placeholder="Display Name"
-              substitutionsLabel="Substitutions"
-              infoText="Variables will be replaced with each recipient's actual details."
+              placeholder={t("displayName")}
+              substitutionsLabel={t("substitutions")}
+              infoText={t("substitutionsInfo")}
             />
           </div>
 
@@ -307,13 +317,13 @@ export function SendBalances({ toParents = false }: { toParents?: boolean }) {
 
           <div className="grid grid-cols-1 md:grid-cols-2 gap-5">
             <div className="space-y-1.5">
-              <Label>Academic Year</Label>
+              <Label>{t("academicYear")}</Label>
               <Select value={academicYear || '__all__'} onValueChange={(v) => setAcademicYear(v === '__all__' ? '' : v)}>
                 <SelectTrigger>
-                  <SelectValue placeholder="All years" />
+                  <SelectValue placeholder={t("allYears")} />
                 </SelectTrigger>
                 <SelectContent>
-                  <SelectItem value="__all__">All years</SelectItem>
+                  <SelectItem value="__all__">{t("allYears")}</SelectItem>
                   {academicYears.map((y: any) => (
                     <SelectItem key={y.id} value={y.id}>{y.name}</SelectItem>
                   ))}
@@ -323,17 +333,17 @@ export function SendBalances({ toParents = false }: { toParents?: boolean }) {
 
             <div className="space-y-1.5">
               <Label htmlFor="test_email" className="flex items-center gap-1.5">
-                <FlaskConical className="h-3.5 w-3.5" /> Test Mode
+                <FlaskConical className="h-3.5 w-3.5" /> {t("testMode")}
               </Label>
               <Input
                 id="test_email"
                 type="email"
                 value={testEmail}
                 onChange={(e) => setTestEmail(e.target.value)}
-                placeholder="Optional – all emails go here instead"
+                placeholder={t("testModePlaceholder")}
               />
               {testEmail.trim() && (
-                <p className="text-xs text-amber-600">All emails → {testEmail.trim()}</p>
+                <p className="text-xs text-amber-600">{t("testModeActive", { email: testEmail.trim() })}</p>
               )}
             </div>
           </div>
@@ -345,18 +355,18 @@ export function SendBalances({ toParents = false }: { toParents?: boolean }) {
         <CardHeader>
           <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
             <CardTitle className="flex items-center gap-2">
-              <Users className="h-5 w-5" /> Select Students
-              {selectedIds.size > 0 && <Badge>{selectedIds.size} selected</Badge>}
+              <Users className="h-5 w-5" /> {t("selectStudents")}
+              {selectedIds.size > 0 && <Badge>{t("selectedCount", { count: selectedIds.size })}</Badge>}
             </CardTitle>
             <div className="flex items-center gap-2">
               {selectedIds.size > 0 && (
                 <Button variant="outline" size="sm" onClick={() => setSelectedIds(new Set())}>
-                  <X className="h-3.5 w-3.5 mr-1" /> Clear
+                  <X className="h-3.5 w-3.5 me-1" /> {t("clear")}
                 </Button>
               )}
               <Button onClick={handleSubmit} disabled={sending || selectedIds.size === 0} size="sm">
                 {sending ? sendingLabel : (
-                  <><Send className="h-3.5 w-3.5 mr-1.5" />Send to {selectedIds.size || 0}</>
+                  <><Send className="h-3.5 w-3.5 me-1.5" />{t("sendTo", { count: selectedIds.size || 0 })}</>
                 )}
               </Button>
             </div>
@@ -365,29 +375,29 @@ export function SendBalances({ toParents = false }: { toParents?: boolean }) {
 
         <CardContent className="space-y-3">
           <div className="relative">
-            <Search className="absolute left-3 top-1/2 -translate-y-1/2 h-4 w-4 text-muted-foreground pointer-events-none" />
-            <Input value={search} onChange={(e) => setSearch(e.target.value)} placeholder="Search students..." className="pl-9" />
+            <Search className="absolute start-3 top-1/2 -translate-y-1/2 h-4 w-4 text-muted-foreground pointer-events-none" />
+            <Input value={search} onChange={(e) => setSearch(e.target.value)} placeholder={t("searchPlaceholder")} className="ps-9" />
           </div>
 
           {loadingStudents ? (
-            <div className="text-center py-10 text-muted-foreground">Loading students...</div>
+            <div className="text-center py-10 text-muted-foreground">{t("loadingStudents")}</div>
           ) : (
             <div className="rounded-md border overflow-auto">
               <table className="w-full text-sm">
                 <thead>
                   <tr className="border-b bg-muted/50">
                     <th className="w-10 px-3 py-2.5">
-                      <Checkbox checked={allSelected} onCheckedChange={toggleAll} aria-label="Select all" />
+                      <Checkbox checked={allSelected} onCheckedChange={toggleAll} aria-label={t("selectAll")} />
                     </th>
-                    <th className="text-left px-3 py-2.5 font-medium">Student</th>
-                    <th className="text-left px-3 py-2.5 font-medium">ID</th>
-                    <th className="text-left px-3 py-2.5 font-medium">Grade</th>
-                    <th className="text-left px-3 py-2.5 font-medium">Email</th>
+                    <th className="text-start px-3 py-2.5 font-medium">{t("thStudent")}</th>
+                    <th className="text-start px-3 py-2.5 font-medium">{t("thStudentId")}</th>
+                    <th className="text-start px-3 py-2.5 font-medium">{t("thGrade")}</th>
+                    <th className="text-start px-3 py-2.5 font-medium">{t("thEmail")}</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y">
                   {students.length === 0 ? (
-                    <tr><td colSpan={5} className="text-center py-10 text-muted-foreground">No students found</td></tr>
+                    <tr><td colSpan={5} className="text-center py-10 text-muted-foreground">{t("noStudents")}</td></tr>
                   ) : (
                     visibleStudents.map((student) => {
                       const profile = student.profile
@@ -409,7 +419,7 @@ export function SendBalances({ toParents = false }: { toParents?: boolean }) {
                           <td className="px-3 py-2.5 font-medium">{profile?.first_name} {profile?.last_name}</td>
                           <td className="px-3 py-2.5 text-muted-foreground">{student.student_number}</td>
                           <td className="px-3 py-2.5 text-muted-foreground">{student.grade_level || "—"}</td>
-                          <td className="px-3 py-2.5 text-muted-foreground">{profile?.email || <span className="text-xs italic text-muted-foreground/60">No email</span>}</td>
+                          <td className="px-3 py-2.5 text-muted-foreground">{profile?.email || <span className="text-xs italic text-muted-foreground/60">{t("noEmail")}</span>}</td>
                         </tr>
                       )
                     })
@@ -430,10 +440,10 @@ export function SendBalances({ toParents = false }: { toParents?: boolean }) {
           )}
 
           <div className="flex items-center justify-between text-sm text-muted-foreground pt-1">
-            <span>{total} found · {studentsWithEmail.length} with email</span>
+            <span>{t("footerCount", { total, withEmail: studentsWithEmail.length })}</span>
             <Button onClick={handleSubmit} disabled={sending || selectedIds.size === 0}>
               {sending ? sendingLabel : (
-                <><Send className="h-4 w-4 mr-1.5" />Send to {selectedIds.size} Student{selectedIds.size !== 1 ? "s" : ""}</>
+                <><Send className="h-4 w-4 me-1.5" />{t("sendToStudents", { count: selectedIds.size })}</>
               )}
             </Button>
           </div>

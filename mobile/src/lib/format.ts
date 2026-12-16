@@ -2,11 +2,55 @@ import { formatDatePattern } from '@studently/shared-utils'
 
 import i18n from '@/i18n'
 
-const nf = () => new Intl.NumberFormat(i18n.language === 'ar' ? 'ar' : 'en', { maximumFractionDigits: 2 })
+const nf = (digits = 2) => new Intl.NumberFormat(i18n.language === 'ar' ? 'ar' : 'en', { maximumFractionDigits: digits })
+
+// Currencies with 1/1000 subunits (the Libyan dinar's dirham, the fils, the millime).
+const THREE_DECIMAL_CURRENCIES = new Set(['LYD', 'KWD', 'BHD', 'OMR', 'JOD', 'TND', 'IQD'])
+
+/** Decimals of a currency code ("LYD" or "LYD - Libyan Dinar"): 3 for LYD/KWD/BHD/OMR/JOD/TND/IQD, else 2. */
+export function currencyDecimals(currency?: string | null) {
+  const code = (currency ?? '').trim().split(/\s/)[0].toUpperCase()
+  return THREE_DECIMAL_CURRENCIES.has(code) ? 3 : 2
+}
+
+/** Rounds an amount to the currency's decimals (half away from zero). */
+export function roundMoney(amount: number, currency?: string | null) {
+  const f = 10 ** currencyDecimals(currency)
+  return (Math.sign(amount) * Math.round(Math.abs(amount) * f + 1e-9)) / f
+}
+
+/** The number part of a money value with the currency's decimals: "1,250.555". */
+export function formatAmount(amount: number, currency?: string | null) {
+  return nf(currencyDecimals(currency)).format(Number.isFinite(amount) ? amount : 0)
+}
 
 /** "1,250.50 LYD" — code after the number; Hermes' currency data is limited, so no currency style. */
 export function formatMoney(amount: number, currency: string) {
-  return `${nf().format(amount)} ${currency}`
+  return `${formatAmount(amount, currency)} ${currency}`
+}
+
+/**
+ * Formatters for one currency code (empty = no code shown): `money` rounds to the currency's decimals,
+ * `balance` shows a negative balance (paid above what is owed) as credit, `input` cleans an amount field.
+ */
+export function currencyMoney(code: string, creditLabel: (amount: string) => string) {
+  const num = (amount: number | string | null | undefined) => {
+    const n = typeof amount === 'string' ? parseFloat(amount) : (amount ?? 0)
+    return Number.isFinite(n) ? roundMoney(n, code) : 0
+  }
+  const money = (amount: number | string | null | undefined) => `${formatAmount(num(amount) || 0, code)}${code ? ` ${code}` : ''}`
+  const isCredit = (amount: number | string | null | undefined) => num(amount) < 0
+  const balance = (amount: number | string | null | undefined) => (isCredit(amount) ? creditLabel(money(-num(amount))) : money(amount))
+  const input = (value: string) => sanitizeAmountInput(value, code)
+  return { code, decimals: currencyDecimals(code), money, balance, isCredit, input }
+}
+
+/** Keeps what an amount input may hold: digits and one dot, at most the currency's decimals. */
+export function sanitizeAmountInput(value: string, currency?: string | null) {
+  const clean = value.replace(/[^\d.]/g, '')
+  const dot = clean.indexOf('.')
+  if (dot < 0) return clean
+  return `${clean.slice(0, dot)}.${clean.slice(dot + 1).replace(/\./g, '').slice(0, currencyDecimals(currency))}`
 }
 
 export function formatNumber(n: number) {

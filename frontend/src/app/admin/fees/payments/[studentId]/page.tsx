@@ -15,12 +15,20 @@ import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter } from '@/components/ui/dialog'
 import { Label } from '@/components/ui/label'
 import { IconLoader, IconPlus, IconTrash, IconCalendar, IconUpload, IconPencil, IconCheck, IconX, IconBell, IconChevronLeft, IconChevronRight, IconReceiptRefund } from '@tabler/icons-react'
-import useSWR from 'swr'
+import useSWR, { useSWRConfig } from 'swr'
+import { dayString, localDay, refreshFeeViews } from '@/lib/fee-refresh'
+import { jcConfirm } from '@/components/jahbadh/dialogs'
+import { jgDate } from '@/lib/jahbadh-dates'
 import Link from 'next/link'
 import { createClient } from '@/lib/supabase/client'
 import { toast } from 'sonner'
-import { useTranslations } from 'next-intl'
+import { useLocale, useTranslations } from 'next-intl'
 import { getSchoolSettings, PAYMENT_METHOD_OPTIONS, type PaymentMethodOption } from '@/lib/api/school-settings'
+import { JgDateInput } from '@/components/jahbadh/DateInput'
+import { Calendar } from '@/components/ui/calendar'
+import { ar as arLocale, enGB } from 'date-fns/locale'
+import { useFeeLabels } from '@/lib/fee-labels'
+import { openPrintPreview } from '@/lib/utils/printLayout'
 
 const API_BASE = process.env.NEXT_PUBLIC_API_URL || 'http://localhost:5000'
 
@@ -47,6 +55,8 @@ interface StudentInfo {
     student_number: string
     first_name: string
     last_name: string
+    grade_name?: string | null
+    section_name?: string | null
 }
 
 interface PaymentResponse {
@@ -110,6 +120,9 @@ const getDaysInMonth = (monthKey: string, year: string) => {
 export default function StudentPaymentsPage({ params }: { params: Promise<{ studentId: string }> }) {
     const t = useTranslations('fees.payments')
     const tm = useTranslations('fees.months')
+    const tfees = useTranslations('fees')
+    const locale = useLocale()
+    const { methodLabel, printOptions } = useFeeLabels()
     const resolvedParams = use(params)
     const studentId = resolvedParams.studentId
     // Client navigation between students (a full reload re-ran the whole sign-in chain).
@@ -133,57 +146,52 @@ export default function StudentPaymentsPage({ params }: { params: Promise<{ stud
         }).catch(() => {})
     }, [schoolId])
 
+    // Receipt print (finance test report): page language and direction, the school logo header
+    // (openPrintPreview's auto header) and translated toolbar buttons.
     const handlePrint = useCallback(() => {
         const content = printRef.current
         if (!content) return
 
-        const printWindow = window.open('', '_blank')
-        if (!printWindow) return
-
-        printWindow.document.write(`
-            <!DOCTYPE html>
-            <html>
-            <head>
-                <title>${t('paymentReceipts')}</title>
-                <style>
-                    * { margin: 0; padding: 0; box-sizing: border-box; }
-                    body { font-family: Arial, sans-serif; padding: 20px; }
+        const bodyStyles = `
                     .receipt { border: 2px solid #333; padding: 24px; margin-bottom: 32px; page-break-after: always; }
                     .header { text-align: center; border-bottom: 2px solid #333; padding-bottom: 16px; margin-bottom: 16px; }
                     .header h1 { font-size: 24px; margin-bottom: 4px; }
                     .header p { color: #666; }
                     .info-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; margin-bottom: 24px; }
-                    .info-grid .right { text-align: right; }
+                    .info-grid .right { text-align: end; }
                     .amount-box { display: flex; justify-content: space-around; background: #f0f0f0; border: 1px solid #ddd; padding: 24px; text-align: center; margin-bottom: 24px; }
                     .amount-box .label { color: #666; font-size: 14px; margin-bottom: 8px; }
                     .amount-box .amount { font-size: 28px; font-weight: bold; color: #16a34a; }
                     table { width: 100%; border-collapse: collapse; margin-bottom: 24px; }
-                    th, td { border: 1px solid #333; padding: 8px; text-align: left; }
+                    th, td { border: 1px solid #333; padding: 8px; text-align: start; }
                     th { background: #f0f0f0; }
                     .payments-table th, .payments-table td { font-size: 13px; }
+                    .payments-table td.amount-col { text-align: end; }
                     .footer { display: flex; justify-content: space-between; align-items: flex-end; border-top: 1px solid #333; padding-top: 16px; }
                     .footer .date { font-size: 12px; color: #666; }
                     .footer .signature { text-align: center; }
                     .footer .signature-line { border-top: 1px solid #333; padding-top: 4px; margin-top: 48px; width: 200px; }
-                    .print-btn-container { text-align: center; margin-bottom: 20px; }
-                    .print-btn { padding: 10px 24px; background: #3d8fb5; color: white; border: none; border-radius: 6px; cursor: pointer; font-size: 16px; font-weight: 500; margin-top: 20px; }
-                    @media print { 
+                    @media print {
                         .receipt:last-child { page-break-after: auto; }
-                        .print-btn-container { display: none; }
                     }
-                </style>
-            </head>
-            <body>
-                <div class="print-btn-container">
-                    <button class="print-btn" onclick="window.print()">Print Receipt</button>
-                </div>
-                ${content.innerHTML}
-            </body>
-            </html>
-        `)
-        printWindow.document.close()
-        printWindow.focus()
-    }, [])
+        `
+
+        openPrintPreview({
+            title: t('paymentReceipts'),
+            bodyHtml: content.innerHTML,
+            bodyStyles,
+            school: {
+                name: selectedCampus?.name || '',
+                address: selectedCampus?.address,
+                phone: selectedCampus?.phone,
+                logo_url: selectedCampus?.logo_url,
+            },
+            reportLabel: tfees('printReceipts.receiptTitle'),
+            dir: printOptions.dir,
+            lang: printOptions.lang,
+            labels: { ...printOptions.labels, print: t('printReceipt') },
+        })
+    }, [selectedCampus, t, tfees, printOptions])
     const [saving, setSaving] = useState(false)
     const [editingPaymentId, setEditingPaymentId] = useState<string | null>(null)
     const [editingValues, setEditingValues] = useState<{
@@ -242,6 +250,7 @@ export default function StudentPaymentsPage({ params }: { params: Promise<{ stud
     }, [studentList, studentId])
 
     // Fetch payments (includes studentInfo)
+    const { mutate } = useSWRConfig()
     const { data: paymentData, isLoading: paymentsLoading, mutate: mutatePayments } = useSWR<PaymentResponse>(
         schoolId && studentId ? ['student-payments', studentId, schoolId] : null,
         () => fetchStudentPayments(studentId, schoolId!)
@@ -256,10 +265,7 @@ export default function StudentPaymentsPage({ params }: { params: Promise<{ stud
     const formatCurrency = (amount: number) => formatDynamicCurrency(amount)
 
     // Format date
-    const formatDate = (dateStr: string) => {
-        const date = new Date(dateStr)
-        return date.toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' })
-    }
+    const formatDate = (dateStr: string) => jgDate(dateStr)
 
     // Format student name
     const formatStudentName = () => {
@@ -315,7 +321,8 @@ export default function StudentPaymentsPage({ params }: { params: Promise<{ stud
         setEditingPaymentId(payment.id)
         setEditingValues({
             amount: payment.amount.toString(),
-            payment_date: payment.payment_date.slice(0, 10),
+            // The day as the school saw it (the UTC slice showed the previous day, issue 24).
+            payment_date: localDay(payment.payment_date),
             comment: payment.comment || '',
             payment_method: payment.payment_method || 'cash',
             is_lunch_payment: payment.is_lunch_payment,
@@ -325,15 +332,31 @@ export default function StudentPaymentsPage({ params }: { params: Promise<{ stud
 
     const cancelEdit = () => setEditingPaymentId(null)
 
+    /** A refused money rule from the server, in the page's language. */
+    const feeErrorText = (json: { error?: string; code?: string; details?: { outstanding?: number; manual_receipt_number?: string } }) => {
+        const d = json.details || {}
+        switch (json.code) {
+            case 'overpayment': return t('overpaymentRefused', { outstanding: String(formatCurrency(d.outstanding ?? 0)) })
+            case 'duplicate_manual_receipt': return t('duplicateManualReceipt', { number: String(d.manual_receipt_number ?? '') })
+            case 'invalid_amount': return t('amountMustBePositive')
+            default: return json.error || t('saveFailed')
+        }
+    }
+
     const saveEdit = async (paymentId: string) => {
         if (!editingValues.amount || parseFloat(editingValues.amount) <= 0) {
-            toast.error(t('enterAtLeastOne'))
+            toast.error(t('amountMustBePositive'))
             return
         }
+        const original = payments.find((p) => p.id === paymentId)
+        const newAmount = parseFloat(editingValues.amount)
+        const amountChanged = !!original && Math.abs(Number(original.amount) - newAmount) > 0.0005
+        // A changed amount is confirmed, and the server keeps a record of it (issue 28).
+        if (amountChanged && !(await jcConfirm(t('confirmAmountChange', { from: String(formatCurrency(original!.amount)), to: String(formatCurrency(newAmount)) }), { destructive: true }))) return
         try {
             const supabase = createClient()
             const { data: { session } } = await supabase.auth.getSession()
-            const res = await fetch(`${API_BASE}/fees/payments/${paymentId}`, {
+            const send = (allowCredit: boolean) => fetch(`${API_BASE}/fees/payments/${paymentId}`, {
                 method: 'PUT',
                 headers: {
                     'Content-Type': 'application/json',
@@ -341,19 +364,27 @@ export default function StudentPaymentsPage({ params }: { params: Promise<{ stud
                 },
                 body: JSON.stringify({
                     school_id: schoolId,
-                    amount: parseFloat(editingValues.amount),
-                    payment_date: new Date(editingValues.payment_date).toISOString(),
+                    amount: newAmount,
+                    // A calendar day: the server stores it at noon UTC (no shift on each edit).
+                    payment_date: editingValues.payment_date,
                     comment: editingValues.comment || null,
                     is_lunch_payment: editingValues.is_lunch_payment,
                     payment_method: editingValues.payment_method,
                     manual_receipt_number: editingValues.manual_receipt_number || null,
+                    confirm_amount_change: amountChanged,
+                    allow_credit: allowCredit,
                 })
-            })
-            const json = await res.json()
-            if (!json.success) throw new Error(json.error)
+            }).then((r) => r.json())
+            let json = await send(false)
+            if (!json.success && json.code === 'overpayment' &&
+                await jcConfirm(t('overpaymentConfirm', { outstanding: String(formatCurrency(json.details?.outstanding ?? 0)) }))) {
+                json = await send(true)
+            }
+            if (!json.success) throw new Error(feeErrorText(json))
             toast.success(t('paymentSaved'))
             setEditingPaymentId(null)
-            mutatePayments()
+            await mutatePayments()
+            void refreshFeeViews(mutate)
         } catch (error: unknown) {
             const err = error as Error
             toast.error(err.message || t('saveFailed'))
@@ -362,11 +393,25 @@ export default function StudentPaymentsPage({ params }: { params: Promise<{ stud
 
     // Save payments
     const handleSave = async () => {
+        // Every filled row must be a positive amount (a negative one was dropped with no message, issue 31).
+        const badRow = newPayments.findIndex(p => p.amount.trim() !== '' && !(parseFloat(p.amount) > 0))
+        if (badRow >= 0) {
+            toast.error(t('amountMustBePositiveRow', { row: badRow + 1 }))
+            return
+        }
         const validPayments = newPayments.filter(p => p.amount && parseFloat(p.amount) > 0)
         
         if (validPayments.length === 0) {
             toast.error(t('enterAtLeastOne'))
             return
+        }
+
+        // More than what is owed: refused unless the admin confirms the extra as credit (issue 2).
+        const total = validPayments.reduce((sum, p) => sum + parseFloat(p.amount), 0)
+        let allowCredit = false
+        if (validPayments.some(p => !p.is_lunch_payment) && total > summary.balance + 0.0005) {
+            if (!(await jcConfirm(t('overpaymentConfirm', { outstanding: String(formatCurrency(Math.max(0, summary.balance))) })))) return
+            allowCredit = true
         }
 
         setSaving(true)
@@ -376,11 +421,8 @@ export default function StudentPaymentsPage({ params }: { params: Promise<{ stud
         try {
             for (const payment of validPayments) {
                 const monthIndex = MONTH_KEYS.indexOf(payment.month)
-                const paymentDate = new Date(
-                    parseInt(payment.year),
-                    monthIndex,
-                    parseInt(payment.day)
-                ).toISOString()
+                // A calendar day (local midnight sent as UTC was stored as the previous day).
+                const paymentDate = dayString(payment.year, monthIndex, payment.day)
 
                 let fileUrl = undefined
                 if (payment.file) {
@@ -414,12 +456,13 @@ export default function StudentPaymentsPage({ params }: { params: Promise<{ stud
                         payment_method: payment.payment_method || defaultPaymentMethod,
                         file_url: fileUrl,
                         receipt_number: payment.receipt_number || undefined,
-                        manual_receipt_number: payment.manual_receipt_number || undefined
+                        manual_receipt_number: payment.manual_receipt_number || undefined,
+                        allow_credit: allowCredit,
                     })
                 })
 
                 const json = await res.json()
-                if (!json.success) throw new Error(json.error)
+                if (!json.success) throw new Error(feeErrorText(json))
             }
 
             toast.success(t('paymentSaved'))
@@ -438,7 +481,8 @@ export default function StudentPaymentsPage({ params }: { params: Promise<{ stud
                 file: null
             }])
             
-            mutatePayments()
+            await mutatePayments()
+            void refreshFeeViews(mutate)
         } catch (error: unknown) {
             const err = error as Error
             toast.error(err.message || t('saveFailed'))
@@ -485,7 +529,8 @@ export default function StudentPaymentsPage({ params }: { params: Promise<{ stud
             if (!json.success) throw new Error(json.error)
 
             toast.success(t('uploadSuccess'))
-            mutatePayments()
+            await mutatePayments()
+            void refreshFeeViews(mutate)
         } catch (error: unknown) {
             const err = error as Error
             toast.error(err.message || t('uploadFailed'))
@@ -542,7 +587,8 @@ export default function StudentPaymentsPage({ params }: { params: Promise<{ stud
             if (!json.success) throw new Error(json.error)
             toast.success(t('refundSuccess'))
             setRefundTarget(null)
-            mutatePayments()
+            await mutatePayments()
+            void refreshFeeViews(mutate)
         } catch (error: unknown) {
             toast.error((error as Error).message || t('refundFailed'))
         } finally {
@@ -567,7 +613,8 @@ export default function StudentPaymentsPage({ params }: { params: Promise<{ stud
             if (!json.success) throw new Error(json.error)
 
             toast.success(t('paymentDeleted'))
-            mutatePayments()
+            await mutatePayments()
+            void refreshFeeViews(mutate)
         } catch (error: unknown) {
             const err = error as Error
             toast.error(err.message || t('deleteFailed'))
@@ -617,7 +664,7 @@ export default function StudentPaymentsPage({ params }: { params: Promise<{ stud
                         if (payments.length > 0) handlePrint()
                     }}
                 >
-                    {t('printReceipt')}{payments.length > 1 ? 's' : ''}
+                    {payments.length > 1 ? t('printReceipts') : t('printReceipt')}
                 </Link>
             </div>
 
@@ -638,7 +685,7 @@ export default function StudentPaymentsPage({ params }: { params: Promise<{ stud
                     onClick={handleSave}
                     disabled={saving}
                 >
-                    {saving ? <IconLoader className="h-4 w-4 animate-spin mr-2" /> : null}
+                    {saving ? <IconLoader className="h-4 w-4 animate-spin me-2" /> : null}
                     {t('codes_save')}
                 </Button>
             </div>
@@ -741,7 +788,7 @@ export default function StudentPaymentsPage({ params }: { params: Promise<{ stud
                                             {isEditing ? (
                                                 <Input
                                                     type="number"
-                                                    step="0.01"
+                                                    step="0.001"
                                                     value={editingValues.amount}
                                                     onChange={e => setEditingValues(v => ({ ...v, amount: e.target.value }))}
                                                     className="w-24 h-8"
@@ -752,11 +799,11 @@ export default function StudentPaymentsPage({ params }: { params: Promise<{ stud
                                         {/* Payment Date */}
                                         <TableCell className="text-center">
                                             {isEditing ? (
-                                                <input
-                                                    type="date"
+                                                <JgDateInput
                                                     value={editingValues.payment_date}
-                                                    onChange={e => setEditingValues(v => ({ ...v, payment_date: e.target.value }))}
-                                                    className="h-8 rounded-md border border-input bg-background text-foreground px-2 py-1 text-sm shadow-sm focus:outline-none focus:ring-1 focus:ring-ring"
+                                                    onChange={v => setEditingValues(ev => ({ ...ev, payment_date: v }))}
+                                                    clearable={false}
+                                                    className="min-w-36"
                                                 />
                                             ) : formatDate(payment.payment_date)}
                                         </TableCell>
@@ -784,12 +831,12 @@ export default function StudentPaymentsPage({ params }: { params: Promise<{ stud
                                                     </SelectTrigger>
                                                     <SelectContent>
                                                         {PAYMENT_METHOD_OPTIONS.map(opt => (
-                                                            <SelectItem key={opt.value} value={opt.value}>{opt.label}</SelectItem>
+                                                            <SelectItem key={opt.value} value={opt.value}>{methodLabel(opt.value)}</SelectItem>
                                                         ))}
                                                     </SelectContent>
                                                 </Select>
                                             ) : (
-                                                <span className="capitalize">{payment.payment_method?.replace('_', ' ') || t('cash')}</span>
+                                                <span>{methodLabel(payment.payment_method || 'cash')}</span>
                                             )}
                                         </TableCell>
 
@@ -940,7 +987,7 @@ export default function StudentPaymentsPage({ params }: { params: Promise<{ stud
                                         <TableCell className="text-center">
                                             <Input
                                                 type="number"
-                                                step="0.01"
+                                                step="0.001"
                                                 placeholder="0.00"
                                                 value={payment.amount}
                                                 onChange={(e) => updatePaymentRow(index, 'amount', e.target.value)}
@@ -997,16 +1044,17 @@ export default function StudentPaymentsPage({ params }: { params: Promise<{ stud
                                                             <IconCalendar className="h-4 w-4" />
                                                         </Button>
                                                     </PopoverTrigger>
-                                                    <PopoverContent className="w-auto p-3" align="start">
-                                                        <input
-                                                            type="date"
-                                                            className="h-9 rounded-md border border-input bg-background px-3 py-1 text-sm shadow-sm focus:outline-none focus:ring-1 focus:ring-ring"
-                                                            value={`${payment.year}-${String(MONTH_KEYS.indexOf(payment.month) + 1).padStart(2, '0')}-${String(payment.day).padStart(2, '0')}`}
-                                                            onChange={(e) => {
-                                                                if (!e.target.value) return
-                                                                const [y, m, d] = e.target.value.split('-')
-                                                                handleCalendarSelect(index, new Date(parseInt(y), parseInt(m) - 1, parseInt(d)))
-                                                            }}
+                                                    <PopoverContent className="w-auto p-0" align="start">
+                                                        {/* dd/mm calendar in the page language (the native date input showed mm/dd/yyyy). */}
+                                                        <Calendar
+                                                            mode="single"
+                                                            selected={new Date(parseInt(payment.year), MONTH_KEYS.indexOf(payment.month), parseInt(payment.day))}
+                                                            defaultMonth={new Date(parseInt(payment.year), MONTH_KEYS.indexOf(payment.month), 1)}
+                                                            locale={locale === 'ar' ? arLocale : enGB}
+                                                            dir={locale === 'ar' ? 'rtl' : 'ltr'}
+                                                            numerals="latn"
+                                                            captionLayout="dropdown"
+                                                            onSelect={(d) => handleCalendarSelect(index, d)}
                                                         />
                                                     </PopoverContent>
                                                 </Popover>
@@ -1031,7 +1079,7 @@ export default function StudentPaymentsPage({ params }: { params: Promise<{ stud
                                                 <SelectContent>
                                                     {PAYMENT_METHOD_OPTIONS.map((opt) => (
                                                         <SelectItem key={opt.value} value={opt.value}>
-                                                            {opt.label}
+                                                            {methodLabel(opt.value)}
                                                         </SelectItem>
                                                     ))}
                                                 </SelectContent>
@@ -1094,7 +1142,7 @@ export default function StudentPaymentsPage({ params }: { params: Promise<{ stud
                     onClick={handleSave}
                     disabled={saving}
                 >
-                    {saving ? <IconLoader className="h-4 w-4 animate-spin mr-2" /> : null}
+                    {saving ? <IconLoader className="h-4 w-4 animate-spin me-2" /> : null}
                     {t('codes_save')}
                 </Button>
             </div>
@@ -1131,16 +1179,16 @@ export default function StudentPaymentsPage({ params }: { params: Promise<{ stud
                 <div ref={printRef}>
                     <div className="receipt">
                         <div className="header">
-                            <h1>{selectedCampus?.name || 'School Name'}</h1>
-                            <p>{t('feeChallan')}</p>
+                            <h1>{tfees('printReceipts.receiptTitle')}</h1>
                         </div>
                         <div className="info-grid">
                             <div>
                                 <p><strong>{t('student')}:</strong> {student ? `${student.first_name} ${student.last_name}` : '-'}</p>
-                                <p><strong>{t('istudentlyId')}:</strong> {student?.student_number || '-'}</p>
+                                <p><strong>{tfees('printInvoices.studentId')}:</strong> {student?.student_number || '-'}</p>
+                                <p><strong>{tfees('printInvoices.grade')}:</strong> {[student?.grade_name, student?.section_name].filter(Boolean).join(' / ') || '-'}</p>
                             </div>
                             <div className="right">
-                                <p><strong>{t('th_createdAt')}:</strong> {new Date().toLocaleDateString()}</p>
+                                <p><strong>{t('th_createdAt')}:</strong> {jgDate(new Date())}</p>
                             </div>
                         </div>
                         <table className="payments-table">
@@ -1166,9 +1214,9 @@ export default function StudentPaymentsPage({ params }: { params: Promise<{ stud
                                                 <tr key={payment.id}>
                                                     <td>{formatDate(payment.payment_date)}</td>
                                                     <td>{payment.receipt_number || `RCP-${payment.id.substring(0, 8).toUpperCase()}`}</td>
-                                                    <td>{payment.payment_method || '-'}</td>
-                                                    <td>{formatCurrency(payment.amount)}</td>
-                                                    <td>{formatCurrency(runningBalance)}</td>
+                                                    <td>{payment.payment_method ? methodLabel(payment.payment_method) : '-'}</td>
+                                                    <td className="amount-col">{formatCurrency(payment.amount)}</td>
+                                                    <td className="amount-col">{formatCurrency(runningBalance)}</td>
                                                     <td>{payment.comment || '-'}</td>
                                                 </tr>
                                             )
@@ -1225,7 +1273,7 @@ export default function StudentPaymentsPage({ params }: { params: Promise<{ stud
                             <Label>{t('refundAmount')}</Label>
                             <Input
                                 type="number"
-                                step="0.01"
+                                step="0.001"
                                 min="0"
                                 value={refundAmount}
                                 onChange={e => setRefundAmount(e.target.value)}
@@ -1243,7 +1291,7 @@ export default function StudentPaymentsPage({ params }: { params: Promise<{ stud
                 <DialogFooter>
                     <Button variant="outline" onClick={() => setRefundTarget(null)} disabled={refunding}>{t('cancel')}</Button>
                     <Button className="bg-amber-600 hover:bg-amber-700 text-white" onClick={submitRefund} disabled={refunding}>
-                        {refunding ? <IconLoader className="h-4 w-4 animate-spin mr-2" /> : null}
+                        {refunding ? <IconLoader className="h-4 w-4 animate-spin me-2" /> : null}
                         {t('refundConfirm')}
                     </Button>
                 </DialogFooter>

@@ -16,6 +16,10 @@ import FeeAdjustmentModal from '@/components/admin/FeeAdjustmentModal'
 import { FeeDueDateBadge } from '@/components/shared/FeeDueDateBadge'
 import FeeChallanModal from '@/components/admin/FeeChallanModal'
 import useSWR from 'swr'
+import { useLocale, useTranslations } from 'next-intl'
+import { useSchoolSettings } from '@/hooks/useSchoolSettings'
+import { useFeeLabels } from '@/lib/fee-labels'
+import { jgDate } from '@/lib/jahbadh-dates'
 
 interface GradeLevel {
     id: string
@@ -34,6 +38,11 @@ const API_BASE = process.env.NEXT_PUBLIC_API_URL || 'http://localhost:5000'
 export default function BrowseFeesByGradePage() {
     const { profile } = useAuth()
     const { selectedCampus } = useCampus()
+    const t = useTranslations('fees.browse')
+    const tf = useTranslations('fees')
+    const locale = useLocale()
+    const { formatCurrency: formatMoney } = useSchoolSettings()
+    const { statusLabel } = useFeeLabels()
     // The backend now allows fee records to be queried for a campus other
     // than the admin's own home school (validateCampusAccess), so this uses
     // the same campus-aware id as grades/sections below instead of always
@@ -118,19 +127,10 @@ export default function BrowseFeesByGradePage() {
             overdue: 'destructive',
             waived: 'secondary'
         }
-        const labels: Record<string, string> = {
-            pending: 'قيد الانتظار',
-            partial: 'جزئي',
-            paid: 'مدفوع',
-            overdue: 'متأخر',
-            waived: 'معفى'
-        }
-        return <Badge variant={variants[status] || 'secondary'}>{labels[status] || status}</Badge>
+        return <Badge variant={variants[status] || 'secondary'}>{statusLabel(status)}</Badge>
     }
 
-    const formatCurrency = (amount: number) => {
-        return `${amount?.toLocaleString() || 0}`
-    }
+    const formatCurrency = (amount: number) => formatMoney(amount || 0)
 
     const handleAdjustFee = (fee: StudentFee) => {
         setSelectedFee(fee)
@@ -149,7 +149,7 @@ export default function BrowseFeesByGradePage() {
         for (let i = 0; i < 12; i++) {
             const d = new Date(now.getFullYear(), now.getMonth() - i, 1)
             const value = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`
-            const label = d.toLocaleDateString('en-US', { month: 'long', year: 'numeric' })
+            const label = d.toLocaleDateString(locale === 'ar' ? 'ar-LY' : 'en-GB', { month: 'long', year: 'numeric', numberingSystem: 'latn' })
             months.push({ value, label })
         }
         return months
@@ -160,8 +160,8 @@ export default function BrowseFeesByGradePage() {
             {/* Header */}
             <div className="flex items-center justify-between">
                 <div>
-                    <h1 className="text-2xl font-bold">استعراض الرسوم حسب المرحلة</h1>
-                    <p className="text-muted-foreground">عرض وإدارة الرسوم حسب المرحلة والفصل والشهر</p>
+                    <h1 className="text-2xl font-bold">{t('title')}</h1>
+                    <p className="text-muted-foreground">{t('subtitle')}</p>
                 </div>
             </div>
 
@@ -170,17 +170,17 @@ export default function BrowseFeesByGradePage() {
                 <CardHeader>
                     <CardTitle className="flex items-center gap-2">
                         <IconFilter className="h-5 w-5" />
-                        الفلاتر
+                        {t('filters')}
                     </CardTitle>
                 </CardHeader>
                 <CardContent>
                     <div className="flex flex-wrap gap-4">
                         <Select value={gradeLevelId} onValueChange={(v) => { setGradeLevelId(v); setSectionId('all') }}>
                             <SelectTrigger className="w-[180px]">
-                                <SelectValue placeholder="المرحلة الدراسية" />
+                                <SelectValue placeholder={t('gradeLevel')} />
                             </SelectTrigger>
                             <SelectContent>
-                                <SelectItem value="all">كل المراحل</SelectItem>
+                                <SelectItem value="all">{t('allGrades')}</SelectItem>
                                 {gradeLevels?.map((grade) => (
                                     <SelectItem key={grade.id} value={grade.id}>{grade.name}</SelectItem>
                                 ))}
@@ -189,10 +189,10 @@ export default function BrowseFeesByGradePage() {
 
                         <Select value={sectionId} onValueChange={setSectionId} disabled={gradeLevelId === 'all'}>
                             <SelectTrigger className="w-[150px]">
-                                <SelectValue placeholder="الفصل" />
+                                <SelectValue placeholder={t('section')} />
                             </SelectTrigger>
                             <SelectContent>
-                                <SelectItem value="all">كل الفصول</SelectItem>
+                                <SelectItem value="all">{t('allSections')}</SelectItem>
                                 {sections?.map((section) => (
                                     <SelectItem key={section.id} value={section.id}>{section.name}</SelectItem>
                                 ))}
@@ -201,10 +201,10 @@ export default function BrowseFeesByGradePage() {
 
                         <Select value={feeMonth} onValueChange={setFeeMonth}>
                             <SelectTrigger className="w-[180px]">
-                                <SelectValue placeholder="الشهر" />
+                                <SelectValue placeholder={t('month')} />
                             </SelectTrigger>
                             <SelectContent>
-                                <SelectItem value="all">كل الشهور</SelectItem>
+                                <SelectItem value="all">{t('allMonths')}</SelectItem>
                                 {getMonthOptions().map((month) => (
                                     <SelectItem key={month.value} value={month.value}>{month.label}</SelectItem>
                                 ))}
@@ -213,14 +213,14 @@ export default function BrowseFeesByGradePage() {
 
                         <Select value={statusFilter} onValueChange={setStatusFilter}>
                             <SelectTrigger className="w-[150px]">
-                                <SelectValue placeholder="الحالة" />
+                                <SelectValue placeholder={tf('payments.th_status')} />
                             </SelectTrigger>
                             <SelectContent>
-                                <SelectItem value="all">كل الحالات</SelectItem>
-                                <SelectItem value="pending">قيد الانتظار</SelectItem>
-                                <SelectItem value="partial">جزئي</SelectItem>
-                                <SelectItem value="paid">مدفوع</SelectItem>
-                                <SelectItem value="overdue">متأخر</SelectItem>
+                                <SelectItem value="all">{t('allStatus')}</SelectItem>
+                                <SelectItem value="pending">{tf('statusPending')}</SelectItem>
+                                <SelectItem value="partial">{tf('statusPartial')}</SelectItem>
+                                <SelectItem value="paid">{tf('statusPaid')}</SelectItem>
+                                <SelectItem value="overdue">{tf('statusOverdue')}</SelectItem>
                             </SelectContent>
                         </Select>
                     </div>
@@ -230,9 +230,9 @@ export default function BrowseFeesByGradePage() {
             {/* Fee Records */}
             <Card>
                 <CardHeader>
-                    <CardTitle>سجلات الرسوم</CardTitle>
+                    <CardTitle>{t('records')}</CardTitle>
                     <CardDescription>
-                        {feesData?.pagination?.total || 0} سجل
+                        {t('recordsCount', { count: feesData?.pagination?.total || 0 })}
                     </CardDescription>
                 </CardHeader>
                 <CardContent className="space-y-4">
@@ -247,21 +247,21 @@ export default function BrowseFeesByGradePage() {
                             <Table>
                                 <TableHeader>
                                     <TableRow>
-                                        <TableHead>الطالب</TableHead>
-                                        <TableHead>الشهر</TableHead>
-                                        <TableHead>المبلغ</TableHead>
-                                        <TableHead>المدفوع</TableHead>
-                                        <TableHead>الرصيد</TableHead>
-                                        <TableHead>تاريخ الاستحقاق</TableHead>
-                                        <TableHead>الحالة</TableHead>
-                                        <TableHead className="text-end">الإجراءات</TableHead>
+                                        <TableHead>{tf('payments.student')}</TableHead>
+                                        <TableHead>{t('month')}</TableHead>
+                                        <TableHead>{tf('challan.amount')}</TableHead>
+                                        <TableHead>{tf('payments.amountPaid')}</TableHead>
+                                        <TableHead>{tf('payments.balance')}</TableHead>
+                                        <TableHead>{tf('structures.dueDate')}</TableHead>
+                                        <TableHead>{tf('payments.th_status')}</TableHead>
+                                        <TableHead className="text-end">{tf('structures.actions')}</TableHead>
                                     </TableRow>
                                 </TableHeader>
                                 <TableBody>
                                     {feesData?.data?.length === 0 ? (
                                         <TableRow>
                                             <TableCell colSpan={8} className="text-center py-8 text-muted-foreground">
-                                                لم يتم العثور على سجلات رسوم. جرّب تعديل الفلاتر.
+                                                {t('noRecords')}
                                             </TableCell>
                                         </TableRow>
                                     ) : (
@@ -281,7 +281,7 @@ export default function BrowseFeesByGradePage() {
                                                 </TableCell>
                                                 <TableCell>
                                                     <div className="flex flex-col gap-1">
-                                                        <span>{new Date(fee.due_date).toLocaleDateString()}</span>
+                                                        <span>{jgDate(fee.due_date)}</span>
                                                         <FeeDueDateBadge dueDate={fee.due_date} status={fee.status} />
                                                     </div>
                                                 </TableCell>
@@ -292,7 +292,7 @@ export default function BrowseFeesByGradePage() {
                                                             variant="ghost"
                                                             size="sm"
                                                             asChild
-                                                            title="عرض سجل الطالب"
+                                                            title={tf('balances.viewStudentHistory')}
                                                         >
                                                             <Link href={`/admin/students/${fee.student_id}/fees`}>
                                                                 <IconUser className="h-4 w-4" />
@@ -302,7 +302,7 @@ export default function BrowseFeesByGradePage() {
                                                             variant="ghost"
                                                             size="sm"
                                                             onClick={() => handleAdjustFee(fee)}
-                                                            title="تعديل الرسوم"
+                                                            title={tf('balances.adjustFee')}
                                                         >
                                                             <IconAdjustments className="h-4 w-4" />
                                                         </Button>
@@ -310,7 +310,7 @@ export default function BrowseFeesByGradePage() {
                                                             variant="ghost"
                                                             size="sm"
                                                             onClick={() => handleViewChallan(fee.id)}
-                                                            title="عرض الإيصال"
+                                                            title={tf('balances.viewChallan')}
                                                         >
                                                             <IconFileText className="h-4 w-4" />
                                                         </Button>
@@ -328,7 +328,7 @@ export default function BrowseFeesByGradePage() {
                     {feesData?.pagination && feesData.pagination.totalPages > 1 && (
                         <div className="flex items-center justify-between">
                             <p className="text-sm text-muted-foreground">
-                                الصفحة {page} من {feesData.pagination.totalPages}
+                                {tf('overrides.pageOf', { current: page, total: feesData.pagination.totalPages })}
                             </p>
                             <div className="flex gap-2">
                                 <Button
@@ -337,7 +337,7 @@ export default function BrowseFeesByGradePage() {
                                     onClick={() => setPage(p => Math.max(1, p - 1))}
                                     disabled={page === 1}
                                 >
-                                    السابق
+                                    {tf('overrides.previous')}
                                 </Button>
                                 <Button
                                     variant="outline"
@@ -345,7 +345,7 @@ export default function BrowseFeesByGradePage() {
                                     onClick={() => setPage(p => p + 1)}
                                     disabled={page >= feesData.pagination.totalPages}
                                 >
-                                    التالي
+                                    {tf('overrides.next')}
                                 </Button>
                             </div>
                         </div>

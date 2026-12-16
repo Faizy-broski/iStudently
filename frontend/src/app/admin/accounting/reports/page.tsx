@@ -6,7 +6,7 @@ import { useCampus } from '@/context/CampusContext'
 import { useAcademic } from '@/context/AcademicContext'
 import * as accountingApi from '@/lib/api/accounting'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
-import { Input } from '@/components/ui/input'
+import { JgDateInput } from '@/components/jahbadh/DateInput'
 import { Button } from '@/components/ui/button'
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table'
 import { IconLoader, IconPrinter } from '@tabler/icons-react'
@@ -66,14 +66,14 @@ export default function CategoryRollupReportPage() {
                 <TableHeader>
                     <TableRow>
                         <TableHead>{t('col_category')}</TableHead>
-                        <TableHead className="text-right">{t('col_total')}</TableHead>
+                        <TableHead className="text-end">{t('col_total')}</TableHead>
                     </TableRow>
                 </TableHeader>
                 <TableBody>
                     {rows.map((row) => (
                         <TableRow key={row.category_id || 'uncategorized'}>
-                            <TableCell>{row.category_name}</TableCell>
-                            <TableCell className="text-right font-mono">{formatCurrency(row.total)}</TableCell>
+                            <TableCell>{row.category_name || t('uncategorized')}</TableCell>
+                            <TableCell className="text-end font-mono">{formatCurrency(row.total)}</TableCell>
                         </TableRow>
                     ))}
                 </TableBody>
@@ -89,7 +89,7 @@ export default function CategoryRollupReportPage() {
                     <p className="text-muted-foreground">{t('subtitle', { campus: selectedCampus.name })}</p>
                 </div>
                 <Button onClick={() => window.print()} variant="outline">
-                    <IconPrinter className="h-4 w-4 mr-2" />
+                    <IconPrinter className="h-4 w-4 me-2" />
                     {tCommon('print')}
                 </Button>
             </div>
@@ -98,9 +98,9 @@ export default function CategoryRollupReportPage() {
                 <CardContent className="pt-6">
                     <div className="flex items-center gap-3 flex-wrap">
                         <span className="font-medium">{t('period')}</span>
-                        <Input type="date" value={startDate} onChange={(e) => setStartDate(e.target.value)} className="w-40" />
+                        <JgDateInput value={startDate} onChange={setStartDate} className="w-44" />
                         <span>{tCommon('to')}</span>
-                        <Input type="date" value={endDate} onChange={(e) => setEndDate(e.target.value)} className="w-40" />
+                        <JgDateInput value={endDate} onChange={setEndDate} className="w-44" />
                         <Button
                             onClick={() => setAppliedFilters({ startDate, endDate })}
                             variant="default"

@@ -17,6 +17,8 @@ import { toast } from 'sonner'
 import useSWR from 'swr'
 import { format, parse } from 'date-fns'
 import { useTranslations } from 'next-intl'
+import { useSchoolSettings } from '@/hooks/useSchoolSettings'
+import { useFeeLabels } from '@/lib/fee-labels'
 
 const MONTHS = [
     { value: '01', monthKey: '0' },
@@ -64,6 +66,9 @@ interface IncomeRow {
 export default function IncomesPage() {
     const t = useTranslations('admin.accounting.incomes')
     const tCommon = useTranslations('common')
+    // School currency (LYD «ل.د», 3 decimals) instead of a fixed USD "$" (finance test report).
+    const { formatCurrency: formatSchoolCurrency } = useSchoolSettings()
+    const { methodLabel } = useFeeLabels()
     const { selectedCampus, loading: campusLoading } = useCampus() || {}
     const { currentAcademicYear } = useAcademic()
     const campusId = selectedCampus?.id
@@ -325,12 +330,7 @@ export default function IncomesPage() {
         }
     }
 
-    const formatCurrency = (amount: number) => {
-        return new Intl.NumberFormat('en-US', {
-            style: 'currency',
-            currency: 'USD'
-        }).format(amount)
-    }
+    const formatCurrency = (amount: number) => formatSchoolCurrency(amount)
 
     if (campusLoading) {
         return (
@@ -379,7 +379,7 @@ export default function IncomesPage() {
                                     <SelectValue placeholder={t('month')} />
                                 </SelectTrigger>
                                 <SelectContent>
-                                    <SelectItem value="N/A">N/A</SelectItem>
+                                    <SelectItem value="N/A">{tCommon('na')}</SelectItem>
                                     {MONTHS.map(m => (
                                         <SelectItem key={m.value} value={m.value}>{tCommon(`months.${m.monthKey}`)}</SelectItem>
                                     ))}
@@ -390,7 +390,7 @@ export default function IncomesPage() {
                                     <SelectValue placeholder={t('day')} />
                                 </SelectTrigger>
                                 <SelectContent>
-                                    <SelectItem value="N/A">N/A</SelectItem>
+                                    <SelectItem value="N/A">{tCommon('na')}</SelectItem>
                                     {getDaysInMonth(startMonth === 'N/A' ? '01' : startMonth, startYear === 'N/A' ? String(today.getFullYear()) : startYear).map(d => (
                                         <SelectItem key={d.value} value={d.value}>{d.label}</SelectItem>
                                     ))}
@@ -401,7 +401,7 @@ export default function IncomesPage() {
                                     <SelectValue placeholder={t('year')} />
                                 </SelectTrigger>
                                 <SelectContent>
-                                    <SelectItem value="N/A">N/A</SelectItem>
+                                    <SelectItem value="N/A">{tCommon('na')}</SelectItem>
                                     {getYears().map(y => (
                                         <SelectItem key={y.value} value={y.value}>{y.label}</SelectItem>
                                     ))}
@@ -517,7 +517,7 @@ export default function IncomesPage() {
                                                         onChange={(e) => handleRowChange(index, 'amount', e.target.value)}
                                                         placeholder="0.00"
                                                         className="w-24"
-                                                        step="0.01"
+                                                        step="0.001"
                                                     />
                                                 </TableCell>
                                                 <TableCell>
@@ -564,7 +564,7 @@ export default function IncomesPage() {
                                                         </SelectTrigger>
                                                         <SelectContent>
                                                             {PAYMENT_METHOD_OPTIONS.map(opt => (
-                                                                <SelectItem key={opt.value} value={opt.value}>{opt.label}</SelectItem>
+                                                                <SelectItem key={opt.value} value={opt.value}>{methodLabel(opt.value)}</SelectItem>
                                                             ))}
                                                         </SelectContent>
                                                     </Select>
@@ -680,6 +680,11 @@ export default function IncomesPage() {
                             <div className="flex justify-between text-sm">
                                 <span>{t('totals.total_incomes')}:</span>
                                 <span>{formatCurrency(totals?.total_incomes || 0)}</span>
+                            </div>
+                            {/* The balance includes student payments (incomes + student payments − expenses). */}
+                            <div className="flex justify-between text-sm">
+                                <span>{t('totals.plus_student_payments')}:</span>
+                                <span>{formatCurrency(totals?.total_student_payments || 0)}</span>
                             </div>
                             <div className="flex justify-between text-sm">
                                 <span>{t('totals.less_total_expenses')}:</span>

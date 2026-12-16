@@ -782,57 +782,53 @@ class BillingElementsService {
   // ---------- STUDENT LIST (for mass assign) ----------
 
   async getStudentsByGradeAndSection(
-    schoolId: string,
+    schoolIds: string | string[],
     gradeId?: string,
     sectionId?: string
   ): Promise<any[]> {
-    let query = supabase
-      .from('students')
-      .select(`
-        id,
-        student_number,
-        section_id,
-        profile:profiles(first_name, last_name),
-        sections(
+    const ids = Array.isArray(schoolIds) ? schoolIds : [schoolIds]
+    const out: any[] = []
+    // Grade and section filter the student's own columns (students without a section were
+    // dropped by the old section lookup); every page is read (more than 1,000 students).
+    for (let from = 0; ; from += 1000) {
+      let query = supabase
+        .from('students')
+        .select(`
           id,
-          name,
+          student_number,
+          section_id,
           grade_level_id,
-          grade_levels(id, name)
-        )
-      `)
-      .eq('school_id', schoolId)
-
-    if (sectionId) {
-      query = query.eq('section_id', sectionId)
-    } else if (gradeId) {
-      // Filter by grade through section
-      const { data: sections } = await supabase
-        .from('sections')
-        .select('id')
-        .eq('grade_level_id', gradeId)
-        .eq('school_id', schoolId)
-
-      if (sections && sections.length > 0) {
-        query = query.in('section_id', sections.map((s: any) => s.id))
-      } else {
-        return []
-      }
+          profile:profiles(first_name, last_name),
+          section:sections!section_id(id, name),
+          grade:grade_levels!grade_level_id(id, name)
+        `)
+        .in('school_id', ids)
+        .order('student_number')
+        .order('id')
+        .range(from, from + 999)
+      if (sectionId) query = query.eq('section_id', sectionId)
+      if (gradeId) query = query.eq('grade_level_id', gradeId)
+      const { data, error } = await query
+      if (error) throw new Error(`Failed to fetch students: ${error.message}`)
+      out.push(...(data || []))
+      if (!data || data.length < 1000) break
     }
 
-    const { data, error } = await query
-    if (error) throw new Error(`Failed to fetch students: ${error.message}`)
-
-    return (data || []).map((s: any) => ({
-      id: s.id,
-      first_name: s.profile?.first_name || '',
-      last_name: s.profile?.last_name || '',
-      name: `${s.profile?.first_name || ''} ${s.profile?.last_name || ''}`.trim(),
-      admission_number: s.student_number,
-      section_id: s.section_id,
-      section_name: s.sections?.name || '',
-      grade_level: s.sections?.grade_levels?.name || '',
-      grade_level_id: s.sections?.grade_level_id || ''
-    }))
+    return out.map((s: any) => {
+      const sec = Array.isArray(s.section) ? s.section[0] : s.section
+      const grade = Array.isArray(s.grade) ? s.grade[0] : s.grade
+      return {
+        id: s.id,
+        first_name: s.profile?.first_name || '',
+        last_name: s.profile?.last_name || '',
+        name: `${s.profile?.first_name || ''} ${s.profile?.last_name || ''}`.trim(),
+        admission_number: s.student_number,
+        section_id: s.section_id,
+        section_name: sec?.name || '',
+        grade_level: grade?.name || '',
+        grade_level_id: s.grade_level_id || grade?.id || ''
+      }
+    })
   }
 }
 

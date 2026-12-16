@@ -75,7 +75,8 @@ export interface AccountingTotals {
 
 export interface CategoryRollupRow {
     category_id: string | null
-    category_name: string
+    /** null = no category (shown as a translated "Uncategorized"). */
+    category_name: string | null
     total: number
 }
 
@@ -153,10 +154,38 @@ export interface CreateStaffPaymentDTO extends CreateExpenseDTO {
     receipt_number?: string
 }
 
+export interface DailyStudentPayment {
+    id: string
+    /** Refunds are negative rows. */
+    amount: number
+    payment_date: string
+    payment_method?: string | null
+    receipt_number?: string | null
+    manual_receipt_number?: string | null
+    refund_of?: string | null
+    comment?: string | null
+    student_number?: string | null
+    student_name?: string
+}
+
+export interface DailyPayeePayment {
+    id: string
+    amount: number
+    payment_date: string
+    description?: string | null
+    reference_number?: string | null
+    payment_method?: string | null
+    payee_id?: string
+    payees?: { name: string } | null
+}
+
 export interface DailyTransactions {
     incomes: AccountingIncome[]
     expenses: AccountingExpense[]
     staffPayments: AccountingExpense[]
+    /** Student fee payments and payee (supplier) payments of the day(s). */
+    studentPayments?: DailyStudentPayment[]
+    payeePayments?: DailyPayeePayment[]
 }
 
 export interface StaffBalance {
@@ -808,6 +837,40 @@ export async function getDailyTransactions(
     return data.data || { incomes: [], expenses: [], staffPayments: [] }
 }
 
+/** Transactions of a period (either end may be open), student and payee payments included. */
+export async function getTransactionsInRange(
+    campusId: string,
+    academicYear: string,
+    startDate?: string,
+    endDate?: string
+): Promise<DailyTransactions> {
+    const token = await getAuthToken()
+    if (!token) {
+        await handleSessionExpiry()
+        throw new Error('Session expired')
+    }
+
+    const params = new URLSearchParams({ campus_id: campusId, academic_year: academicYear })
+    if (startDate) params.set('start_date', startDate)
+    if (endDate) params.set('end_date', endDate)
+
+    const response = await simpleFetch(`${API_URL}/accounting/daily-transactions?${params}`, {
+        headers: { Authorization: `Bearer ${token}` }
+    })
+
+    if (!response.ok) {
+        if (response.status === 401) {
+            await handleSessionExpiry()
+            throw new Error('Session expired')
+        }
+        const error = await response.json().catch(() => ({}))
+        throw new Error(error.error || 'Failed to fetch transactions')
+    }
+
+    const data = await response.json()
+    return data.data || { incomes: [], expenses: [], staffPayments: [], studentPayments: [], payeePayments: [] }
+}
+
 export async function getCategoryRollup(
     campusId: string,
     academicYear: string,
@@ -1093,14 +1156,17 @@ export interface TeacherHoursDetailResponse {
     entries: TeacherHoursEntry[]
 }
 
-export async function getTeachersWithHours(campusId: string): Promise<{ data: TeacherWithHours[] }> {
+/** Every teacher of the campus, hourly-paid first; `hourlyOnly` keeps the hourly-paid ones. */
+export async function getTeachersWithHours(campusId: string, hourlyOnly = false): Promise<{ data: TeacherWithHours[] }> {
     const token = await getAuthToken()
     if (!token) {
         await handleSessionExpiry()
         throw new Error('Session expired')
     }
 
-    const response = await simpleFetch(`${API_URL}/accounting/teacher-hours?campus_id=${campusId}`, {
+    const query = new URLSearchParams({ campus_id: campusId })
+    if (hourlyOnly) query.set('hourly_only', '1')
+    const response = await simpleFetch(`${API_URL}/accounting/teacher-hours?${query}`, {
         method: 'GET',
         headers: { Authorization: `Bearer ${token}` }
     })

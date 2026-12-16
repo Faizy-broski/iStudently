@@ -3,6 +3,9 @@
 import { useState, useEffect } from 'react'
 import { X, AlertCircle, Clock, DollarSign, Percent, Ban, RefreshCw } from 'lucide-react'
 import { toast } from 'sonner'
+import { useTranslations } from 'next-intl'
+import { useSchoolSettings } from '@/hooks/useSchoolSettings'
+import { jgDate } from '@/lib/jahbadh-dates'
 import {
     adjustFee,
     getFeeAdjustments,
@@ -20,9 +23,13 @@ interface FeeAdjustmentModalProps {
 }
 
 export default function FeeAdjustmentModal({ isOpen, onClose, fee, onAdjusted, schoolId }: FeeAdjustmentModalProps) {
+    const t = useTranslations('fees.adjust')
+    const tf = useTranslations('fees')
+    const { formatCurrency, amountStep } = useSchoolSettings()
     const [adjustmentType, setAdjustmentType] = useState<FeeAdjustmentType>('custom_discount')
     const [newLateFee, setNewLateFee] = useState<number>(0)
     const [customDiscount, setCustomDiscount] = useState<number>(0)
+    const outstanding = Math.max(0, Math.round((Number(fee.final_amount || 0) - Number(fee.amount_paid || 0)) * 1000) / 1000)
     const [reason, setReason] = useState('')
     const [isSubmitting, setIsSubmitting] = useState(false)
     const [adjustmentHistory, setAdjustmentHistory] = useState<FeeAdjustment[]>([])
@@ -55,7 +62,13 @@ export default function FeeAdjustmentModal({ isOpen, onClose, fee, onAdjusted, s
         e.preventDefault()
 
         if (!reason.trim()) {
-            toast.error('Please provide a reason for this adjustment')
+            toast.error(t('reasonRequired'))
+            return
+        }
+        // A discount can't exceed what is still owed (it was capped at the original amount, so
+        // a 700 discount on 649.44 outstanding left a hidden credit, issue 25).
+        if (adjustmentType === 'custom_discount' && customDiscount > outstanding + 0.0005) {
+            toast.error(tf('discountOverOutstanding', { outstanding: String(formatCurrency(outstanding)) }))
             return
         }
 
@@ -68,11 +81,11 @@ export default function FeeAdjustmentModal({ isOpen, onClose, fee, onAdjusted, s
                 reason: reason.trim()
             }, schoolId)
 
-            toast.success('Fee adjusted successfully')
+            toast.success(t('success'))
             onAdjusted()
             onClose()
         } catch (error: any) {
-            toast.error(error.message || 'Failed to adjust fee')
+            toast.error(error.message || t('failed'))
         } finally {
             setIsSubmitting(false)
         }
@@ -80,11 +93,11 @@ export default function FeeAdjustmentModal({ isOpen, onClose, fee, onAdjusted, s
 
     const getAdjustmentTypeLabel = (type: FeeAdjustmentType): string => {
         switch (type) {
-            case 'late_fee_removed': return 'Late Fee Removed'
-            case 'late_fee_reduced': return 'Late Fee Reduced'
-            case 'custom_discount': return 'Custom Discount Applied'
-            case 'fee_waived': return 'Fee Waived'
-            case 'discount_restored': return 'Discount Restored'
+            case 'late_fee_removed': return t('typeLateFeeRemoved')
+            case 'late_fee_reduced': return t('typeLateFeeReduced')
+            case 'custom_discount': return t('typeCustomDiscount')
+            case 'fee_waived': return t('typeFeeWaived')
+            case 'discount_restored': return t('typeDiscountRestored')
             default: return type
         }
     }
@@ -93,7 +106,7 @@ export default function FeeAdjustmentModal({ isOpen, onClose, fee, onAdjusted, s
 
     const studentName = fee.students?.profiles
         ? [fee.students.profiles.first_name, fee.students.profiles.father_name, fee.students.profiles.last_name].filter(Boolean).join(' ')
-        : 'Unknown Student'
+        : t('unknownStudent')
 
     return (
         <div className="fixed inset-0 bg-black/50 flex items-center justify-center z-50 p-4">
@@ -101,7 +114,7 @@ export default function FeeAdjustmentModal({ isOpen, onClose, fee, onAdjusted, s
                 {/* Header */}
                 <div className="flex items-center justify-between p-6 border-b bg-gradient-to-r from-indigo-600 to-purple-600 rounded-t-xl">
                     <div className="text-white">
-                        <h2 className="text-xl font-semibold">Adjust Fee</h2>
+                        <h2 className="text-xl font-semibold">{tf('balances.adjustFee')}</h2>
                         <p className="text-sm text-white/80 mt-1">{studentName}</p>
                     </div>
                     <button onClick={onClose} className="text-white/80 hover:text-white transition-colors">
@@ -113,20 +126,20 @@ export default function FeeAdjustmentModal({ isOpen, onClose, fee, onAdjusted, s
                 <div className="p-6 bg-gray-50 dark:bg-gray-700 border-b dark:border-gray-600">
                     <div className="grid grid-cols-2 md:grid-cols-4 gap-4 text-sm">
                         <div>
-                            <p className="text-gray-500 dark:text-gray-400">Base Amount</p>
-                            <p className="font-semibold text-gray-900 dark:text-gray-100">{fee.base_amount?.toLocaleString()}</p>
+                            <p className="text-gray-500 dark:text-gray-400">{t('baseAmount')}</p>
+                            <p className="font-semibold text-gray-900 dark:text-gray-100">{formatCurrency(fee.base_amount || 0)}</p>
                         </div>
                         <div>
-                            <p className="text-gray-500 dark:text-gray-400">Late Fee</p>
-                            <p className="font-semibold text-orange-600 dark:text-orange-400">{(fee.late_fee_applied || 0).toLocaleString()}</p>
+                            <p className="text-gray-500 dark:text-gray-400">{t('lateFee')}</p>
+                            <p className="font-semibold text-orange-600 dark:text-orange-400">{formatCurrency(fee.late_fee_applied || 0)}</p>
                         </div>
                         <div>
-                            <p className="text-gray-500 dark:text-gray-400">Custom Discount</p>
-                            <p className="font-semibold text-green-600 dark:text-green-400">-{(fee.custom_discount || 0).toLocaleString()}</p>
+                            <p className="text-gray-500 dark:text-gray-400">{t('customDiscount')}</p>
+                            <p className="font-semibold text-green-600 dark:text-green-400">-{formatCurrency(fee.custom_discount || 0)}</p>
                         </div>
                         <div>
-                            <p className="text-gray-500 dark:text-gray-400">Final Amount</p>
-                            <p className="font-semibold text-indigo-600 dark:text-indigo-400">{fee.final_amount?.toLocaleString()}</p>
+                            <p className="text-gray-500 dark:text-gray-400">{t('finalAmount')}</p>
+                            <p className="font-semibold text-indigo-600 dark:text-indigo-400">{formatCurrency(fee.final_amount || 0)}</p>
                         </div>
                     </div>
                 </div>
@@ -136,7 +149,7 @@ export default function FeeAdjustmentModal({ isOpen, onClose, fee, onAdjusted, s
                     {/* Adjustment Type */}
                     <div>
                         <label className="block text-sm font-medium text-gray-700 dark:text-gray-200 mb-3">
-                            Adjustment Type
+                            {t('adjustmentType')}
                         </label>
                         <div className="grid grid-cols-2 gap-3">
                             <button
@@ -148,9 +161,9 @@ export default function FeeAdjustmentModal({ isOpen, onClose, fee, onAdjusted, s
                                     }`}
                             >
                                 <Percent size={20} />
-                                <div className="text-left">
-                                    <p className="font-medium">Add Discount</p>
-                                    <p className="text-xs text-gray-500 dark:text-gray-400">Apply custom discount</p>
+                                <div className="text-start">
+                                    <p className="font-medium">{t('addDiscount')}</p>
+                                    <p className="text-xs text-gray-500 dark:text-gray-400">{t('addDiscountDesc')}</p>
                                 </div>
                             </button>
 
@@ -164,9 +177,9 @@ export default function FeeAdjustmentModal({ isOpen, onClose, fee, onAdjusted, s
                                     } ${!fee.late_fee_applied ? 'opacity-50 cursor-not-allowed' : ''}`}
                             >
                                 <Clock size={20} />
-                                <div className="text-left">
-                                    <p className="font-medium">Remove Late Fee</p>
-                                    <p className="text-xs text-gray-500 dark:text-gray-400">Remove entire late fee</p>
+                                <div className="text-start">
+                                    <p className="font-medium">{t('removeLateFee')}</p>
+                                    <p className="text-xs text-gray-500 dark:text-gray-400">{t('removeLateFeeDesc')}</p>
                                 </div>
                             </button>
 
@@ -180,9 +193,9 @@ export default function FeeAdjustmentModal({ isOpen, onClose, fee, onAdjusted, s
                                     } ${!fee.late_fee_applied ? 'opacity-50 cursor-not-allowed' : ''}`}
                             >
                                 <DollarSign size={20} />
-                                <div className="text-left">
-                                    <p className="font-medium">Reduce Late Fee</p>
-                                    <p className="text-xs text-gray-500 dark:text-gray-400">Partially reduce late fee</p>
+                                <div className="text-start">
+                                    <p className="font-medium">{t('reduceLateFee')}</p>
+                                    <p className="text-xs text-gray-500 dark:text-gray-400">{t('reduceLateFeeDesc')}</p>
                                 </div>
                             </button>
 
@@ -195,9 +208,9 @@ export default function FeeAdjustmentModal({ isOpen, onClose, fee, onAdjusted, s
                                     }`}
                             >
                                 <Ban size={20} />
-                                <div className="text-left">
-                                    <p className="font-medium">Waive Fee</p>
-                                    <p className="text-xs text-gray-500 dark:text-gray-400">Waive entire fee</p>
+                                <div className="text-start">
+                                    <p className="font-medium">{t('waiveFee')}</p>
+                                    <p className="text-xs text-gray-500 dark:text-gray-400">{t('waiveFeeDesc')}</p>
                                 </div>
                             </button>
                         </div>
@@ -207,19 +220,20 @@ export default function FeeAdjustmentModal({ isOpen, onClose, fee, onAdjusted, s
                     {adjustmentType === 'late_fee_reduced' && (
                         <div>
                             <label className="block text-sm font-medium text-gray-700 dark:text-gray-200 mb-2">
-                                New Late Fee Amount
+                                {t('newLateFee')}
                             </label>
                             <input
                                 type="number"
                                 min="0"
+                                step={amountStep}
                                 max={fee.late_fee_applied}
                                 value={newLateFee}
                                 onChange={(e) => setNewLateFee(Number(e.target.value))}
                                 className="w-full px-4 py-2 border dark:border-gray-600 rounded-lg focus:ring-2 focus:ring-indigo-500 focus:border-indigo-500 dark:bg-gray-700 dark:text-gray-100"
-                                placeholder="Enter new late fee amount"
+                                placeholder={t('newLateFeePlaceholder')}
                             />
                             <p className="mt-1 text-sm text-gray-500 dark:text-gray-400">
-                                Current late fee: {fee.late_fee_applied?.toLocaleString()}
+                                {t('currentLateFee', { amount: String(formatCurrency(fee.late_fee_applied || 0)) })}
                             </p>
                         </div>
                     )}
@@ -227,16 +241,17 @@ export default function FeeAdjustmentModal({ isOpen, onClose, fee, onAdjusted, s
                     {adjustmentType === 'custom_discount' && (
                         <div>
                             <label className="block text-sm font-medium text-gray-700 dark:text-gray-200 mb-2">
-                                Discount Amount
+                                {t('discountAmount')}
                             </label>
                             <input
                                 type="number"
                                 min="0"
-                                max={fee.final_amount}
+                                step={amountStep}
+                                max={outstanding}
                                 value={customDiscount}
                                 onChange={(e) => setCustomDiscount(Number(e.target.value))}
                                 className="w-full px-4 py-2 border dark:border-gray-600 rounded-lg focus:ring-2 focus:ring-indigo-500 focus:border-indigo-500 dark:bg-gray-700 dark:text-gray-100"
-                                placeholder="Enter discount amount"
+                                placeholder={t('discountAmountPlaceholder')}
                             />
                         </div>
                     )}
@@ -244,19 +259,19 @@ export default function FeeAdjustmentModal({ isOpen, onClose, fee, onAdjusted, s
                     {/* Reason */}
                     <div>
                         <label className="block text-sm font-medium text-gray-700 dark:text-gray-200 mb-2">
-                            Reason for Adjustment <span className="text-red-500">*</span>
+                            {t('reason')} <span className="text-red-500">*</span>
                         </label>
                         <textarea
                             value={reason}
                             onChange={(e) => setReason(e.target.value)}
                             rows={3}
                             className="w-full px-4 py-2 border dark:border-gray-600 rounded-lg focus:ring-2 focus:ring-indigo-500 focus:border-indigo-500 dark:bg-gray-700 dark:text-gray-100"
-                            placeholder="Explain why this adjustment is being made..."
+                            placeholder={t('reasonPlaceholder')}
                             required
                         />
                         <p className="mt-1 text-sm text-gray-500 dark:text-gray-400 flex items-center gap-1">
                             <AlertCircle size={14} />
-                            This will be recorded in the audit log
+                            {t('auditNote')}
                         </p>
                     </div>
 
@@ -267,14 +282,14 @@ export default function FeeAdjustmentModal({ isOpen, onClose, fee, onAdjusted, s
                             onClick={onClose}
                             className="flex-1 px-4 py-2 border border-gray-300 dark:border-gray-600 rounded-lg text-gray-700 dark:text-gray-200 hover:bg-gray-50 dark:hover:bg-gray-700 transition-colors"
                         >
-                            Cancel
+                            {tf('payments.cancel')}
                         </button>
                         <button
                             type="submit"
                             disabled={isSubmitting}
                             className="flex-1 px-4 py-2 bg-indigo-600 text-white rounded-lg hover:bg-indigo-700 transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
                         >
-                            {isSubmitting ? 'Applying...' : 'Apply Adjustment'}
+                            {isSubmitting ? t('applying') : t('apply')}
                         </button>
                     </div>
                 </form>
@@ -284,7 +299,7 @@ export default function FeeAdjustmentModal({ isOpen, onClose, fee, onAdjusted, s
                     <div className="p-6 border-t dark:border-gray-600 bg-gray-50 dark:bg-gray-700 rounded-b-xl">
                         <h3 className="text-sm font-medium text-gray-700 dark:text-gray-200 mb-3 flex items-center gap-2">
                             <RefreshCw size={16} />
-                            Adjustment History
+                            {t('history')}
                         </h3>
                         <div className="space-y-2">
                             {adjustmentHistory.map((adj) => (
@@ -296,18 +311,18 @@ export default function FeeAdjustmentModal({ isOpen, onClose, fee, onAdjusted, s
                                             </p>
                                             <p className="text-gray-500 dark:text-gray-400 text-xs mt-1">{adj.reason}</p>
                                         </div>
-                                        <div className="text-right">
+                                        <div className="text-end">
                                             <p className={`font-medium ${adj.adjustment_amount < 0 ? 'text-green-600 dark:text-green-400' : 'text-red-600 dark:text-red-400'}`}>
-                                                {adj.adjustment_amount < 0 ? '-' : '+'}{Math.abs(adj.adjustment_amount).toLocaleString()}
+                                                {adj.adjustment_amount < 0 ? '-' : '+'}{formatCurrency(Math.abs(adj.adjustment_amount))}
                                             </p>
                                             <p className="text-gray-400 dark:text-gray-500 text-xs mt-1">
-                                                {new Date(adj.created_at).toLocaleDateString()}
+                                                {jgDate(adj.created_at)}
                                             </p>
                                         </div>
                                     </div>
                                     {adj.adjusted_by_profile && (
                                         <p className="text-gray-400 dark:text-gray-500 text-xs mt-2">
-                                            By: {adj.adjusted_by_profile.first_name} {adj.adjusted_by_profile.last_name}
+                                            {t('by', { name: `${adj.adjusted_by_profile.first_name || ''} ${adj.adjusted_by_profile.last_name || ''}`.trim() })}
                                         </p>
                                     )}
                                 </div>

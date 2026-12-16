@@ -33,7 +33,7 @@ export default function FeeChallan() {
   const toast = useToast();
   const { id } = useLocalSearchParams<{ id: string }>();
   const { scopeId } = useCampus();
-  const { money } = useCurrency();
+  const { money, balance } = useCurrency();
   const print = usePrintContext();
   const [tab, setTab] = useState<'details' | 'payments' | 'adjustments'>('details');
   const fee = useApi(scopeId && id ? ['admin', 'student-fee', scopeId, id] : null, ([, , sid, fid]) => adminFees.studentFee(sid as string, fid as string));
@@ -67,7 +67,7 @@ export default function FeeChallan() {
       : []),
     { label: t('app.fr_total_amount'), amount: money(d.final_amount), tone: 'total' },
     { label: t('app.fr_amount_paid'), amount: `-${money(d.amount_paid)}`, tone: 'green' },
-    { label: t('app.fr_balance_due'), amount: money(d.final_amount - d.amount_paid), tone: 'due' },
+    { label: t('app.fr_balance_due'), amount: balance(d.final_amount - d.amount_paid), tone: 'due' },
   ];
 
   async function output(mode: 'print' | 'pdf') {

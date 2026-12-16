@@ -15,7 +15,10 @@ import { Label } from '@/components/ui/label'
 import { IconArrowLeft, IconCheck, IconX } from '@tabler/icons-react'
 import { toast } from 'sonner'
 import Link from 'next/link'
-import { useTranslations } from 'next-intl'
+import { useLocale, useTranslations } from 'next-intl'
+import { useSchoolSettings } from '@/hooks/useSchoolSettings'
+import { jgDate } from '@/lib/jahbadh-dates'
+import { useJobTitleLabel } from '@/lib/job-titles'
 
 export default function AdvancesPage() {
     const t = useTranslations('admin.salary.advances')
@@ -41,9 +44,10 @@ export default function AdvancesPage() {
         label: tCommon(`months.${i}`)
     }))
 
-    const formatCurrency = (amount: number) => {
-        return new Intl.NumberFormat('en-US', { style: 'currency', currency: 'USD' }).format(amount)
-    }
+    // School currency (LYD «ل.د», 3 decimals) instead of a fixed USD "$" (finance test report).
+    const { formatCurrency } = useSchoolSettings()
+    const locale = useLocale()
+    const jobTitleLabel = useJobTitleLabel()
 
     const handleProcess = async () => {
         if (!scopeId || !adminId || !selectedAdvance) return
@@ -69,7 +73,7 @@ export default function AdvancesPage() {
         <div className="container mx-auto py-6 space-y-6">
             <div className="flex items-center gap-4">
                 <Button variant="ghost" size="icon" asChild>
-                    <Link href="/admin/salary"><IconArrowLeft className="h-4 w-4" /></Link>
+                    <Link href="/admin/salary"><IconArrowLeft className="h-4 w-4 rtl:rotate-180" /></Link>
                 </Button>
                 <div>
                     <h1 className="text-3xl font-bold tracking-tight">{t('title')}</h1>
@@ -95,7 +99,7 @@ export default function AdvancesPage() {
                                     <TableHead>{tCommon('amount')}</TableHead>
                                     <TableHead>{t('table.reason')}</TableHead>
                                     <TableHead>{t('table.request_date')}</TableHead>
-                                    <TableHead className="text-right">{tCommon('actions')}</TableHead>
+                                    <TableHead className="text-end">{tCommon('actions')}</TableHead>
                                 </TableRow>
                             </TableHeader>
                             <TableBody>
@@ -105,17 +109,17 @@ export default function AdvancesPage() {
                                             {adv.staff?.profile?.first_name} {adv.staff?.profile?.last_name}
                                         </TableCell>
                                         <TableCell>{adv.staff?.employee_number || tCommon('na')}</TableCell>
-                                        <TableCell>{adv.staff?.title || tCommon('na')}</TableCell>
+                                        <TableCell>{jobTitleLabel(adv.staff?.title) || tCommon('na')}</TableCell>
                                         <TableCell className="font-bold">{formatCurrency(adv.amount)}</TableCell>
                                         <TableCell className="max-w-[200px] truncate">{adv.reason || '-'}</TableCell>
-                                        <TableCell>{new Date(adv.request_date).toLocaleDateString()}</TableCell>
-                                        <TableCell className="text-right">
+                                        <TableCell>{jgDate(adv.request_date)}</TableCell>
+                                        <TableCell className="text-end">
                                             <div className="flex gap-2 justify-end">
                                                 <Button size="sm" onClick={() => { setSelectedAdvance(adv); setAction('approve') }}>
-                                                    <IconCheck className="mr-1 h-4 w-4" />{tCommon('approved')}
+                                                    <IconCheck className="me-1 h-4 w-4" />{tCommon('approved')}
                                                 </Button>
                                                 <Button size="sm" variant="destructive" onClick={() => { setSelectedAdvance(adv); setAction('reject') }}>
-                                                    <IconX className="mr-1 h-4 w-4" />{tCommon('rejected')}
+                                                    <IconX className="me-1 h-4 w-4" />{tCommon('rejected')}
                                                 </Button>
                                             </div>
                                         </TableCell>
@@ -161,7 +165,7 @@ export default function AdvancesPage() {
                                 </Select>
                             </div>
                             <p className="text-sm text-muted-foreground">
-                                {t('dialog.recovery_note', { monthYear: formatMonthYear(recoveryMonth, recoveryYear) })}
+                                {t('dialog.recovery_note', { monthYear: formatMonthYear(recoveryMonth, recoveryYear, locale) })}
                             </p>
                         </div>
                     )}

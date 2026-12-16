@@ -271,7 +271,10 @@ export default function FeesPage() {
                         {statsLoading ? (
                             <Skeleton className="h-8 w-24" />
                         ) : (
-                            <div className="text-2xl font-bold text-yellow-600">{formatCurrency(stats?.total_pending || 0)}</div>
+                            <>
+                                <div className="text-2xl font-bold text-yellow-600">{formatCurrency(stats?.total_pending || 0)}</div>
+                                {stats?.total_credit ? <p className="text-xs text-blue-600">{t('credit')}: {formatCurrency(stats.total_credit)}</p> : null}
+                            </>
                         )}
                     </CardContent>
                 </Card>
@@ -437,7 +440,10 @@ export default function FeesPage() {
                                                     <TableCell>{fee.fee_structures?.fee_categories?.name}</TableCell>
                                                     <TableCell>{formatCurrency(fee.final_amount)}</TableCell>
                                                     <TableCell className="text-green-600">{formatCurrency(fee.amount_paid)}</TableCell>
-                                                    <TableCell className={balance.color}>{formatCurrency(parseFloat(balance.value))}</TableCell>
+                                                    <TableCell className={balance.color}>
+                                                        {formatCurrency(Math.abs(parseFloat(balance.value)))}
+                                                        {balance.status === 'credit' ? <span className="block text-xs">{t('credit')}</span> : null}
+                                                    </TableCell>
                                                     <TableCell>
                                                         <div className="flex flex-col gap-1">
                                                             <span>{formatDateWithPreference(fee.due_date, preferredDateFormat)}</span>

@@ -3,6 +3,7 @@ import { simpleFetch, getImpersonationHeaders } from './abortable-fetch'
 import { handleSessionExpiry } from '@/context/AuthContext'
 import { API_URL } from '@/config/api'
 import { getAuthToken } from './schools'
+import { feeBalance } from '@/lib/money'
 
 // ============================================================================
 // TYPES
@@ -321,6 +322,7 @@ export async function getFeeDashboardStats(schoolId: string, academicYear?: stri
     total_collected: number
     total_pending: number
     total_overdue: number
+    total_credit?: number
     counts: { pending: number; partial: number; paid: number; overdue: number; waived: number }
 }> {
     const params = new URLSearchParams({ school_id: schoolId })
@@ -331,23 +333,22 @@ export async function getFeeDashboardStats(schoolId: string, academicYear?: stri
         total_collected: number
         total_pending: number
         total_overdue: number
+        /** Paid above what was owed (since 2026-12). */
+        total_credit?: number
         counts: { pending: number; partial: number; paid: number; overdue: number; waived: number }
     }>(`/fees/dashboard?${params}`)
 }
 
-export function getBalanceDisplay(amountPaid: number, finalAmount: number): { value: string; color: string; status: string } {
-    const balance = finalAmount - amountPaid
-
-    if (amountPaid === 0 && finalAmount > 0) {
-        return { value: '0.00', color: 'text-red-500', status: 'pending' }
-    }
-    if (amountPaid >= finalAmount) {
-        return { value: '0.00', color: 'text-green-500', status: 'cleared' }
-    }
-    if (amountPaid > 0) {
-        return { value: balance.toFixed(2), color: 'text-yellow-500', status: 'partial' }
-    }
-    return { value: balance.toFixed(2), color: 'text-gray-500', status: 'pending' }
+/**
+ * Balance of a fee as shown in lists: always amount − paid (an unpaid fee showed 0 and an
+ * overpaid one was clamped to 0, issues 1 and 13). A negative balance is a credit.
+ */
+export function getBalanceDisplay(amountPaid: number, finalAmount: number): { value: string; color: string; status: 'pending' | 'partial' | 'cleared' | 'credit' } {
+    const balance = feeBalance(finalAmount, amountPaid)
+    if (balance < 0) return { value: String(balance), color: 'text-blue-600', status: 'credit' }
+    if (balance === 0) return { value: '0', color: 'text-green-500', status: 'cleared' }
+    if (Number(amountPaid) > 0) return { value: String(balance), color: 'text-yellow-500', status: 'partial' }
+    return { value: String(balance), color: 'text-red-500', status: 'pending' }
 }
 
 export async function adjustFee(

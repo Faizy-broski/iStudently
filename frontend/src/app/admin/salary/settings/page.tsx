@@ -147,7 +147,7 @@ function SettingsForm({ values, onChange, currencySymbol = '$' }: {
                         </div>
                         <div>
                             <Label className="text-xs">{t('deductionValue')}</Label>
-                            <Input type="number" step="0.01" value={values.deduction_value}
+                            <Input type="number" step="0.001" value={values.deduction_value}
                                 onChange={e => onChange({ deduction_value: parseFloat(e.target.value) || 0 })} />
                         </div>
                     </div>
@@ -175,7 +175,7 @@ function SettingsForm({ values, onChange, currencySymbol = '$' }: {
                     {values.attendance_bonus_enabled && (
                         <div>
                             <Label className="text-xs">{t('bonusAmount', { symbol: currencySymbol })}</Label>
-                            <Input type="number" step="0.01" value={values.attendance_bonus_amount}
+                            <Input type="number" step="0.001" value={values.attendance_bonus_amount}
                                 onChange={e => onChange({ attendance_bonus_amount: parseFloat(e.target.value) || 0 })} />
                             <p className="text-xs text-muted-foreground mt-1">{t('attendanceBonusHint')}</p>
                         </div>
@@ -199,7 +199,7 @@ function SettingsForm({ values, onChange, currencySymbol = '$' }: {
                         <>
                             <div>
                                 <Label className="text-xs">{t('amount', { symbol: currencySymbol })}</Label>
-                                <Input type="number" step="0.01" min="0" className="w-36"
+                                <Input type="number" step="0.001" min="0" className="w-36"
                                     value={values.monthly_bonus_amount}
                                     onChange={e => onChange({ monthly_bonus_amount: parseFloat(e.target.value) || 0 })} />
                             </div>
@@ -230,7 +230,7 @@ function SettingsForm({ values, onChange, currencySymbol = '$' }: {
                         <>
                             <div>
                                 <Label className="text-xs">{t('amount', { symbol: currencySymbol })}</Label>
-                                <Input type="number" step="0.01" min="0" className="w-36"
+                                <Input type="number" step="0.001" min="0" className="w-36"
                                     value={values.monthly_deduction_amount}
                                     onChange={e => onChange({ monthly_deduction_amount: parseFloat(e.target.value) || 0 })} />
                             </div>

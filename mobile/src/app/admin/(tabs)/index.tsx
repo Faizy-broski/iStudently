@@ -304,6 +304,7 @@ export default function AdminDashboard() {
                       [t('fees.statusCollected'), money(f.total_collected), 'text-foreground'],
                       [t('app.sad_outstanding'), money(f.total_pending), 'text-destructive'],
                       [t('app.adb_overdue'), money(f.total_overdue), 'text-warning'],
+                      ...((f.total_credit ?? 0) > 0 ? ([[t('app.fpay_total_credit'), money(f.total_credit), 'text-success']] as const) : []),
                     ] as const
                   ).map(([label, value, tone]) => (
                     <View key={label} className="flex-row items-center justify-between gap-2">

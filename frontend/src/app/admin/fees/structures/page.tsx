@@ -512,7 +512,7 @@ export default function FeeStructuresPage() {
                                 <Input
                                     type="number"
                                     min="0"
-                                    step="0.01"
+                                    step="0.001"
                                     value={formData.amount}
                                     onChange={(e) => setFormData({ ...formData, amount: e.target.value })}
                                     placeholder="0.00"

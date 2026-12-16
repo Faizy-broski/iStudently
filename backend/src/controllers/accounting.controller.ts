@@ -42,7 +42,14 @@ async function resolveCampusId(
 /** Logs the full error server-side but never leaks raw driver/DB error text to the client. */
 function handleError(res: Response, context: string, error: any, status = 500) {
     console.error(context, error)
-    return res.status(status).json({ success: false, error: status === 500 ? 'Internal server error' : (error?.message || 'Request failed') })
+    // The database's own code (never its text) lets the page and the logs say what failed: a save
+    // that only answered "Internal server error" looked done on screen (issue 27).
+    const dbCode = typeof error?.code === 'string' && /^[0-9A-Z]{5}$|^PGRST/.test(error.code) ? error.code : undefined
+    return res.status(status).json({
+        success: false,
+        error: status === 500 ? (dbCode ? `The database refused the save (code ${dbCode})` : 'Internal server error') : (error?.message || 'Request failed'),
+        ...(dbCode ? { code: 'db_error', db_code: dbCode } : {}),
+    })
 }
 
 export class AccountingController {
@@ -460,17 +467,21 @@ export class AccountingController {
     async getDailyTransactions(req: AuthRequest, res: Response) {
         try {
             const academicYear = req.query.academic_year as string
-            const date = req.query.date as string
+            const date = req.query.date as string | undefined
+            // One day (`date`) or a range (`start_date` / `end_date`, either may be open): the web's
+            // daily transactions page lists a period, student and payee payments included.
+            const startDate = (req.query.start_date as string | undefined) || date
+            const endDate = (req.query.end_date as string | undefined) || date
             const { campusId, error, status } = await resolveCampusId(req, req.query.campus_id as string)
 
-            if (!campusId || !academicYear || !date) {
+            if (!campusId || !academicYear || (!startDate && !endDate)) {
                 return res.status(status || 400).json({
                     success: false,
-                    error: error || 'campus_id, academic_year, and date are required'
+                    error: error || 'campus_id, academic_year, and date (or start_date/end_date) are required'
                 })
             }
 
-            const transactions = await accountingService.getDailyTransactions(campusId, academicYear, date)
+            const transactions = await accountingService.getDailyTransactions(campusId, academicYear, startDate, endDate)
             return res.json({ success: true, data: transactions })
         } catch (error: any) {
             return handleError(res, 'Error getting daily transactions:', error)
@@ -666,7 +677,7 @@ export class AccountingController {
                 return res.status(status || 400).json({ success: false, error: error || 'campus_id is required' })
             }
 
-            const teachers = await accountingService.getTeachersWithHours(campusId)
+            const teachers = await accountingService.getTeachersWithHours(campusId, req.query.hourly_only === '1' || req.query.hourly_only === 'true')
             return res.json({ success: true, data: teachers })
         } catch (error: any) {
             return handleError(res, 'Error getting teachers list:', error)
@@ -838,6 +849,10 @@ export class AccountingController {
                     error: error || 'campus_id, amount, and payment_date are required'
                 })
             }
+
+            // The payee must be one of this campus's payees.
+            const owned = await accountingService.getPayeeById(campus_id, payeeId).catch(() => null)
+            if (!owned) return res.status(404).json({ success: false, error: 'Payee not found' })
 
             const payment = await accountingService.createPayeePayment(
                 campus_id,

@@ -7,6 +7,7 @@ import { useTranslation } from 'react-i18next';
 import { Pressable, View } from 'react-native';
 import { useSWRConfig } from 'swr';
 
+import { useConfirm } from '@/components/app/confirm';
 import { DateField } from '@/components/app/date-field';
 import { FilterChips } from '@/components/app/filter-chips';
 import { Screen } from '@/components/app/screen';
@@ -18,6 +19,8 @@ import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Switch } from '@/components/ui/switch';
 import { Text } from '@/components/ui/text';
+import { feeErrorText, withCreditConfirm } from '@/features/admin/fee-errors';
+import { useCurrency } from '@/features/admin/use-currency';
 import { useCampus } from '@/features/campus/campus';
 import { adminFees, adminSchool, media } from '@/lib/api';
 import { useApi } from '@/lib/data';
@@ -31,12 +34,15 @@ const newRow = (key: number): Row => ({ key, receipt_number: '', manual_receipt_
 
 /**
  * Record one or more payments for a student (web: the new-payment rows on the student's payments page):
- * own receipt number or auto, MRN, amount, date, comment, lunch, method, attachment.
+ * own receipt number or auto, MRN, amount, date, comment, lunch, method, attachment. An amount above
+ * what the student owes asks first and is then recorded with the extra as credit.
  */
 export default function RecordPayment() {
   const { t } = useTranslation();
   const p = (k: string) => t(`fees.payments.${k}`);
   const toast = useToast();
+  const confirm = useConfirm();
+  const cur = useCurrency();
   const { mutate } = useSWRConfig();
   const { studentId } = useLocalSearchParams<{ studentId: string }>();
   const { campusId, scopeId } = useCampus();
@@ -50,33 +56,46 @@ export default function RecordPayment() {
   const update = (key: number, patch: Partial<Row>) => setRows((list) => list.map((r) => (r.key === key ? { ...r, ...patch } : r)));
 
   async function save() {
-    const valid = rows.filter((r) => r.amount && parseFloat(r.amount) > 0);
-    if (!valid.length) return toast.error(p('enterAtLeastOne'));
+    const filled = rows.filter((r) => r.amount.trim());
+    if (!filled.length) return toast.error(p('enterAtLeastOne'));
+    if (filled.some((r) => !(cur.input(r.amount) && parseFloat(cur.input(r.amount)) > 0))) return toast.error(t('app.fpay_invalid_amount'));
     if (!scopeId || !studentId) return;
     setSaving(true);
-    for (const r of valid) {
+    const keepFrom = (key: number) => {
+      setSaving(false);
+      // Rows before this one are saved; keep the rest on screen.
+      setRows((list) => list.slice(list.findIndex((x) => x.key === key)));
+      mutate((k) => Array.isArray(k) && k[0] === 'admin' && (k[1] === 'ledger' || (typeof k[1] === 'string' && k[1].startsWith('fees-'))));
+    };
+    for (const r of filled) {
       let fileUrl: string | undefined;
       if (r.file) {
         const up = await media.uploadAttachment({ uri: r.file.uri, name: r.file.name, type: r.file.type }, scopeId);
         if (up.success && up.data) fileUrl = up.data.url;
       }
-      const res = await adminFees.recordPayment(scopeId, {
-        student_id: studentId,
-        amount: parseFloat(r.amount),
-        payment_date: r.payment_date,
-        payment_method: r.payment_method ?? defaultMethod,
-        comment: r.comment || null,
-        is_lunch_payment: r.is_lunch_payment,
-        manual_receipt_number: r.manual_receipt_number || undefined,
-        receipt_number: r.receipt_number || undefined,
-        file_url: fileUrl,
-      });
+      const res = await withCreditConfirm(
+        (allowCredit) =>
+          adminFees.recordPayment(scopeId, {
+            student_id: studentId,
+            amount: parseFloat(cur.input(r.amount)),
+            // A calendar day (the server stores it at 12:00 UTC).
+            payment_date: r.payment_date.slice(0, 10),
+            payment_method: r.payment_method ?? defaultMethod,
+            comment: r.comment || null,
+            is_lunch_payment: r.is_lunch_payment,
+            manual_receipt_number: r.manual_receipt_number || undefined,
+            receipt_number: r.receipt_number || undefined,
+            file_url: fileUrl,
+            allow_credit: allowCredit || undefined,
+          }),
+        confirm,
+        t,
+        cur.money,
+      );
+      if (!res) return keepFrom(r.key);
       if (!res.success) {
-        setSaving(false);
-        // Rows before this one are saved; keep the rest on screen.
-        setRows((list) => list.slice(list.findIndex((x) => x.key === r.key)));
-        mutate((k) => Array.isArray(k) && k[0] === 'admin' && (k[1] === 'ledger' || (typeof k[1] === 'string' && k[1].startsWith('fees-'))));
-        return toast.error(res.error || p('saveFailed'));
+        keepFrom(r.key);
+        return toast.error(feeErrorText(res, t, cur.money, p('saveFailed')));
       }
     }
     setSaving(false);
@@ -113,7 +132,7 @@ export default function RecordPayment() {
               </View>
               <Text className="text-muted-foreground text-xs">{p('receiptAutoGenerated')}</Text>
               <Label>{p('th_amount')}</Label>
-              <Input value={r.amount} onChangeText={(v) => update(r.key, { amount: v.replace(/[^\d.]/g, '') })} keyboardType="decimal-pad" placeholder="0.00" autoFocus={i === 0} />
+              <Input value={r.amount} onChangeText={(v) => update(r.key, { amount: cur.input(v) })} keyboardType="decimal-pad" placeholder={(0).toFixed(cur.decimals)} autoFocus={i === 0} />
               <Label>{p('th_paymentDate')}</Label>
               <DateField value={r.payment_date} onChange={(v) => update(r.key, { payment_date: v ?? r.payment_date })} />
               <Label>{p('th_method')}</Label>

@@ -13,6 +13,8 @@ import {
     getFeeCategories
 } from '@/lib/api/fees'
 import { createClient } from '@/lib/supabase/client'
+import { useTranslations } from 'next-intl'
+import { useSchoolSettings } from '@/hooks/useSchoolSettings'
 
 const API_BASE = process.env.NEXT_PUBLIC_API_URL || 'http://localhost:5000'
 
@@ -46,6 +48,10 @@ export default function StudentFeeOverrideModal({
     schoolId,
     onUpdated
 }: StudentFeeOverrideModalProps) {
+    const t = useTranslations('fees.overrideModal')
+    const to = useTranslations('fees.overrides')
+    const tc = useTranslations('common')
+    const { formatCurrency, amountStep } = useSchoolSettings()
     const [isSubmitting, setIsSubmitting] = useState(false)
     const [overrides, setOverrides] = useState<StudentFeeOverride[]>([])
     const [loadingOverrides, setLoadingOverrides] = useState(false)
@@ -104,7 +110,7 @@ export default function StudentFeeOverrideModal({
             setOverrides(data)
         } catch (error: any) {
             console.error('Failed to load overrides:', error)
-            toast.error('Failed to load fee overrides')
+            toast.error(t('loadFailed'))
         } finally {
             setLoadingOverrides(false)
         }
@@ -122,13 +128,13 @@ export default function StudentFeeOverrideModal({
         e.preventDefault()
 
         if (!selectedCategoryId || !selectedAcademicYear || !overrideAmount) {
-            toast.error('Please fill in all required fields')
+            toast.error(t('fillRequired'))
             return
         }
 
         const amount = parseFloat(overrideAmount)
         if (isNaN(amount) || amount < 0) {
-            toast.error('Please enter a valid amount')
+            toast.error(t('invalidAmount'))
             return
         }
 
@@ -140,7 +146,7 @@ export default function StudentFeeOverrideModal({
                     override_amount: amount,
                     reason: reason.trim() || undefined
                 })
-                toast.success('Fee override updated successfully')
+                toast.success(t('updated'))
             } else {
                 await createStudentFeeOverride({
                     school_id: schoolId,
@@ -150,13 +156,13 @@ export default function StudentFeeOverrideModal({
                     override_amount: amount,
                     reason: reason.trim() || undefined
                 })
-                toast.success('Fee override created successfully')
+                toast.success(t('created'))
             }
             resetForm()
             loadOverrides()
             onUpdated?.()
         } catch (error: any) {
-            toast.error(error.message || 'Failed to save fee override')
+            toast.error(error.message || t('saveFailed'))
         } finally {
             setIsSubmitting(false)
         }
@@ -172,15 +178,15 @@ export default function StudentFeeOverrideModal({
     }
 
     const handleDelete = async (overrideId: string) => {
-        if (!confirm('Are you sure you want to delete this fee override?')) return
+        if (!confirm(t('deleteConfirm'))) return
 
         try {
             await deleteStudentFeeOverride(overrideId, schoolId)
-            toast.success('Fee override deleted')
+            toast.success(t('deleted'))
             loadOverrides()
             onUpdated?.()
         } catch (error: any) {
-            toast.error(error.message || 'Failed to delete fee override')
+            toast.error(error.message || t('deleteFailed'))
         }
     }
 
@@ -190,11 +196,11 @@ export default function StudentFeeOverrideModal({
                 school_id: schoolId,
                 is_active: !override.is_active
             })
-            toast.success(override.is_active ? 'Override deactivated' : 'Override activated')
+            toast.success(override.is_active ? t('deactivated') : t('activated'))
             loadOverrides()
             onUpdated?.()
         } catch (error: any) {
-            toast.error(error.message || 'Failed to update override')
+            toast.error(error.message || t('updateFailed'))
         }
     }
 
@@ -204,7 +210,7 @@ export default function StudentFeeOverrideModal({
     const studentProfile = student.profile || student.profiles
     const studentName = studentProfile 
         ? `${studentProfile.first_name} ${studentProfile.last_name}`
-        : 'Unknown Student'
+        : t('unknownStudent')
     
     // Handle both grade_level (string) and grade_levels (object) formats
     const gradeName = student.grade_levels?.name || student.grade_level
@@ -228,7 +234,7 @@ export default function StudentFeeOverrideModal({
                 {/* Header */}
                 <div className="flex items-center justify-between p-6 border-b dark:border-gray-700 bg-gradient-to-r from-emerald-600 to-teal-600 rounded-t-xl">
                     <div className="text-white">
-                        <h2 className="text-xl font-semibold">Fee Overrides</h2>
+                        <h2 className="text-xl font-semibold">{t('title')}</h2>
                         <p className="text-sm text-white/80 mt-1">{studentName}</p>
                         {gradeName && (
                             <p className="text-xs text-white/60">{gradeName}</p>
@@ -246,10 +252,9 @@ export default function StudentFeeOverrideModal({
                         <div className="flex items-start gap-3">
                             <AlertCircle className="text-blue-600 dark:text-blue-400 mt-0.5" size={18} />
                             <div className="text-sm text-blue-700 dark:text-blue-300">
-                                <p className="font-medium">Override Pre-defined Fees</p>
+                                <p className="font-medium">{t('bannerTitle')}</p>
                                 <p className="mt-1 text-blue-600 dark:text-blue-400">
-                                    Set custom fee amounts for this student. Overrides will apply when generating new fees.
-                                    Existing fees are not affected.
+                                    {t('bannerDesc')}
                                 </p>
                             </div>
                         </div>
@@ -259,7 +264,7 @@ export default function StudentFeeOverrideModal({
                     <div className="mb-6">
                         <div className="flex items-center justify-between mb-3">
                             <h3 className="text-sm font-medium text-gray-700 dark:text-gray-200">
-                                Current Overrides
+                                {t('current')}
                             </h3>
                             {!isAdding && (
                                 <button
@@ -267,19 +272,19 @@ export default function StudentFeeOverrideModal({
                                     className="flex items-center gap-1 text-sm text-emerald-600 dark:text-emerald-400 hover:text-emerald-700 dark:hover:text-emerald-300"
                                 >
                                     <Plus size={16} />
-                                    Add Override
+                                    {t('add')}
                                 </button>
                             )}
                         </div>
 
                         {loadingOverrides ? (
                             <div className="text-center py-4 text-gray-500 dark:text-gray-400">
-                                Loading overrides...
+                                {t('loading')}
                             </div>
                         ) : overrides.length === 0 ? (
                             <div className="text-center py-6 text-gray-500 dark:text-gray-400 bg-gray-50 dark:bg-gray-700/50 rounded-lg">
                                 <DollarSign className="mx-auto mb-2 opacity-50" size={24} />
-                                <p>No fee overrides set for this student</p>
+                                <p>{t('none')}</p>
                             </div>
                         ) : (
                             <div className="space-y-2">
@@ -294,11 +299,11 @@ export default function StudentFeeOverrideModal({
                                             <div>
                                                 <div className="flex items-center gap-2">
                                                     <p className="font-medium text-gray-900 dark:text-gray-100">
-                                                        {override.fee_categories?.name || 'Unknown Category'}
+                                                        {override.fee_categories?.name || t('unknownCategory')}
                                                     </p>
                                                     {!override.is_active && (
                                                         <span className="text-xs bg-gray-200 dark:bg-gray-600 text-gray-600 dark:text-gray-300 px-2 py-0.5 rounded">
-                                                            Inactive
+                                                            {t('inactive')}
                                                         </span>
                                                     )}
                                                 </div>
@@ -313,20 +318,20 @@ export default function StudentFeeOverrideModal({
                                             </div>
                                             <div className="flex items-center gap-3">
                                                 <p className="font-semibold text-emerald-600 dark:text-emerald-400">
-                                                    {override.override_amount.toLocaleString()}
+                                                    {formatCurrency(override.override_amount)}
                                                 </p>
                                                 <div className="flex items-center gap-1">
                                                     <button
                                                         onClick={() => handleEdit(override)}
                                                         className="p-1 text-gray-400 hover:text-blue-600 dark:hover:text-blue-400"
-                                                        title="Edit"
+                                                        title={t('edit')}
                                                     >
                                                         <Edit2 size={16} />
                                                     </button>
                                                     <button
                                                         onClick={() => handleToggleActive(override)}
                                                         className={`p-1 text-gray-400 hover:text-yellow-600 dark:hover:text-yellow-400`}
-                                                        title={override.is_active ? 'Deactivate' : 'Activate'}
+                                                        title={override.is_active ? t('deactivate') : t('activate')}
                                                     >
                                                         {override.is_active ? (
                                                             <svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
@@ -343,7 +348,7 @@ export default function StudentFeeOverrideModal({
                                                     <button
                                                         onClick={() => handleDelete(override.id)}
                                                         className="p-1 text-gray-400 hover:text-red-600 dark:hover:text-red-400"
-                                                        title="Delete"
+                                                        title={t('delete')}
                                                     >
                                                         <Trash2 size={16} />
                                                     </button>
@@ -360,14 +365,14 @@ export default function StudentFeeOverrideModal({
                     {isAdding && (
                         <form onSubmit={handleSubmit} className="border-t dark:border-gray-700 pt-6">
                             <h3 className="text-sm font-medium text-gray-700 dark:text-gray-200 mb-4">
-                                {editingId ? 'Edit Override' : 'New Override'}
+                                {editingId ? t('editTitle') : t('newTitle')}
                             </h3>
 
                             <div className="grid grid-cols-2 gap-4 mb-4">
                                 {/* Academic Year */}
                                 <div>
                                     <label className="block text-sm font-medium text-gray-700 dark:text-gray-200 mb-2">
-                                        Academic Year <span className="text-red-500">*</span>
+                                        {to('academicYear')} <span className="text-red-500">*</span>
                                     </label>
                                     <select
                                         value={selectedAcademicYear}
@@ -376,10 +381,10 @@ export default function StudentFeeOverrideModal({
                                         required
                                         disabled={!!editingId}
                                     >
-                                        <option value="">Select Year</option>
+                                        <option value="">{t('selectYear')}</option>
                                         {academicYears.map((year) => (
                                             <option key={year.id} value={year.name}>
-                                                {year.name} {year.is_current ? '(Current)' : ''}
+                                                {year.name} {year.is_current ? to('currentYearSuffix') : ''}
                                             </option>
                                         ))}
                                     </select>
@@ -388,7 +393,7 @@ export default function StudentFeeOverrideModal({
                                 {/* Fee Category */}
                                 <div>
                                     <label className="block text-sm font-medium text-gray-700 dark:text-gray-200 mb-2">
-                                        Fee Category <span className="text-red-500">*</span>
+                                        {t('category')} <span className="text-red-500">*</span>
                                     </label>
                                     <select
                                         value={selectedCategoryId}
@@ -397,7 +402,7 @@ export default function StudentFeeOverrideModal({
                                         required
                                         disabled={!!editingId}
                                     >
-                                        <option value="">Select Category</option>
+                                        <option value="">{t('selectCategory')}</option>
                                         {availableCategories.map((cat) => (
                                             <option key={cat.id} value={cat.id}>
                                                 {cat.name} ({cat.code})
@@ -410,34 +415,34 @@ export default function StudentFeeOverrideModal({
                             {/* Override Amount */}
                             <div className="mb-4">
                                 <label className="block text-sm font-medium text-gray-700 dark:text-gray-200 mb-2">
-                                    Custom Fee Amount <span className="text-red-500">*</span>
+                                    {t('amount')} <span className="text-red-500">*</span>
                                 </label>
                                 <input
                                     type="number"
                                     min="0"
-                                    step="0.01"
+                                    step={amountStep}
                                     value={overrideAmount}
                                     onChange={(e) => setOverrideAmount(e.target.value)}
                                     className="w-full px-4 py-2 border dark:border-gray-600 rounded-lg focus:ring-2 focus:ring-emerald-500 focus:border-emerald-500 dark:bg-gray-700 dark:text-gray-100"
-                                    placeholder="Enter custom fee amount"
+                                    placeholder={t('amountPlaceholder')}
                                     required
                                 />
                                 <p className="mt-1 text-sm text-gray-500 dark:text-gray-400">
-                                    This amount will be used instead of the grade-level fee structure amount
+                                    {t('amountHint')}
                                 </p>
                             </div>
 
                             {/* Reason */}
                             <div className="mb-4">
                                 <label className="block text-sm font-medium text-gray-700 dark:text-gray-200 mb-2">
-                                    Reason (Optional)
+                                    {t('reason')}
                                 </label>
                                 <textarea
                                     value={reason}
                                     onChange={(e) => setReason(e.target.value)}
                                     rows={2}
                                     className="w-full px-4 py-2 border dark:border-gray-600 rounded-lg focus:ring-2 focus:ring-emerald-500 focus:border-emerald-500 dark:bg-gray-700 dark:text-gray-100"
-                                    placeholder="e.g., Scholarship recipient, Staff discount, etc."
+                                    placeholder={t('reasonPlaceholder')}
                                 />
                             </div>
 
@@ -448,14 +453,14 @@ export default function StudentFeeOverrideModal({
                                     onClick={resetForm}
                                     className="flex-1 px-4 py-2 border border-gray-300 dark:border-gray-600 rounded-lg text-gray-700 dark:text-gray-200 hover:bg-gray-50 dark:hover:bg-gray-700 transition-colors"
                                 >
-                                    Cancel
+                                    {tc('cancel')}
                                 </button>
                                 <button
                                     type="submit"
                                     disabled={isSubmitting || loadingData}
                                     className="flex-1 px-4 py-2 bg-emerald-600 text-white rounded-lg hover:bg-emerald-700 transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
                                 >
-                                    {isSubmitting ? 'Saving...' : editingId ? 'Update Override' : 'Create Override'}
+                                    {isSubmitting ? t('saving') : editingId ? t('update') : t('create')}
                                 </button>
                             </div>
                         </form>
@@ -468,7 +473,7 @@ export default function StudentFeeOverrideModal({
                         onClick={onClose}
                         className="w-full px-4 py-2 border border-gray-300 dark:border-gray-600 rounded-lg text-gray-700 dark:text-gray-200 hover:bg-gray-100 dark:hover:bg-gray-600 transition-colors"
                     >
-                        Close
+                        {tc('close')}
                     </button>
                 </div>
             </div>

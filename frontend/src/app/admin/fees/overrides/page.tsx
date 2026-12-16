@@ -42,8 +42,11 @@ interface Student {
     profiles?: { first_name: string; last_name: string }
     grade_level?: string
     grade_levels?: { id: string; name: string }
+    /** `/students` returns the grade and section under these aliases. */
+    grade?: { id: string; name: string } | null
     section_id?: string
     sections?: { id: string; name: string }
+    section?: { id: string; name: string } | null
 }
 
 interface GradeLevel {
@@ -180,13 +183,20 @@ export default function FeeOverridesPage() {
             }
             params.append('limit', '500')
 
-            const res = await fetch(`${API_BASE}/students?${params}`, {
-                headers: { 'Authorization': `Bearer ${token}` }
-            })
-            const json = await res.json()
-            if (json.success) {
-                setStudents(json.data || [])
+            // Every page is read: the list stopped at 500 students (finance test report).
+            const all: Student[] = []
+            for (let page = 1; page <= 200; page++) {
+                params.set('page', String(page))
+                const res = await fetch(`${API_BASE}/students?${params}`, {
+                    headers: { 'Authorization': `Bearer ${token}` }
+                })
+                const json = await res.json()
+                if (!json.success) break
+                const rows: Student[] = json.data || []
+                all.push(...rows)
+                if (page >= (Number(json.pagination?.totalPages) || 1) || rows.length === 0) break
             }
+            setStudents(all)
         } catch (error) {
             console.error('Failed to load students:', error)
             toast.error(t('loadStudentsFailed') || 'Failed to load students')
@@ -257,11 +267,12 @@ export default function FeeOverridesPage() {
 
     // Get grade name handling both grade_level string and grade_levels object
     const getGradeName = (student: Student) => {
-        return student.grade_levels?.name || student.grade_level || '-'
+        return student.grade?.name || student.grade_levels?.name || student.grade_level || '-'
     }
 
     // Get section name by looking up in sections array
     const getSectionName = (student: Student) => {
+        if (student.section?.name) return student.section.name
         if (student.sections?.name) return student.sections.name
         if (student.section_id && sections) {
             const section = sections.find(s => s.id === student.section_id)

@@ -16,6 +16,7 @@ import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Text } from '@/components/ui/text';
 import { Textarea } from '@/components/ui/textarea';
+import { feeErrorText } from '@/features/admin/fee-errors';
 import { AdjustmentRow } from '@/features/admin/fee-records';
 import { useCurrency } from '@/features/admin/use-currency';
 import { useCampus } from '@/features/campus/campus';
@@ -38,7 +39,8 @@ export default function AdjustFee() {
   const { mutate } = useSWRConfig();
   const { id } = useLocalSearchParams<{ id: string }>();
   const { scopeId } = useCampus();
-  const { money } = useCurrency();
+  const cur = useCurrency();
+  const { money } = cur;
   const fee = useApi(scopeId && id ? ['admin', 'student-fee', scopeId, id] : null, ([, , sid, fid]) => adminFees.studentFee(sid as string, fid as string));
   const history = useApi(scopeId && id ? ['admin', 'fee-adjustments', scopeId, id] : null, ([, , sid, fid]) => adminFees.adjustments(sid as string, fid as string));
   const [type, setType] = useState<AdjustType>('custom_discount');
@@ -66,7 +68,7 @@ export default function AdjustFee() {
       reason: reason.trim(),
     });
     setBusy(false);
-    if (!res.success) return toast.error(res.error || t('app.fr_adjust_failed'));
+    if (!res.success) return toast.error(feeErrorText(res, t, money, t('app.fr_adjust_failed')));
     toast.success(t('app.fr_adjusted'));
     mutate((k) => Array.isArray(k) && k[0] === 'admin' && typeof k[1] === 'string' && (k[1].startsWith('fees-') || k[1] === 'student-fee' || k[1] === 'fee-adjustments'));
     router.back();
@@ -125,14 +127,14 @@ export default function AdjustFee() {
         {type === 'late_fee_reduced' ? (
           <View className="gap-1.5">
             <Label>{t('app.fr_new_late_fee')}</Label>
-            <Input value={lateValue} onChangeText={(v) => setLateFee(v.replace(/[^\d.]/g, ''))} keyboardType="decimal-pad" placeholder={t('app.fr_new_late_fee_ph')} />
+            <Input value={lateValue} onChangeText={(v) => setLateFee(cur.input(v))} keyboardType="decimal-pad" placeholder={t('app.fr_new_late_fee_ph')} />
             <Text className="text-muted-foreground text-xs">{t('app.fr_current_late_fee', { amount: money(late) })}</Text>
           </View>
         ) : null}
         {type === 'custom_discount' ? (
           <View className="gap-1.5">
             <Label>{t('app.fr_discount_amount')}</Label>
-            <Input value={discount} onChangeText={(v) => setDiscount(v.replace(/[^\d.]/g, ''))} keyboardType="decimal-pad" placeholder={t('app.fr_discount_ph')} />
+            <Input value={discount} onChangeText={(v) => setDiscount(cur.input(v))} keyboardType="decimal-pad" placeholder={t('app.fr_discount_ph')} />
           </View>
         ) : null}
 

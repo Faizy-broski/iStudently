@@ -9,6 +9,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { toast } from "sonner";
 import { Calendar, CreditCard, DollarSign, Save, Bell } from "lucide-react";
 import { Switch } from "@/components/ui/switch";
+import { useFeeLabels } from "@/lib/fee-labels";
 import { getSchoolSettings, updateSchoolSettings, PAYMENT_METHOD_OPTIONS, CURRENCY_OPTIONS, PaymentMethodOption } from "@/lib/api/school-settings";
 import { DATE_FORMAT_OPTIONS, getPreferredDateFormat, setPreferredDateFormat, formatDateWithPreference } from "@/lib/utils/dateFormat";
 import { useCampus } from "@/context/CampusContext";
@@ -17,6 +18,7 @@ const HIJRI_OFFSET_KEY = "studently_global_hijri_offset";
 
 export default function SettingsPage() {
   const t = useTranslations("admin.settings");
+  const { methodLabel } = useFeeLabels();
   const { selectedCampus } = useCampus();
   const campusId = selectedCampus?.id ?? null;
 
@@ -409,7 +411,7 @@ export default function SettingsPage() {
                 <SelectContent className="max-h-80">
                   {PAYMENT_METHOD_OPTIONS.map((opt) => (
                     <SelectItem key={opt.value} value={opt.value}>
-                      {opt.label}
+                      {methodLabel(opt.value)}
                     </SelectItem>
                   ))}
                 </SelectContent>

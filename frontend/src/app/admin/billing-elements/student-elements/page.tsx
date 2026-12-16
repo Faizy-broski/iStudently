@@ -4,6 +4,7 @@ import { useEffect, useState, useCallback } from "react"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { useAuth } from "@/context/AuthContext"
+import { useCampus } from "@/context/CampusContext"
 import { toast } from "sonner"
 import {
   Loader2,
@@ -32,6 +33,8 @@ export default function StudentElementsPage() {
   const t = useTranslations("admin.billing_elements.student_elements")
   const tCommon = useTranslations("common")
   const { profile } = useAuth()
+  // Students, grades and sections are read for the selected campus (finance test report, issue 6).
+  const campusId = useCampus()?.selectedCampus?.id
 
   // View mode
   const [viewMode, setViewMode] = useState<"list" | "detail">("list")
@@ -67,12 +70,17 @@ export default function StudentElementsPage() {
   const [loading, setLoading] = useState(true)
 
   const fetchInitialData = useCallback(async () => {
+    // A campus change clears the grade/section filters.
+    setGrades([])
+    setSections([])
+    setSelectedGrade("")
+    setSelectedSection("")
     try {
-      const gradesRes = await getGradeLevels()
+      const gradesRes = await getGradeLevels(campusId)
       if (gradesRes.success && gradesRes.data) setGrades(gradesRes.data)
     } catch {}
     setLoading(false)
-  }, [])
+  }, [campusId])
 
   useEffect(() => {
     if (profile?.school_id) fetchInitialData()
@@ -81,14 +89,14 @@ export default function StudentElementsPage() {
   const fetchStudents = useCallback(async (gradeId?: string, sectionId?: string) => {
     setLoadingStudents(true)
     try {
-      const data = await getStudentsForAssign(gradeId, sectionId)
+      const data = await getStudentsForAssign(gradeId, sectionId, campusId)
       setStudents(data)
     } catch (error: unknown) {
       toast.error(error instanceof Error ? error.message : t("toast.load_students_failed"))
     } finally {
       setLoadingStudents(false)
     }
-  }, [])
+  }, [campusId])
 
   useEffect(() => {
     if (profile?.school_id) fetchStudents()
@@ -100,7 +108,7 @@ export default function StudentElementsPage() {
     setSections([])
     if (gradeId) {
       try {
-        const res = await getSections(gradeId)
+        const res = await getSections(gradeId, campusId)
         if (res.success && res.data) setSections(res.data)
       } catch {}
     }
@@ -313,7 +321,7 @@ export default function StudentElementsPage() {
                     <td className="px-3 py-2">
                       <Input
                         type="number"
-                        step="0.01"
+                        step="0.001"
                         value={sbe.amount}
                         onChange={(e) => updateSBE(sbe.id, "amount", parseFloat(e.target.value) || 0)}
                         className="h-7 w-24 text-xs"
@@ -384,7 +392,7 @@ export default function StudentElementsPage() {
                   <td className="px-3 py-2">
                     <Input
                       type="number"
-                      step="0.01"
+                      step="0.001"
                       value={newRow.amount || ""}
                       onChange={(e) => setNewRow({ ...newRow, amount: parseFloat(e.target.value) || 0 })}
                       className="h-7 w-24 text-xs"
@@ -517,7 +525,8 @@ export default function StudentElementsPage() {
               <tr className="border-b bg-linear-to-r from-[#57A3CC]/10 to-[#022172]/10">
                 <th className="px-3 py-2 text-left text-xs font-semibold text-[#022172] uppercase">{tCommon("student")}</th>
                 <th className="px-3 py-2 text-left text-xs font-semibold text-[#022172] uppercase">{t("admission_no")}</th>
-                <th className="px-3 py-2 text-left text-xs font-semibold text-[#022172] uppercase">{t("grade_level")}</th>
+                <th className="px-3 py-2 text-start text-xs font-semibold text-[#022172] uppercase">{t("grade_level")}</th>
+                <th className="px-3 py-2 text-start text-xs font-semibold text-[#022172] uppercase">{t("section")}</th>
               </tr>
             </thead>
             <tbody>
@@ -533,12 +542,13 @@ export default function StudentElementsPage() {
                     </span>
                   </td>
                   <td className="px-3 py-2">{s.admission_number || t("dash")}</td>
-                  <td className="px-3 py-2">{s.grade_level}</td>
+                  <td className="px-3 py-2">{s.grade_level || t("dash")}</td>
+                  <td className="px-3 py-2">{s.section_name || t("dash")}</td>
                 </tr>
               ))}
               {filtered.length === 0 && (
                 <tr>
-                  <td colSpan={3} className="px-3 py-8 text-center text-gray-400">
+                  <td colSpan={4} className="px-3 py-8 text-center text-gray-400">
                     {t("no_students")}
                   </td>
                 </tr>

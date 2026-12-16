@@ -1,5 +1,5 @@
 import { supabase } from '../config/supabase'
-import { round2 } from '../utils/money'
+import { MONEY_EPS, MoneyError, paymentDateValue, round2, roundMoney } from '../utils/money'
 import { getSiblingCountMap } from './student.service'
 
 export interface FeeCategory {
@@ -99,6 +99,8 @@ export interface DirectPaymentDTO {
     created_by?: string
     payment_method?: string
     manual_receipt_number?: string
+    /** The admin confirmed recording the amount above what is owed as credit. */
+    allow_credit?: boolean
 }
 
 export interface StudentFeeOverride {
@@ -132,6 +134,48 @@ export interface UpdateStudentFeeOverrideDTO {
     override_amount?: number
     reason?: string
     is_active?: boolean
+}
+
+/** Today in the school's time zone (Libya), YYYY-MM-DD: due dates and overdue are calendar days. */
+export function schoolToday(now = new Date()): string {
+  return new Intl.DateTimeFormat('en-CA', { timeZone: 'Africa/Tripoli' }).format(now)
+}
+
+/** Status of a fee from its amounts and due date (overdue is unpaid and past due). */
+export function feeStatusOf(finalAmount: number, paid: number, dueDate: string | null | undefined, today = schoolToday()): 'paid' | 'partial' | 'pending' | 'overdue' {
+  if (paid + MONEY_EPS >= Number(finalAmount || 0)) return 'paid'
+  if (dueDate && String(dueDate).slice(0, 10) < today) return 'overdue'
+  return paid > MONEY_EPS ? 'partial' : 'pending'
+}
+
+/**
+ * Per-school sequential receipt numbers (RP-2026-000001), from the counter in
+ * finance_receipts_audit.sql (auditors expect sequential numbers, issue 15). Before that migration
+ * the previous random number is used.
+ */
+export async function nextReceiptNumber(schoolId: string, kind: 'RP' | 'RF'): Promise<string> {
+  const year = new Date().getFullYear()
+  const { data, error } = await supabase.rpc('next_receipt_number', { p_school_id: schoolId, p_kind: kind, p_year: year })
+  if (!error && (typeof data === 'number' || typeof data === 'string') && Number(data) > 0) {
+    return `${kind}-${year}-${String(data).padStart(6, '0')}`
+  }
+  return `${kind}-${crypto.randomUUID().split('-')[0]}`
+}
+
+/** A manual receipt number is unique within a school (issue 29). */
+async function assertManualReceiptFree(schoolId: string, manual: string | null | undefined, exceptPaymentId?: string) {
+  const n = (manual ?? '').trim()
+  if (!n) return
+  let q = supabase
+    .from('fee_payments')
+    .select('id, student_fees!inner(school_id)')
+    .eq('manual_receipt_number', n)
+    .eq('student_fees.school_id', schoolId)
+    .limit(1)
+  if (exceptPaymentId) q = q.neq('id', exceptPaymentId)
+  const { data, error } = await q
+  if (error) throw new Error(`Failed to check the manual receipt number: ${error.message}`)
+  if (data && data.length) throw new MoneyError(400, `The manual receipt number ${n} is already used`, 'duplicate_manual_receipt', { manual_receipt_number: n })
 }
 
 class FeesService {
@@ -645,8 +689,19 @@ class FeesService {
         }
 
         if (search) {
-            // Search by student_number only at database level, frontend will handle name filtering
-            query = query.ilike('student_number', `%${search}%`)
+            // Number or name: the frontend's name filter only saw the current page, so a student
+            // past the first page could not be found by name.
+            const term = String(search).replace(/[%,()*]/g, ' ').trim()
+            if (term) {
+                const [byNumber, byName] = await Promise.all([
+                    supabase.from('students').select('id').eq('school_id', schoolId).ilike('student_number', `%${term}%`).limit(300),
+                    supabase.from('students').select('id, profiles!inner(first_name, last_name)').eq('school_id', schoolId)
+                        .or(`first_name.ilike.%${term}%,last_name.ilike.%${term}%`, { referencedTable: 'profiles' }).limit(300),
+                ])
+                const ids = [...new Set([...(byNumber.data || []), ...(byName.data || [])].map((r: any) => r.id))]
+                if (!ids.length) return { data: [], total: 0 }
+                query = query.in('id', ids)
+            }
         }
 
         query = query.range(offset, offset + limit - 1)
@@ -664,7 +719,7 @@ class FeesService {
     async getStudentInfo(studentId: string, schoolId: string): Promise<any> {
         const { data, error } = await supabase
             .from('students')
-            .select('id, student_number, profiles(first_name, last_name)')
+            .select('id, student_number, profiles(first_name, last_name), grade:grade_levels!grade_level_id(name), section:sections!section_id(name)')
             .eq('id', studentId)
             .eq('school_id', schoolId)
             .single()
@@ -676,11 +731,15 @@ class FeesService {
             ? data.profiles[0]
             : data?.profiles
 
+        // Grade and section are printed on the receipt (issue 22).
+        const one = (v: any) => (Array.isArray(v) ? v[0] : v)
         return {
             id: data.id,
             student_number: data.student_number,
             first_name: profileData?.first_name || '',
-            last_name: profileData?.last_name || ''
+            last_name: profileData?.last_name || '',
+            grade_name: one((data as any).grade)?.name ?? null,
+            section_name: one((data as any).section)?.name ?? null,
         }
     }
 
@@ -709,6 +768,7 @@ class FeesService {
             `)
             .eq('school_id', schoolId)
             .order('student_number')
+            .order('id')
 
         if (gradeIds && gradeIds.length > 0) {
             studentsQuery = studentsQuery.in('grade_level_id', gradeIds) as any
@@ -717,34 +777,45 @@ class FeesService {
             studentsQuery = studentsQuery.in('section_id', sectionIds) as any
         }
 
-        const { data: students } = await studentsQuery
-        if (!students || students.length === 0) return []
-
-        const studentIds = students.map((s: any) => s.id)
+        // Everything is read by school, 1,000 rows at a time, and errors are raised: the student-id
+        // and fee-id lists used before made the request URL too long for a whole school, so the
+        // page silently showed «No payments found» (issue 8).
+        const readAll = async <T,>(page: (from: number, to: number) => PromiseLike<{ data: T[] | null; error: any }>): Promise<T[]> => {
+            const out: T[] = []
+            for (let from = 0; ; from += 1000) {
+                const { data, error } = await page(from, from + 999)
+                if (error) throw new Error(`Failed to load payments: ${error.message}`)
+                out.push(...(data || []))
+                if (!data || data.length < 1000) return out
+            }
+        }
+        const students = await readAll<any>((from, to) => (studentsQuery as any).range(from, to))
+        if (students.length === 0) return []
+        const inScope = new Set(students.map((s: any) => s.id))
 
         // final_amount/amount_paid are pulled here (not just id/student_id) so we can also
         // surface each student's current outstanding balance alongside their payment history —
         // used by the printed receipt to show "remaining balance", not just what was paid.
-        const { data: fees } = await supabase
+        const fees = (await readAll<any>((from, to) => supabase
             .from('student_fees')
             .select('id, student_id, final_amount, amount_paid')
             .eq('school_id', schoolId)
-            .in('student_id', studentIds)
+            .order('id')
+            .range(from, to))).filter((f: any) => inScope.has(f.student_id))
 
-        if (!fees || fees.length === 0) {
+        if (fees.length === 0) {
             return students.map((s: any) => ({ ...s, payments: [], balance: 0 }))
         }
 
-        const feeIds = fees.map((f: any) => f.id)
         const feeToStudent = new Map(fees.map((f: any) => [f.id, f.student_id]))
 
         const balanceByStudent = new Map<string, number>()
         fees.forEach((f: any) => {
             const bal = Number(f.final_amount || 0) - Number(f.amount_paid || 0)
-            balanceByStudent.set(f.student_id, (balanceByStudent.get(f.student_id) || 0) + bal)
+            balanceByStudent.set(f.student_id, roundMoney((balanceByStudent.get(f.student_id) || 0) + bal))
         })
 
-        const { data: payments } = await supabase
+        const payments = await readAll<any>((from, to) => supabase
             .from('fee_payments')
             .select(`
                 id,
@@ -755,14 +826,19 @@ class FeesService {
                 comment,
                 is_lunch_payment,
                 receipt_number,
+                manual_receipt_number,
+                refund_of,
                 created_at,
-                created_by_profile:created_by(first_name, last_name)
+                created_by_profile:created_by(first_name, last_name),
+                student_fees!inner(school_id)
             `)
-            .in('student_fee_id', feeIds)
+            .eq('student_fees.school_id', schoolId)
             .order('payment_date', { ascending: false })
+            .order('id')
+            .range(from, to))
 
         const studentPayments = new Map<string, any[]>()
-        payments?.forEach((p: any) => {
+        payments.forEach(({ student_fees: _sf, ...p }: any) => {
             const studentId = feeToStudent.get(p.student_fee_id)
             if (studentId) {
                 if (!studentPayments.has(studentId)) studentPayments.set(studentId, [])
@@ -843,92 +919,134 @@ class FeesService {
     }
 
     /**
-     * Record a direct payment for a student (creates or finds fee record)
+     * Record a payment for a student (finance test report, issues 1, 2, 10).
+     * - The amount must be above zero and at most what the student owes, unless the admin confirms
+     *   the extra as credit (`allow_credit`, 409 `overpayment` with the outstanding amount otherwise).
+     * - It is spread over the open fees, oldest due date first (it used to land on the newest fee
+     *   row, which went negative while older fees stayed unpaid); every row shares one receipt.
+     * - Credit goes on the newest fee. Lunch payments keep the previous behaviour (newest fee).
+     * - A student with no fee gets a general fee of the current academic year (not "2026").
      */
     async recordDirectPayment(schoolId: string, payment: DirectPaymentDTO): Promise<any> {
-        // Find or create a general fee record for this student
-        let { data: existingFee, error: feeError } = await supabase
+        const amount = roundMoney(Number(payment.amount))
+        if (!Number.isFinite(amount) || amount <= 0) {
+            throw new MoneyError(400, 'Amount must be greater than zero', 'invalid_amount')
+        }
+        await assertManualReceiptFree(schoolId, payment.manual_receipt_number)
+
+        const { data: feeRows, error: feeError } = await supabase
             .from('student_fees')
-            .select('*')
+            .select('id, final_amount, amount_paid, status, due_date, created_at')
             .eq('student_id', payment.student_id)
             .eq('school_id', schoolId)
-            .order('created_at', { ascending: false })
-            .limit(1)
-            .single()
+        if (feeError) throw new Error(`Failed to find student fee: ${feeError.message}`)
 
-        if (feeError && feeError.code !== 'PGRST116') {
-            // Not a "no rows" error
-            throw new Error(`Failed to find student fee: ${feeError.message}`)
+        const fees = ((feeRows || []) as any[]).filter((f) => f.status !== 'waived')
+        // Oldest due date first; fees without a due date after dated ones; then by creation.
+        const byAge = [...fees].sort((a, b) =>
+            String(a.due_date ?? '9999').localeCompare(String(b.due_date ?? '9999')) || String(a.created_at).localeCompare(String(b.created_at)))
+        const newest = [...fees].sort((a, b) => String(b.created_at).localeCompare(String(a.created_at)))[0]
+        const owed = (f: any) => Math.max(0, roundMoney(Number(f.final_amount || 0) - Number(f.amount_paid || 0)))
+        const outstanding = roundMoney(byAge.reduce((sum, f) => sum + owed(f), 0))
+
+        const lunch = !!payment.is_lunch_payment
+        if (!lunch && amount > outstanding + MONEY_EPS && !payment.allow_credit) {
+            throw new MoneyError(409, `The payment (${amount}) is larger than the outstanding balance (${outstanding})`, 'overpayment', { outstanding, amount })
         }
 
-        if (!existingFee) {
-            // Determine a default fee_structure for the school (use first available)
-            let defaultStructureId: string | null = null
-            const { data: structs, error: structErr } = await supabase
-                .from('fee_structures')
-                .select('id')
-                .eq('school_id', schoolId)
-                .limit(1)
-
-            if (!structErr && Array.isArray(structs) && structs.length > 0) {
-                defaultStructureId = structs[0].id
+        // Which fee rows receive how much.
+        const parts: { feeId: string; amount: number }[] = []
+        let remaining = amount
+        if (!lunch) {
+            for (const f of byAge) {
+                if (remaining <= MONEY_EPS) break
+                const take = roundMoney(Math.min(owed(f), remaining))
+                if (take > MONEY_EPS) {
+                    parts.push({ feeId: f.id, amount: take })
+                    remaining = roundMoney(remaining - take)
+                }
             }
-
-            // Create a new "general" student fee record
-            const insertObj: any = {
-                school_id: schoolId,
-                student_id: payment.student_id,
-                academic_year: new Date().getFullYear().toString(),
-                base_amount: 0,
-                sibling_discount: 0,
-                custom_discount: 0,
-                late_fee_applied: 0,
-                final_amount: 0,
-                amount_paid: 0,
-                status: 'pending',
-                due_date: new Date().toISOString()
-            }
-            if (defaultStructureId) {
-                insertObj.fee_structure_id = defaultStructureId
-            }
-
-            const { data: newFee, error: createError } = await supabase
-                .from('student_fees')
-                .insert(insertObj)
-                .select()
-                .single()
-
-            if (createError) throw new Error(`Failed to create student fee: ${createError.message}`)
-            existingFee = newFee
+        }
+        if (remaining > MONEY_EPS) {
+            let target = newest
+            if (!target) target = await this.createGeneralFee(schoolId, payment.student_id)
+            const same = parts.find((p) => p.feeId === target.id)
+            if (same) same.amount = roundMoney(same.amount + remaining)
+            else parts.push({ feeId: target.id, amount: remaining })
         }
 
-        if (existingFee.status === 'waived') throw new Error('Cannot record payment against a waived fee')
-
-        // Record the payment
-        const receipt = payment.receipt_number || `RP-${crypto.randomUUID().split('-')[0]}`
+        const receipt = payment.receipt_number || await nextReceiptNumber(schoolId, 'RP')
+        const rows = parts.map((p) => ({
+            school_id: schoolId,
+            student_fee_id: p.feeId,
+            amount: p.amount,
+            payment_method: payment.payment_method || 'cash',
+            payment_date: paymentDateValue(payment.payment_date),
+            comment: payment.comment,
+            is_lunch_payment: lunch,
+            file_url: payment.file_url,
+            receipt_number: receipt,
+            created_by: payment.created_by,
+            manual_receipt_number: payment.manual_receipt_number || null,
+        }))
         const { data, error } = await supabase
             .from('fee_payments')
-            .insert({
-                school_id: schoolId,
-                student_fee_id: existingFee.id,
-                amount: payment.amount,
-                payment_method: payment.payment_method || 'cash',
-                payment_date: payment.payment_date || new Date().toISOString(),
-                comment: payment.comment,
-                is_lunch_payment: payment.is_lunch_payment || false,
-                file_url: payment.file_url,
-                receipt_number: receipt,
-                created_by: payment.created_by,
-                manual_receipt_number: payment.manual_receipt_number || null
-            })
+            .insert(rows)
             .select(`
                 *,
                 created_by_profile:created_by(first_name, last_name)
             `)
-            .single()
 
         if (error) throw new Error(`Failed to record payment: ${error.message}`)
-        return data
+        // Same arithmetic path as edits and refunds (also sets overdue/paid correctly).
+        for (const p of parts) await this.recomputeFeeBalance(p.feeId, schoolId)
+        const list = (data || []) as any[]
+        return { ...(list[0] ?? {}), amount, allocations: list.map((r) => ({ id: r.id, student_fee_id: r.student_fee_id, amount: Number(r.amount) })) }
+    }
+
+    /** A general fee for a payment of a student with no fee yet (current academic year). */
+    private async createGeneralFee(schoolId: string, studentId: string): Promise<any> {
+        let defaultStructureId: string | null = null
+        const { data: structs, error: structErr } = await supabase
+            .from('fee_structures')
+            .select('id')
+            .eq('school_id', schoolId)
+            .limit(1)
+        if (!structErr && Array.isArray(structs) && structs.length > 0) defaultStructureId = structs[0].id
+
+        // The year is the academic year name ("2026-2027"), like generated fees: accounting
+        // filters by it, so "2026" left these payments out of every accounting total (issue 5).
+        const academicYear = (await this.currentAcademicYearName(schoolId)) ?? String(new Date().getFullYear())
+        const insertObj: any = {
+            school_id: schoolId,
+            student_id: studentId,
+            academic_year: academicYear,
+            base_amount: 0,
+            sibling_discount: 0,
+            custom_discount: 0,
+            late_fee_applied: 0,
+            final_amount: 0,
+            amount_paid: 0,
+            status: 'pending',
+            due_date: schoolToday(),
+        }
+        if (defaultStructureId) insertObj.fee_structure_id = defaultStructureId
+        const { data: newFee, error: createError } = await supabase
+            .from('student_fees')
+            .insert(insertObj)
+            .select()
+            .single()
+        if (createError) throw new Error(`Failed to create student fee: ${createError.message}`)
+        return newFee
+    }
+
+    /** Name of the current academic year of the school's main school ("2026-2027"), or null. */
+    private async currentAcademicYearName(schoolId: string): Promise<string | null> {
+        const { data: school } = await supabase.from('schools').select('parent_school_id').eq('id', schoolId).maybeSingle()
+        const ids = [...new Set([school?.parent_school_id, schoolId].filter(Boolean) as string[])]
+        const { data } = await supabase.from('academic_years').select('name, school_id').in('school_id', ids).eq('is_current', true)
+        const rows = (data || []) as any[]
+        return (rows.find((r) => r.school_id === school?.parent_school_id) ?? rows[0])?.name ?? null
     }
 
     /**
@@ -950,15 +1068,17 @@ class FeesService {
 
         const { data: fee, error: feeError } = await supabase
             .from('student_fees')
-            .select('final_amount')
+            .select('final_amount, due_date, status')
             .eq('id', studentFeeId)
             .eq('school_id', schoolId)
             .single()
 
         if (feeError || !fee) throw new Error('Failed to recompute fee balance: student fee not found')
 
-        const totalPaid = round2((payments || []).reduce((sum, p: any) => sum + Number(p.amount || 0), 0))
-        const status = totalPaid >= fee.final_amount ? 'paid' : totalPaid > 0 ? 'partial' : 'pending'
+        const totalPaid = roundMoney((payments || []).reduce((sum, p: any) => sum + Number(p.amount || 0), 0))
+        // Unpaid and past due stays overdue (a payment used to reset it to pending, issue 3);
+        // a waived fee stays waived.
+        const status = fee.status === 'waived' ? 'waived' : feeStatusOf(Number(fee.final_amount), totalPaid, fee.due_date)
 
         const { error: updateError } = await supabase
             .from('student_fees')
@@ -1043,10 +1163,10 @@ class FeesService {
                 student_fee_id: original.student_fee_id,
                 amount: -refundAmount,
                 payment_method: original.payment_method || 'cash',
-                payment_date: opts.payment_date || new Date().toISOString(),
+                payment_date: paymentDateValue(opts.payment_date),
                 comment: opts.comment || null,
                 is_lunch_payment: original.is_lunch_payment || false,
-                receipt_number: `RF-${crypto.randomUUID().split('-')[0]}`,
+                receipt_number: await nextReceiptNumber(original.school_id || schoolId, 'RF'),
                 created_by: opts.created_by,
                 refund_of: paymentId,
             })
@@ -1065,7 +1185,10 @@ class FeesService {
     }
 
     /**
-     * Update a payment
+     * Update a payment (issue 28). A changed amount needs `confirm_amount_change` (409
+     * `confirm_amount_change` with the old and new amount otherwise), may not raise what the
+     * student paid above what they owe unless `allow_credit`, and is written to the payment audit
+     * (old/new amount and date, who, why). A payment date is a calendar day (no time-zone shift).
      */
     async updatePayment(
         paymentId: string,
@@ -1079,11 +1202,55 @@ class FeesService {
             receipt_number?: string
             payment_method?: string
             manual_receipt_number?: string
-        }
+        },
+        opts: { confirmAmountChange?: boolean; allowCredit?: boolean; reason?: string | null; changedBy?: string | null } = {}
     ): Promise<any> {
+        const { data: before, error: beforeError } = await supabase
+            .from('fee_payments')
+            .select('id, amount, payment_date, manual_receipt_number, student_fee_id, refund_of')
+            .eq('id', paymentId)
+            .eq('school_id', schoolId)
+            .single()
+        if (beforeError || !before) throw new Error('Payment not found')
+
+        const patch: Record<string, unknown> = { ...updates }
+        if (updates.payment_date !== undefined) patch.payment_date = paymentDateValue(updates.payment_date)
+
+        const oldAmount = Number(before.amount)
+        const newAmount = updates.amount === undefined ? oldAmount : roundMoney(Number(updates.amount))
+        const amountChanged = Math.abs(newAmount - oldAmount) > MONEY_EPS
+        if (updates.amount !== undefined) {
+            if (!Number.isFinite(newAmount) || (newAmount <= 0 && !before.refund_of)) {
+                throw new MoneyError(400, 'Amount must be greater than zero', 'invalid_amount')
+            }
+            patch.amount = newAmount
+        }
+        if (amountChanged && !opts.confirmAmountChange) {
+            throw new MoneyError(409, `Confirm the amount change from ${oldAmount} to ${newAmount}`, 'confirm_amount_change', { old_amount: oldAmount, new_amount: newAmount })
+        }
+        if (amountChanged && newAmount > oldAmount) {
+            const { data: fee } = await supabase.from('student_fees').select('student_id').eq('id', before.student_fee_id).maybeSingle()
+            if (fee?.student_id) {
+                const { data: studentFees } = await supabase
+                    .from('student_fees')
+                    .select('final_amount, amount_paid, status')
+                    .eq('student_id', fee.student_id)
+                    .eq('school_id', schoolId)
+                const outstanding = roundMoney(((studentFees || []) as any[])
+                    .filter((f) => f.status !== 'waived')
+                    .reduce((sum, f) => sum + Math.max(0, Number(f.final_amount || 0) - Number(f.amount_paid || 0)), 0))
+                if (newAmount - oldAmount > outstanding + MONEY_EPS && !opts.allowCredit) {
+                    throw new MoneyError(409, `The new amount is larger than the outstanding balance (${outstanding})`, 'overpayment', { outstanding, amount: newAmount - oldAmount })
+                }
+            }
+        }
+        if (updates.manual_receipt_number !== undefined && updates.manual_receipt_number !== before.manual_receipt_number) {
+            await assertManualReceiptFree(schoolId, updates.manual_receipt_number, paymentId)
+        }
+
         const { data, error } = await supabase
             .from('fee_payments')
-            .update({ ...updates })
+            .update(patch)
             .eq('id', paymentId)
             .eq('school_id', schoolId)
             .select(`
@@ -1096,6 +1263,24 @@ class FeesService {
 
         if (data?.student_fee_id) {
             await this.recomputeFeeBalance(data.student_fee_id, schoolId)
+        }
+
+        const dateChanged = patch.payment_date !== undefined && String(patch.payment_date).slice(0, 10) !== String(before.payment_date ?? '').slice(0, 10)
+        if (amountChanged || dateChanged) {
+            // Audit trail of money edits; missing table (before the migration) is not an error.
+            const { error: auditError } = await supabase.from('fee_payment_audit').insert({
+                school_id: schoolId,
+                payment_id: paymentId,
+                changed_by: opts.changedBy ?? null,
+                old_amount: oldAmount,
+                new_amount: newAmount,
+                old_payment_date: before.payment_date,
+                new_payment_date: patch.payment_date ?? before.payment_date,
+                reason: opts.reason ?? null,
+            })
+            if (auditError && !/does not exist|schema cache|PGRST205|42P01/i.test(`${auditError.code} ${auditError.message}`)) {
+                console.error('fee_payment_audit insert failed:', auditError.message)
+            }
         }
 
         return data
@@ -1227,24 +1412,29 @@ class FeesService {
     // ==========================================
 
     async getFeeDashboardStats(schoolId: string, academicYear?: string): Promise<any> {
-        let query = supabase
-            .from('student_fees')
-            .select('status, final_amount, amount_paid')
-            .eq('school_id', schoolId)
-
-        if (academicYear) {
-            query = query.eq('academic_year', academicYear)
+        // Every fee of the school, read 1,000 at a time (one read stopped at 1,000 rows).
+        const data: any[] = []
+        for (let from = 0; ; from += 1000) {
+            let query = supabase
+                .from('student_fees')
+                .select('id, status, final_amount, amount_paid, due_date')
+                .eq('school_id', schoolId)
+                .order('id')
+                .range(from, from + 999)
+            if (academicYear) query = query.eq('academic_year', academicYear)
+            const { data: page, error } = await query
+            if (error) throw new Error(`Failed to get fee stats: ${error.message}`)
+            data.push(...(page || []))
+            if (!page || page.length < 1000) break
         }
-
-        const { data, error } = await query
-
-        if (error) throw new Error(`Failed to get fee stats: ${error.message}`)
 
         const stats = {
             total_fees: 0,
             total_collected: 0,
             total_pending: 0,
             total_overdue: 0,
+            /** Paid above what was owed (credit), shown apart instead of lowering the pending total. */
+            total_credit: 0,
             counts: {
                 pending: 0,
                 partial: 0,
@@ -1254,18 +1444,27 @@ class FeesService {
             }
         }
 
-        data?.forEach((fee: any) => {
-            stats.total_fees += fee.final_amount
-            stats.total_collected += fee.amount_paid
-            stats.counts[fee.status as keyof typeof stats.counts]++
-
-            if (fee.status === 'pending' || fee.status === 'partial') {
-                stats.total_pending += fee.final_amount - fee.amount_paid
-            }
-            if (fee.status === 'overdue') {
-                stats.total_overdue += fee.final_amount - fee.amount_paid
-            }
+        const today = schoolToday()
+        data.forEach((fee: any) => {
+            const finalAmount = Number(fee.final_amount || 0)
+            const paid = Number(fee.amount_paid || 0)
+            // Collected is net: refunds are negative payment rows already inside amount_paid.
+            stats.total_fees += finalAmount
+            stats.total_collected += paid
+            // Overdue is derived from the due date (a stored status only became «overdue» with
+            // late fees switched on, so the card showed 0, issue 3).
+            const status = fee.status === 'waived' ? 'waived' : feeStatusOf(finalAmount, paid, fee.due_date, today)
+            stats.counts[status as keyof typeof stats.counts]++
+            const owed = roundMoney(finalAmount - paid)
+            if (status === 'pending' || status === 'partial') stats.total_pending += Math.max(0, owed)
+            if (status === 'overdue') stats.total_overdue += Math.max(0, owed)
+            if (status !== 'waived' && owed < -MONEY_EPS) stats.total_credit += -owed
         })
+        stats.total_fees = roundMoney(stats.total_fees)
+        stats.total_collected = roundMoney(stats.total_collected)
+        stats.total_pending = roundMoney(stats.total_pending)
+        stats.total_overdue = roundMoney(stats.total_overdue)
+        stats.total_credit = roundMoney(stats.total_credit)
 
         return stats
     }
@@ -1828,8 +2027,11 @@ class FeesService {
             if (adjustment.customDiscount < 0) {
                 throw new Error('Discount amount must not be negative')
             }
-            if (adjustment.customDiscount > fee.base_amount) {
-                throw new Error('Discount amount must not exceed the fee base amount')
+            // At most what is still owed on this fee (it was capped at the base amount, so a 700
+            // discount on 649.44 outstanding left a hidden credit of −50.56, issue 25).
+            const outstanding = roundMoney(Number(fee.final_amount || 0) - Number(fee.amount_paid || 0))
+            if (adjustment.customDiscount > Math.max(0, outstanding) + MONEY_EPS) {
+                throw new MoneyError(400, `The discount cannot exceed the outstanding balance (${Math.max(0, outstanding)})`, 'discount_over_outstanding', { outstanding: Math.max(0, outstanding) })
             }
         }
 
@@ -1880,6 +2082,13 @@ class FeesService {
             .single()
 
         if (updateError) throw new Error(`Failed to adjust fee: ${updateError.message}`)
+
+        // A new final amount changes the status too (it kept «partial» with nothing left to pay).
+        if (updates.final_amount !== undefined && updatedFee.status !== 'waived') {
+            await this.recomputeFeeBalance(feeId, schoolId)
+            const { data: fresh } = await supabase.from('student_fees').select('*').eq('id', feeId).single()
+            if (fresh) Object.assign(updatedFee, fresh)
+        }
 
         // Log the adjustment for audit
         const { error: adjustmentLogError } = await supabase.from('fee_adjustments').insert({
@@ -2179,13 +2388,26 @@ class FeesService {
         if (gradeLevelIds && gradeLevelIds.length > 0) query = query.in('students.grade_level_id', gradeLevelIds)
         if (sectionIds && sectionIds.length > 0) query = query.in('students.section_id', sectionIds)
         if (feeMonth) query = query.like('fee_month', `%-${feeMonth}`)
-        if (status) query = query.eq('status', status)
+        if (status) {
+            // Status filters follow the due date (a stored «overdue» only came from late fees).
+            const today = schoolToday()
+            const notDue = `due_date.gte.${today},due_date.is.null`
+            if (status === 'overdue') query = query.in('status', ['pending', 'partial', 'overdue']).lt('due_date', today)
+            else if (status === 'pending') query = query.in('status', ['pending', 'overdue']).lte('amount_paid', 0).or(notDue)
+            else if (status === 'partial') query = query.in('status', ['partial', 'overdue']).gt('amount_paid', 0).or(notDue)
+            else query = query.eq('status', status)
+        }
 
         const { data, error, count } = await query
 
         if (error) throw new Error(`Failed to get fees by grade: ${error.message}`)
 
-        return { data: data || [], total: count || 0 }
+        const today = schoolToday()
+        const rows = (data || []).map((f: any) => ({
+            ...f,
+            status: f.status === 'waived' ? 'waived' : feeStatusOf(Number(f.final_amount || 0), Number(f.amount_paid || 0), f.due_date, today),
+        }))
+        return { data: rows, total: count || 0 }
     }
 
     // ==========================================

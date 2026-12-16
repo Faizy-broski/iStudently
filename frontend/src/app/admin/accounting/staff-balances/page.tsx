@@ -52,6 +52,42 @@ const getYears = () => {
     }))
 }
 
+/** yyyy-mm-dd → yyyymm, the salary-record period key. */
+const periodOf = (date?: string) => {
+    if (!date) return null
+    const [y, m] = date.split('-').map(Number)
+    return y && m ? y * 100 + m : null
+}
+
+/**
+ * Salary records of the selected period only (finance test report): "Total due" summed every
+ * month ever generated while the period filtered only manual payments. A period inside one
+ * year (or month) is narrowed on the server; the month range is applied here. Every page is read.
+ */
+async function fetchSalaryRecordsForPeriod(schoolId: string, campusId: string, startDate?: string, endDate?: string) {
+    const startP = periodOf(startDate)
+    const endP = periodOf(endDate)
+    const sameYear = startP !== null && endP !== null && Math.floor(startP / 100) === Math.floor(endP / 100)
+    const sameMonth = sameYear && startP === endP
+    const all: salaryApi.SalaryRecord[] = []
+    for (let page = 1; page <= 100; page++) {
+        const res = await salaryApi.getSalaryRecords(schoolId, {
+            campus_id: campusId,
+            limit: 1000,
+            page,
+            ...(sameYear ? { year: Math.floor(startP! / 100) } : {}),
+            ...(sameMonth ? { month: startP! % 100 } : {}),
+        })
+        const rows = res.data || []
+        all.push(...rows)
+        if (page >= (Number(res.pagination?.totalPages) || 1) || rows.length === 0) break
+    }
+    return all.filter(r => {
+        const p = Number(r.year) * 100 + Number(r.month)
+        return (startP === null || p >= startP) && (endP === null || p <= endP)
+    })
+}
+
 interface StaffBalance {
     staff_id: string
     staff_name: string
@@ -93,8 +129,8 @@ export default function StaffBalancesPage() {
     )
 
     const { data: salaryRecordsData, isLoading: salariesLoading } = useSWR(
-        schoolId && campusId ? ['salary-records-balances', campusId] : null,
-        () => salaryApi.getSalaryRecords(schoolId!, { campus_id: campusId!, limit: 1000 }),
+        schoolId && campusId ? ['salary-records-balances', campusId, appliedFilters.startDate, appliedFilters.endDate] : null,
+        async () => ({ data: await fetchSalaryRecordsForPeriod(schoolId!, campusId!, appliedFilters.startDate, appliedFilters.endDate) }),
         { revalidateOnFocus: false }
     )
 
@@ -232,7 +268,7 @@ export default function StaffBalancesPage() {
                             <Select value={startMonth} onValueChange={setStartMonth}>
                                 <SelectTrigger className="w-28"><SelectValue /></SelectTrigger>
                                 <SelectContent>
-                                    <SelectItem value="N/A">N/A</SelectItem>
+                                    <SelectItem value="N/A">{tCommon('na')}</SelectItem>
                                     {MONTHS.map(m => (
                                         <SelectItem key={m.value} value={m.value}>{tCommon(`months.${m.monthKey}`)}</SelectItem>
                                     ))}
@@ -241,7 +277,7 @@ export default function StaffBalancesPage() {
                             <Select value={startDay} onValueChange={setStartDay}>
                                 <SelectTrigger className="w-20"><SelectValue /></SelectTrigger>
                                 <SelectContent>
-                                    <SelectItem value="N/A">N/A</SelectItem>
+                                    <SelectItem value="N/A">{tCommon('na')}</SelectItem>
                                     {getDaysInMonth(startMonth === 'N/A' ? '01' : startMonth, startYear === 'N/A' ? String(today.getFullYear()) : startYear).map(d => (
                                         <SelectItem key={d.value} value={d.value}>{d.label}</SelectItem>
                                     ))}
@@ -250,7 +286,7 @@ export default function StaffBalancesPage() {
                             <Select value={startYear} onValueChange={setStartYear}>
                                 <SelectTrigger className="w-24"><SelectValue /></SelectTrigger>
                                 <SelectContent>
-                                    <SelectItem value="N/A">N/A</SelectItem>
+                                    <SelectItem value="N/A">{tCommon('na')}</SelectItem>
                                     {getYears().map(y => (
                                         <SelectItem key={y.value} value={y.value}>{y.label}</SelectItem>
                                     ))}

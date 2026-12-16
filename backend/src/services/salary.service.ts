@@ -500,6 +500,19 @@ class SalaryService {
         const totalDeductions = fixedDeductions + totalDeduction + advanceDeduction + monthlyDeduction
         const netSalary = structure.base_salary + totalAllowances + attendanceBonus + monthlyBonus - totalDeductions
 
+        // An approved or paid month is never rewritten (regenerating reset it to «pending» and
+        // replaced its amounts, e.g. the payroll job's retry on the 5th).
+        const { data: existingRecord } = await supabase
+            .from('salary_records')
+            .select('id, status')
+            .eq('staff_id', staffId)
+            .eq('month', month)
+            .eq('year', year)
+            .maybeSingle()
+        if (existingRecord && ['approved', 'paid'].includes(String(existingRecord.status))) {
+            throw new Error(`The ${month}/${year} salary is already ${existingRecord.status}; it is not regenerated`)
+        }
+
         // Create salary record
         const { data: salaryRecord, error } = await supabase
             .from('salary_records')
@@ -627,9 +640,11 @@ class SalaryService {
         })
     }
 
-    async generateBulkSalaries(schoolId: string, month: number, year: number, campusId?: string): Promise<{ success: number; failed: number; errors: string[] }> {
-        // Get all staff with salary structures, filtered by campus if provided
-        const structures = await this.getAllSalaryStructures(schoolId, campusId)
+    async generateBulkSalaries(schoolId: string, month: number, year: number, campusId?: string, onlyStaffIds?: Set<string>): Promise<{ success: number; failed: number; errors: string[] }> {
+        // Get all staff with salary structures, filtered by campus if provided (and, for the
+        // payroll job's catch-up, only the staff who have no record for the month yet)
+        const structures = (await this.getAllSalaryStructures(schoolId, campusId))
+            .filter((s: any) => !onlyStaffIds || onlyStaffIds.has(s.staff_id))
 
         let success = 0
         let failed = 0

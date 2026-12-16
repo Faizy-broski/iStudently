@@ -12,6 +12,8 @@ export interface FeeDashboard {
   total_collected: number
   total_pending: number
   total_overdue: number
+  /** Paid above what was owed (credit balances). */
+  total_credit?: number
   counts: Record<StudentFeeStatus, number>
 }
 
@@ -109,6 +111,40 @@ export interface RecordPaymentInput {
   receipt_number?: string
   /** Attachment URL from media.uploadAttachment. */
   file_url?: string
+  /** Accept an amount above what the student owes (the extra becomes credit); else 409 `overpayment`. */
+  allow_credit?: boolean
+}
+
+/**
+ * Edit of a payment. A changed amount needs `confirm_amount_change` (else 409 `confirm_amount_change`
+ * with `details.old_amount/new_amount`); raising it above what is owed needs `allow_credit` (else 409 `overpayment`).
+ */
+export interface UpdatePaymentInput {
+  amount?: number
+  /** YYYY-MM-DD */
+  payment_date?: string
+  comment?: string | null
+  is_lunch_payment?: boolean
+  payment_method?: PaymentMethod
+  manual_receipt_number?: string | null
+  file_url?: string
+  confirm_amount_change?: boolean
+  allow_credit?: boolean
+  /** Why the amount changed (payment audit log). */
+  reason?: string
+}
+
+/** `errorData.details` of a refused fee write, by `code`. */
+export interface FeeErrorDetails {
+  /** overpayment, discount_over_outstanding */
+  outstanding?: number
+  /** overpayment */
+  amount?: number
+  /** confirm_amount_change */
+  old_amount?: number
+  new_amount?: number
+  /** duplicate_manual_receipt */
+  manual_receipt_number?: string
 }
 
 export interface FeeCategory {
@@ -247,15 +283,12 @@ export function adminFeesApi(api: ApiClient) {
       ),
     /** All payments of one student with totals (fees billed, paid, balance). */
     ledger: (campusId: string, studentId: string) => api.get<StudentLedger>(`/fees/payments/student/${id(studentId)}${qs({ school_id: campusId })}`),
+    /** Spread over the student's open fees (oldest first); the response is the first row plus `amount` and `allocations`. */
     recordPayment: (campusId: string, input: RecordPaymentInput) => api.post<StudentPayment>('/fees/payments/record', { ...input, school_id: campusId }),
     refundPayment: (campusId: string, paymentId: string, amount: number, comment?: string) =>
       api.post<StudentPayment>(`/fees/payments/${id(paymentId)}/refund`, { school_id: campusId, amount, comment: comment || undefined }),
     /** Edit a payment (amount, date, method, comment, lunch, MRN) or set its attachment. */
-    updatePayment: (
-      campusId: string,
-      paymentId: string,
-      patch: Partial<{ amount: number; payment_date: string; comment: string | null; is_lunch_payment: boolean; payment_method: PaymentMethod; manual_receipt_number: string | null; file_url: string }>,
-    ) => api.put<StudentPayment>(`/fees/payments/${id(paymentId)}`, { ...patch, school_id: campusId }),
+    updatePayment: (campusId: string, paymentId: string, patch: UpdatePaymentInput) => api.put<StudentPayment>(`/fees/payments/${id(paymentId)}`, { ...patch, school_id: campusId }),
     deletePayment: (campusId: string, paymentId: string) => api.del<void>(`/fees/payments/${id(paymentId)}${qs({ school_id: campusId })}`),
     categories: (campusId: string) => api.get<FeeCategory[]>(`/fees/categories${qs({ school_id: campusId })}`),
     createCategory: (campusId: string, input: FeeCategoryInput) => api.post<FeeCategory>('/fees/categories', { ...input, school_id: campusId }),
@@ -319,7 +352,7 @@ export function adminFeesApi(api: ApiClient) {
     /** One fee record with its payments. */
     studentFee: (campusId: string, feeId: string) => api.get<StudentFeeDetail>(`/fees/students/${id(feeId)}${qs({ school_id: campusId })}`),
     adjustments: (campusId: string, feeId: string) => api.get<FeeAdjustment[]>(`/fees/${id(feeId)}/adjustments${qs({ school_id: campusId })}`),
-    /** Discount, remove/reduce late fee or waive; the reason goes to the audit log. */
+    /** Discount, remove/reduce late fee or waive; the reason goes to the audit log. A discount above the outstanding balance → 400 `discount_over_outstanding`. */
     adjust: (campusId: string, feeId: string, input: { type: FeeAdjustmentType; newLateFee?: number; customDiscount?: number; reason: string }) =>
       api.put<StudentFee>(`/fees/${id(feeId)}/adjust${qs({ school_id: campusId })}`, input),
     /** All fee overrides of one student (optionally one academic year). */

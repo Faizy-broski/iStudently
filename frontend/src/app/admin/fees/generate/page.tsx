@@ -1,6 +1,6 @@
 'use client'
 
-import { useState, useMemo, useEffect } from 'react'
+import { useState, useMemo, useEffect, useRef } from 'react'
 import { useSearchParams } from 'next/navigation'
 import useSWR from 'swr'
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from '@/components/ui/card'
@@ -9,9 +9,8 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@
 import { MultiSelectPopover } from '@/components/shared/MultiSelectPopover'
 import { Label } from '@/components/ui/label'
 import { Checkbox } from '@/components/ui/checkbox'
-import { Input } from '@/components/ui/input'
 import { Tabs, TabsContent, TabsList, TabsTrigger } from '@/components/ui/tabs'
-import { IconArrowLeft, IconFileInvoice, IconLoader2, IconUsers, IconUser } from '@tabler/icons-react'
+import { IconArrowLeft, IconFileInvoice, IconLoader2, IconUsers, IconUser, IconPrinter } from '@tabler/icons-react'
 import { toast } from 'sonner'
 import Link from 'next/link'
 import { useAuth } from '@/context/AuthContext'
@@ -21,6 +20,12 @@ import { useTranslations } from 'next-intl'
 import { guessAcademicYear } from '@/lib/utils/academic-year'
 import { Combobox, ComboboxOption } from '@/components/ui/combobox'
 import { getStudentFeeById } from '@/lib/api/fees'
+import { useDebouncedValue } from '@/hooks/useDebouncedValue'
+import { useSchoolSettings } from '@/hooks/useSchoolSettings'
+import { useFeeLabels } from '@/lib/fee-labels'
+import { jgDate, jgDateTime } from '@/lib/jahbadh-dates'
+import { openPrintPreview } from '@/lib/utils/printLayout'
+import { JgDateInput } from '@/components/jahbadh/DateInput'
 
 const API_BASE = process.env.NEXT_PUBLIC_API_URL || 'http://localhost:5000'
 
@@ -62,6 +67,34 @@ interface FeeStructureLite {
     period_number?: number | null
 }
 
+/** The fee read back for the challan print (GET /fees/students/:id). */
+interface ChallanFee {
+    id?: string
+    students?: {
+        student_number?: string
+        profiles?: { first_name?: string; father_name?: string; last_name?: string }
+    }
+    fee_breakdown?: unknown
+    base_amount?: number
+    services_amount?: number
+    sibling_discount?: number
+    custom_discount?: number
+    late_fee_applied?: number
+    final_amount?: number
+    amount_paid?: number
+    academic_year?: string
+    fee_month?: string | null
+    due_date?: string
+    status?: string
+}
+
+interface ChallanBreakdownItem {
+    category_name?: string
+    name?: string
+    category_code?: string
+    amount?: number
+}
+
 const MONTH_KEYS = [
     'january', 'february', 'march', 'april', 'may', 'june',
     'july', 'august', 'september', 'october', 'november', 'december'
@@ -70,6 +103,16 @@ const MONTH_KEYS = [
 export default function GenerateFeesPage() {
     const t = useTranslations('fees.generate')
     const tm = useTranslations('fees.months')
+    const tf = useTranslations('fees')
+    const tc = useTranslations('common')
+    const { formatCurrency } = useSchoolSettings()
+    const { statusLabel, printOptions } = useFeeLabels()
+    // Controlled tabs so the page title follows the open tab (it always said "Bulk Fee Generation").
+    const [activeTab, setActiveTab] = useState<'bulk' | 'individual'>('bulk')
+    // Last single-student fee, for the «طباعة الوصل» button (no automatic print window any more).
+    const [lastGenerated, setLastGenerated] = useState<{ id: string; data: ChallanFee | null } | null>(null)
+    // Loaded challans by fee id (read by the toast action, whose closure predates the load).
+    const challanCache = useRef<Map<string, ChallanFee>>(new Map())
     const { profile } = useAuth()
     const campusContext = useCampus()
     const selectedCampus = campusContext?.selectedCampus
@@ -115,6 +158,8 @@ export default function GenerateFeesPage() {
 
     // Individual student state
     const [studentSearch, setStudentSearch] = useState('')
+    // One request per pause in typing, not per key (300 ms).
+    const debouncedStudentSearch = useDebouncedValue(studentSearch, 300)
     const [selectedStudent, setSelectedStudent] = useState<Student | null>(null)
     const [dueDate, setDueDate] = useState('')
 
@@ -247,11 +292,11 @@ export default function GenerateFeesPage() {
     // Search students
     const [studentsMap, setStudentsMap] = useState<Record<string, Student>>({})
     const { data: searchResults, isLoading: searchLoading } = useSWR<Student[]>(
-        schoolId && studentSearch.length >= 2 ? `students-search-${schoolId}-${studentSearch}` : null,
+        schoolId && debouncedStudentSearch.length >= 2 ? `students-search-${schoolId}-${debouncedStudentSearch}` : null,
         async () => {
             const { createClient } = await import('@/lib/supabase/client')
             const token = (await createClient().auth.getSession()).data.session?.access_token
-            const res = await fetch(`${API_BASE}/students?campus_id=${schoolId}&search=${encodeURIComponent(studentSearch)}&limit=10`, {
+            const res = await fetch(`${API_BASE}/students?campus_id=${schoolId}&search=${encodeURIComponent(debouncedStudentSearch)}&limit=10`, {
                 headers: { 'Authorization': `Bearer ${token}` }
             })
             const json = await res.json()
@@ -316,7 +361,7 @@ export default function GenerateFeesPage() {
         }
 
         if (selectedCategories.length === 0) {
-            toast.error('يرجى اختيار فئة رسوم واحدة على الأقل')
+            toast.error(t('selectCategoryRequired'))
             return
         }
 
@@ -398,193 +443,136 @@ export default function GenerateFeesPage() {
             setGenerating(false)
         }
     }
-    // Direct print function after fee generation. `printWindow` must be a
-    // window handle opened synchronously on the original click (see
-    // handleIndividualGenerate) — opening it here, after several awaited
-    // fetches, is no longer considered part of the user gesture by most
-    // browsers, so they silently block it and the admin just sees the
-    // "generated" toast with no challan ever appearing.
-    const printFeeChallan = async (feeId: string, printWindow: Window | null) => {
+    // Fee challan print (finance test report): opened from the «طباعة الوصل» button/toast action after a
+    // single-student generation (no automatic popup any more), in the page language and direction,
+    // with the school logo header (openPrintPreview), the school currency and dd/mm/yyyy dates.
+    const escapeHtml = (v: unknown) => String(v ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c] ?? c))
+
+    const loadChallanFee = async (feeId: string): Promise<ChallanFee> => {
+        const { createClient } = await import('@/lib/supabase/client')
+        const token = (await createClient().auth.getSession()).data.session?.access_token
+        // Must match whichever school_id the fee was just created under (the campus-aware `schoolId`).
+        const response = await fetch(`${API_BASE}/fees/students/${feeId}?school_id=${schoolId}`, {
+            headers: { 'Authorization': `Bearer ${token}` }
+        })
+        const result = await response.json().catch(() => null)
+        if (!response.ok || !result?.success || !result.data) {
+            throw new Error(result?.error || `HTTP ${response.status}`)
+        }
+        return result.data as ChallanFee
+    }
+
+    const openChallanPrint = (feeData: ChallanFee) => {
+        const studentName = feeData.students?.profiles
+            ? [feeData.students.profiles.first_name, feeData.students.profiles.father_name, feeData.students.profiles.last_name].filter(Boolean).join(' ')
+            : ''
+        const studentNumber = feeData.students?.student_number || ''
+        const money = (n: number | undefined) => escapeHtml(formatCurrency(Number(n || 0)))
+
+        let feeBreakdown: ChallanBreakdownItem[] = []
+        if (feeData.fee_breakdown) {
+            try {
+                const parsed: unknown = typeof feeData.fee_breakdown === 'string' ? JSON.parse(feeData.fee_breakdown) : feeData.fee_breakdown
+                feeBreakdown = Array.isArray(parsed) ? (parsed as ChallanBreakdownItem[]) : []
+            } catch {
+                feeBreakdown = []
+            }
+        }
+        const row = (label: string, amount: string, cls = '') => `<tr class="${cls}"><td>${escapeHtml(label)}</td><td class="amount">${amount}</td></tr>`
+        const rows: string[] = []
+        if (feeBreakdown.length > 0) {
+            feeBreakdown.forEach((item) => rows.push(row(`${item.category_name || item.name || tf('tuitionFee')}${item.category_code ? ` (${item.category_code})` : ''}`, money(item.amount))))
+        } else {
+            rows.push(row(tf('tuitionFee'), money(feeData.base_amount)))
+        }
+        if (Number(feeData.services_amount) > 0) rows.push(row(tf('challan.serviceCharges'), money(feeData.services_amount)))
+        if (Number(feeData.sibling_discount) > 0) rows.push(row(tf('settings.siblingDiscount'), `- ${money(feeData.sibling_discount)}`))
+        if (Number(feeData.custom_discount) > 0) rows.push(row(tf('adjust.customDiscount'), `- ${money(feeData.custom_discount)}`))
+        if (Number(feeData.late_fee_applied) > 0) rows.push(row(tf('adjust.lateFee'), money(feeData.late_fee_applied)))
+        rows.push(row(tf('totalAmount'), money(feeData.final_amount), 'total-row'))
+        if (Number(feeData.amount_paid) > 0) {
+            rows.push(row(tf('payments.amountPaid'), money(feeData.amount_paid)))
+            rows.push(row(tf('balanceDue'), money(Math.round((Number(feeData.final_amount || 0) - Number(feeData.amount_paid || 0)) * 1000) / 1000), 'total-row'))
+        }
+
+        const bodyHtml = `
+            <div class="challan">
+                <div class="header">
+                    <h1>${escapeHtml(tf('challan.title'))}</h1>
+                    <p>${escapeHtml(tf('challan.academicYear', { year: String(feeData.academic_year ?? '') }))}</p>
+                    <p>${escapeHtml(tf('printInvoices.feeMonth'))}: ${escapeHtml(feeData.fee_month || tc('na'))}</p>
+                </div>
+                <div class="student-info">
+                    <div class="info-block">
+                        <p><span class="label">${escapeHtml(tf('printInvoices.studentName'))}:</span><br><span class="value">${escapeHtml(studentName)}</span></p>
+                        <p><span class="label">${escapeHtml(tf('printInvoices.studentId'))}:</span><br><span class="value">${escapeHtml(studentNumber)}</span></p>
+                    </div>
+                    <div class="info-block">
+                        <p><span class="label">${escapeHtml(tf('printInvoices.dueDate'))}:</span><br><span class="value">${escapeHtml(jgDate(feeData.due_date))}</span></p>
+                        <p><span class="label">${escapeHtml(tf('payments.th_status'))}:</span><br><span class="status status-${escapeHtml(feeData.status)}">${escapeHtml(statusLabel(feeData.status))}</span></p>
+                    </div>
+                </div>
+                <table>
+                    <thead><tr><th>${escapeHtml(tf('overrideModal.category'))}</th><th class="amount">${escapeHtml(tf('challan.amount'))}</th></tr></thead>
+                    <tbody>${rows.join('')}</tbody>
+                </table>
+                <div class="footer">
+                    <p>${escapeHtml(tf('challan.generatedOn', { date: jgDateTime(new Date()) }))}</p>
+                    <p>${escapeHtml(tf('payments.computerGenerated'))}</p>
+                </div>
+            </div>`
+
+        const bodyStyles = `
+            .challan { max-width: 800px; margin: 0 auto; }
+            .header { text-align: center; border-bottom: 2px solid #333; padding-bottom: 20px; margin-bottom: 20px; }
+            .header h1 { margin: 0; color: #333; font-size: 22px; }
+            .header p { margin: 5px 0; color: #666; }
+            .student-info { display: flex; justify-content: space-between; gap: 16px; margin-bottom: 20px; }
+            .info-block { flex: 1; }
+            .info-block p { margin: 5px 0; }
+            .label { color: #666; font-size: 12px; }
+            .value { font-weight: bold; }
+            table { width: 100%; border-collapse: collapse; margin-bottom: 20px; }
+            th, td { border: 1px solid #ddd; padding: 10px; text-align: start; }
+            th { background: #f5f5f5; }
+            .amount { text-align: end; }
+            .total-row { font-weight: bold; background: #f9f9f9; }
+            .status { padding: 5px 10px; border-radius: 4px; display: inline-block; }
+            .status-pending { background: #fef3c7; color: #92400e; }
+            .status-paid { background: #d1fae5; color: #065f46; }
+            .status-overdue { background: #fee2e2; color: #991b1b; }
+            .footer { margin-top: 40px; text-align: center; font-size: 12px; color: #666; }
+        `
+
+        openPrintPreview({
+            title: `${tf('challan.title')} - ${studentName}`,
+            bodyHtml,
+            bodyStyles,
+            school: {
+                name: selectedCampus?.name || '',
+                address: selectedCampus?.address,
+                phone: selectedCampus?.phone,
+                logo_url: selectedCampus?.logo_url,
+            },
+            reportLabel: tf('challan.title'),
+            dir: printOptions.dir,
+            lang: printOptions.lang,
+            labels: { ...printOptions.labels, print: tf('challan.print') },
+        })
+    }
+
+    /** «طباعة الوصل»: uses the fee loaded after generation; loads it first if that failed. */
+    const printFeeChallan = async (feeId: string) => {
+        if (!schoolId) {
+            toast.error(t('missingInfo'))
+            return
+        }
         try {
-            // Must match whichever school_id the fee was actually just created
-            // under (the campus-aware `schoolId`, not necessarily the admin's
-            // own home school) or fetching it back below 404s.
-            const actualSchoolId = schoolId
-
-            if (!actualSchoolId) {
-                toast.error(t('missingInfo'))
-                printWindow?.close()
-                return
-            }
-
-            if (!printWindow) {
-                toast.error(t('allowPopups'))
-                return
-            }
-
-            // Fetch fee data directly
-            const { createClient } = await import('@/lib/supabase/client')
-            const token = (await createClient().auth.getSession()).data.session?.access_token
-
-            const response = await fetch(`${API_BASE}/fees/students/${feeId}?school_id=${actualSchoolId}`, {
-                headers: { 'Authorization': `Bearer ${token}` }
-            })
-
-            const result = await response.json()
-
-            if (!response.ok || !result.success || !result.data) {
-                throw new Error(result.error || `Failed to load fee details (${response.status})`)
-            }
-
-            const feeData = result.data
-
-            const studentName = feeData.students?.profiles
-                ? `${feeData.students.profiles.first_name} ${feeData.students.profiles.last_name}`
-                : 'Student'
-            const studentNumber = feeData.students?.student_number || ''
-            
-            // Parse fee breakdown if available
-            let feeBreakdown: any[] = []
-            if (feeData.fee_breakdown) {
-                try {
-                    // Backend already parses it, but handle both cases
-                    feeBreakdown = typeof feeData.fee_breakdown === 'string' 
-                        ? JSON.parse(feeData.fee_breakdown)
-                        : feeData.fee_breakdown
-                    
-                    // Ensure it's an array
-                    if (!Array.isArray(feeBreakdown)) {
-                        feeBreakdown = []
-                    }
-                } catch (e) {
-                    // Failed to parse, will use base_amount instead
-                }
-            }
-
-            printWindow.document.write(`
-                <!DOCTYPE html>
-                <html>
-                <head>
-                    <title>Fee Challan - ${studentName}</title>
-                    <style>
-                        body { font-family: Arial, sans-serif; padding: 20px; max-width: 800px; margin: 0 auto; }
-                        .header { text-align: center; border-bottom: 2px solid #333; padding-bottom: 20px; margin-bottom: 20px; }
-                        .header h1 { margin: 0; color: #333; }
-                        .header p { margin: 5px 0; color: #666; }
-                        .student-info { display: flex; justify-content: space-between; margin-bottom: 20px; }
-                        .info-block { flex: 1; }
-                        .info-block p { margin: 5px 0; }
-                        .label { color: #666; font-size: 12px; }
-                        .value { font-weight: bold; }
-                        table { width: 100%; border-collapse: collapse; margin-bottom: 20px; }
-                        th, td { border: 1px solid #ddd; padding: 10px; text-align: left; }
-                        th { background: #f5f5f5; }
-                        .amount { text-align: right; }
-                        .total-row { font-weight: bold; background: #f9f9f9; }
-                        .status { padding: 5px 10px; border-radius: 4px; display: inline-block; }
-                        .status-pending { background: #fef3c7; color: #92400e; }
-                        .status-paid { background: #d1fae5; color: #065f46; }
-                        .status-overdue { background: #fee2e2; color: #991b1b; }
-                        .footer { margin-top: 40px; text-align: center; font-size: 12px; color: #666; }
-                        @media print { body { padding: 0; } .print-btn-container { display: none; } }
-                        .print-btn-container { text-align: center; margin-bottom: 20px; }
-                        .print-btn { padding: 10px 24px; background: #3d8fb5; color: white; border: none; border-radius: 6px; cursor: pointer; font-size: 16px; font-weight: 500; }
-                    </style>
-                </head>
-                <body>
-                    <div class="print-btn-container">
-                        <button class="print-btn" onclick="window.print()">Print Challan</button>
-                    </div>
-                    <div class="header">
-                        <h1>FEE CHALLAN</h1>
-                        <p>Academic Year: ${feeData.academic_year}</p>
-                        <p>Fee Month: ${feeData.fee_month || 'N/A'}</p>
-                    </div>
-
-                    <div class="student-info">
-                        <div class="info-block">
-                            <p><span class="label">Student Name:</span><br><span class="value">${studentName}</span></p>
-                            <p><span class="label">Student Number:</span><br><span class="value">${studentNumber}</span></p>
-                        </div>
-                        <div class="info-block">
-                            <p><span class="label">Due Date:</span><br><span class="value">${new Date(feeData.due_date).toLocaleDateString()}</span></p>
-                            <p><span class="label">Status:</span><br><span class="status status-${feeData.status}">${feeData.status?.toUpperCase()}</span></p>
-                        </div>
-                    </div>
-
-                    <table>
-                        <thead>
-                            <tr>
-                                <th>Fee Category</th>
-                                <th class="amount">Amount</th>
-                            </tr>
-                        </thead>
-                        <tbody>
-                            ${feeBreakdown && feeBreakdown.length > 0 ? (
-                                feeBreakdown.map(item => `
-                                    <tr>
-                                        <td>${item.category_name || item.name || 'Fee'} ${item.category_code ? `(${item.category_code})` : ''}</td>
-                                        <td class="amount">Rs. ${(item.amount || 0).toLocaleString()}</td>
-                                    </tr>
-                                `).join('')
-                            ) : `
-                                <tr>
-                                    <td>Tuition Fee</td>
-                                    <td class="amount">Rs. ${(feeData.base_amount || 0).toLocaleString()}</td>
-                                </tr>
-                            `}
-                            ${feeData.services_amount && feeData.services_amount > 0 ? `
-                                <tr>
-                                    <td>Services</td>
-                                    <td class="amount">Rs. ${feeData.services_amount.toLocaleString()}</td>
-                                </tr>
-                            ` : ''}
-                            ${feeData.sibling_discount && feeData.sibling_discount > 0 ? `
-                                <tr>
-                                    <td>Sibling Discount</td>
-                                    <td class="amount">- Rs. ${feeData.sibling_discount.toLocaleString()}</td>
-                                </tr>
-                            ` : ''}
-                            ${feeData.custom_discount && feeData.custom_discount > 0 ? `
-                                <tr>
-                                    <td>Custom Discount</td>
-                                    <td class="amount">- Rs. ${feeData.custom_discount.toLocaleString()}</td>
-                                </tr>
-                            ` : ''}
-                            ${feeData.late_fee_applied && feeData.late_fee_applied > 0 ? `
-                                <tr>
-                                    <td>Late Fee</td>
-                                    <td class="amount">Rs. ${feeData.late_fee_applied.toLocaleString()}</td>
-                                </tr>
-                            ` : ''}
-                            <tr class="total-row">
-                                <td>Total Amount</td>
-                                <td class="amount">Rs. ${feeData.final_amount?.toLocaleString() || '0'}</td>
-                            </tr>
-                            ${feeData.amount_paid && feeData.amount_paid > 0 ? `
-                                <tr>
-                                    <td>Amount Paid</td>
-                                    <td class="amount">Rs. ${feeData.amount_paid.toLocaleString()}</td>
-                                </tr>
-                                <tr class="total-row">
-                                    <td>Balance Due</td>
-                                    <td class="amount">Rs. ${(feeData.final_amount - feeData.amount_paid).toLocaleString()}</td>
-                                </tr>
-                            ` : ''}
-                        </tbody>
-                    </table>
-
-                    <div class="footer">
-                        <p>Generated on ${new Date().toLocaleDateString()} at ${new Date().toLocaleTimeString()}</p>
-                        <p>This is a computer-generated document.</p>
-                    </div>
-                </body>
-                </html>
-            `)
-            printWindow.document.close()
-
-        } catch (error) {
-            printWindow?.close()
+            const cached = challanCache.current.get(feeId)
+            const feeData = cached ?? await loadChallanFee(feeId)
+            challanCache.current.set(feeId, feeData)
+            openChallanPrint(feeData)
+        } catch {
             toast.error(t('failedPrintChallan'))
         }
     }
@@ -611,15 +599,6 @@ export default function GenerateFeesPage() {
         if (isMultiInstancePeriod && !periodNumber) {
             toast.error(t('selectPeriodFirst'))
             return
-        }
-
-        // Open the print window synchronously, still inside the click handler
-        // and before any awaits, so browsers count it as user-initiated and
-        // don't silently block it. It stays blank until printFeeChallan fills
-        // it in below; closed instead if generation fails or is blocked.
-        const printWindow = window.open('', '_blank')
-        if (!printWindow) {
-            toast.error(t('allowPopups'))
         }
 
         setGenerating(true)
@@ -663,20 +642,28 @@ export default function GenerateFeesPage() {
             const result = await response.json()
 
             if (result.success && result.data?.id) {
-                toast.success(t('generated'))
+                const feeId: string = result.data.id
+                // No print window opens by itself: the toast action and the button below print on request.
+                toast.success(t('generated'), {
+                    action: { label: tf('challan.print'), onClick: () => { void printFeeChallan(feeId) } },
+                })
+                setLastGenerated({ id: feeId, data: null })
 
                 // Clear form
                 setSelectedStudent(null)
                 setStudentSearch('')
 
-                // Auto-print the fee challan
-                await printFeeChallan(result.data.id, printWindow)
+                // Load the challan now so the print click can open the window right away.
+                loadChallanFee(feeId)
+                    .then((data) => {
+                        challanCache.current.set(feeId, data)
+                        setLastGenerated((prev) => (prev?.id === feeId ? { id: feeId, data } : prev))
+                    })
+                    .catch(() => { /* printFeeChallan loads it again on click */ })
             } else {
-                printWindow?.close()
                 toast.error(result.error || t('generateFailed'))
             }
         } catch (error: any) {
-            printWindow?.close()
             toast.error(error.message || t('generateFailed'))
         } finally {
             setGenerating(false)
@@ -828,15 +815,15 @@ export default function GenerateFeesPage() {
         <div className="container mx-auto py-6 space-y-6">
             <div className="flex items-center gap-4">
                 <Button variant="ghost" size="icon" asChild>
-                    <Link href="/admin/fees"><IconArrowLeft className="h-4 w-4" /></Link>
+                    <Link href="/admin/fees"><IconArrowLeft className="h-4 w-4 rtl:rotate-180" /></Link>
                 </Button>
                 <div>
-                    <h1 className="text-3xl font-bold tracking-tight">{t('title')}</h1>
-                    <p className="text-muted-foreground">{t('subtitle')}</p>
+                    <h1 className="text-3xl font-bold tracking-tight">{activeTab === 'bulk' ? t('bulkGenerationTitle') : t('individualStudentTitle')}</h1>
+                    <p className="text-muted-foreground">{activeTab === 'bulk' ? t('subtitle') : t('individualStudentDesc')}</p>
                 </div>
             </div>
 
-            <Tabs defaultValue="bulk" className="max-w-2xl">
+            <Tabs value={activeTab} onValueChange={(v) => setActiveTab(v === 'individual' ? 'individual' : 'bulk')} className="max-w-2xl">
                 <TabsList className="grid w-full grid-cols-2">
                     <TabsTrigger value="bulk" className="flex items-center gap-2">
                         <IconUsers className="h-4 w-4" />
@@ -936,18 +923,18 @@ export default function GenerateFeesPage() {
                                 >
                                     {generating ? (
                                         <>
-                                            <IconLoader2 className="mr-2 h-5 w-5 animate-spin" />
+                                            <IconLoader2 className="me-2 h-5 w-5 animate-spin" />
                                             {t('generating')}
                                         </>
                                     ) : (
                                         <>
-                                            <IconFileInvoice className="mr-2 h-5 w-5" />
+                                            <IconFileInvoice className="me-2 h-5 w-5" />
                                             {t('generateForAll')}
                                         </>
                                     )}
                                 </Button>
                                 <p className="text-xs text-center text-muted-foreground mt-2">
-                                    سيتم إنشاء سجلات رسوم لكل الطلاب المطابقين للمعايير
+                                    {t('bulkFooterHint')}
                                 </p>
                             </div>
                         </CardContent>
@@ -964,7 +951,7 @@ export default function GenerateFeesPage() {
                         <CardContent className="space-y-6">
                             {/* Student Search */}
                             <div>
-                                <Label>اختر الطالب *</Label>
+                                <Label>{t('selectStudentRequired')}</Label>
                                 {selectedStudent ? (
                                     <div className="flex items-center justify-between p-3 border rounded-lg bg-green-50 border-green-200">
                                         <div>
@@ -985,7 +972,7 @@ export default function GenerateFeesPage() {
                                             size="sm"
                                             onClick={() => setSelectedStudent(null)}
                                         >
-                                            تغيير
+                                            {t('change')}
                                         </Button>
                                     </div>
                                 ) : (
@@ -996,7 +983,7 @@ export default function GenerateFeesPage() {
                                         onSearchChange={setStudentSearch}
                                         placeholder={t('typeToSearch')}
                                         searchPlaceholder={t('searching')}
-                                        emptyMessage={searchLoading ? t('searching') : studentSearch.length < 2 ? t('atLeastTwoChars') : t('noStudentsFound')}
+                                        emptyMessage={searchLoading || studentSearch !== debouncedStudentSearch ? t('searching') : studentSearch.length < 2 ? t('atLeastTwoChars') : t('noStudentsFound')}
                                     />
                                 )}
                             </div>
@@ -1006,10 +993,10 @@ export default function GenerateFeesPage() {
                             {isMonthlyBilling && (
                                 <div>
                                     <Label>{t('dueDate')}</Label>
-                                    <Input
-                                        type="date"
+                                    <JgDateInput
                                         value={dueDate || defaultDueDate}
-                                        onChange={(e) => setDueDate(e.target.value)}
+                                        onChange={setDueDate}
+                                        clearable={false}
                                     />
                                     <p className="text-xs text-muted-foreground mt-1">
                                         {t('dueDateHint')}
@@ -1028,16 +1015,27 @@ export default function GenerateFeesPage() {
                                 >
                                     {generating ? (
                                         <>
-                                            <IconLoader2 className="mr-2 h-5 w-5 animate-spin" />
+                                            <IconLoader2 className="me-2 h-5 w-5 animate-spin" />
                                             {t('generating')}
                                         </>
                                     ) : (
                                         <>
-                                            <IconFileInvoice className="mr-2 h-5 w-5" />
+                                            <IconFileInvoice className="me-2 h-5 w-5" />
                                             {t('generateForStudent')}
                                         </>
                                     )}
                                 </Button>
+                                {lastGenerated && (
+                                    <Button
+                                        type="button"
+                                        variant="outline"
+                                        className="w-full mt-3"
+                                        onClick={() => { void printFeeChallan(lastGenerated.id) }}
+                                    >
+                                        <IconPrinter className="me-2 h-4 w-4" />
+                                        {tf('challan.print')}
+                                    </Button>
+                                )}
                             </div>
                         </CardContent>
                     </Card>

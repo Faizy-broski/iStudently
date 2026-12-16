@@ -44,7 +44,7 @@ export default function ParentFeeChallans() {
   const { t } = useTranslation();
   const k = (key: string, o?: Record<string, unknown>) => t(`app.pa_fc_${key}`, o);
   const toast = useToast();
-  const { money } = usePortalCurrency();
+  const { money, balance } = usePortalCurrency();
   const { child, childId } = useChild();
   const fees = useApi(childId ? ['parent', 'payment-history', childId] : null, ([, , id]) => parent.getPaymentHistory(id as string));
   const [now] = useState(() => new Date());
@@ -94,7 +94,7 @@ export default function ParentFeeChallans() {
         ${row(k('base_amount'), money(fee.base_amount || fee.final_amount || 0))}
         ${fee.final_amount !== fee.base_amount ? row(k('final_amount'), money(fee.final_amount || 0)) : ''}
         ${row(k('amount_paid'), money(fee.amount_paid || 0))}
-        ${row(k('balance_due'), money(fee.balance || 0))}
+        ${row(k('balance_due'), balance(fee.balance || 0))}
       </div>
       ${payments.length ? `<h3>${escapeHtml(k('payment_history'))}</h3><table><tr><th>${escapeHtml(k('col_date'))}</th><th>${escapeHtml(k('col_amount'))}</th><th>${escapeHtml(k('col_method'))}</th><th>${escapeHtml(k('col_reference'))}</th></tr>${payments
         .map((p) => `<tr>${td(p.payment_date ? formatDate(p.payment_date) : 'N/A')}${td(money(p.amount || 0))}${td(p.payment_method || 'N/A')}${td(p.payment_reference || '-')}</tr>`)
@@ -213,11 +213,11 @@ export default function ParentFeeChallans() {
                           {[f.due_date ? `${k('due')}: ${formatDate(f.due_date)}` : null, `${k('amount')}: ${money(f.final_amount || 0)}`].filter(Boolean).join(' · ')}
                         </Text>
                       </View>
-                      <Text className="text-sm font-bold">{money(b === 'paid' ? f.final_amount : f.balance)}</Text>
+                      <Text className="text-sm font-bold">{b === 'paid' ? money(f.final_amount) : balance(f.balance)}</Text>
                       <StatusChip label={k(b)} tone={chipTone[b]} className="px-2 py-0.5" />
                     </View>
                     <View className="flex-row items-center justify-between gap-2">
-                      {f.amount_paid > 0 && b !== 'paid' ? <Text className="text-success flex-1 text-xs">{k('partial', { paid: money(f.amount_paid), balance: money(f.balance) })}</Text> : <FeeDueDateBadge dueDate={f.due_date} status={f.status} />}
+                      {f.amount_paid > 0 && b !== 'paid' ? <Text className="text-success flex-1 text-xs">{k('partial', { paid: money(f.amount_paid), balance: balance(f.balance) })}</Text> : <FeeDueDateBadge dueDate={f.due_date} status={f.status} />}
                       <Pressable onPress={() => challan(f)} className="bg-info-soft flex-row items-center gap-1 rounded-full px-2.5 py-1" accessibilityRole="button">
                         <Icon as={Download} className="text-brand dark:text-brand-secondary size-3.5" />
                         <Text className="text-brand dark:text-brand-secondary text-xs font-semibold">{k('challan')}</Text>

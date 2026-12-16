@@ -3,6 +3,7 @@ import { billingElementsService } from '../services/billing-elements.service'
 import { authenticate, AuthRequest } from '../middlewares/auth.middleware'
 import { requireAdmin, requireStaffNoLibrarian } from '../middlewares/role.middleware'
 import { supabase } from '../config/supabase'
+import { getAllCampusIds } from '../utils/school-helpers'
 import { requireBodyRowsInSchoolFamily } from '../middlewares/row-school-scope.middleware'
 import { validateBody } from '../middlewares/validate.middleware'
 import {
@@ -396,8 +397,12 @@ router.get('/students', requireStaffNoLibrarian, async (req: AuthRequest, res: R
     const schoolId = req.profile?.school_id
     if (!schoolId) return res.status(400).json({ success: false, error: 'School ID required' })
 
-    const { grade_id, section_id } = req.query as any
-    const data = await billingElementsService.getStudentsByGradeAndSection(schoolId, grade_id, section_id)
+    const { grade_id, section_id, campus_id } = req.query as any
+    // Students are stored under their campus: use the selected campus (checked against the
+    // caller's school family by authenticate), else every campus of the school. The profile's
+    // main-school id alone found «0 students» (finance test report, issue 6).
+    const campusIds = campus_id ? [String(campus_id)] : req.profile?.campus_id ? [req.profile.campus_id] : await getAllCampusIds(schoolId)
+    const data = await billingElementsService.getStudentsByGradeAndSection(campusIds, grade_id, section_id)
     res.json({ success: true, data })
   } catch (error: any) {
     console.error('Error fetching students:', error)

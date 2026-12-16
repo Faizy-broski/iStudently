@@ -285,7 +285,7 @@ export default function ServicesPage() {
                                 <Input
                                     type="number"
                                     min="0"
-                                    step="0.01"
+                                    step="0.001"
                                     placeholder="0.00"
                                     value={formData.default_charge}
                                     onChange={(e) => setFormData({ ...formData, default_charge: e.target.value })}

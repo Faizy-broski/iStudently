@@ -53,7 +53,7 @@ function SelectedChild() {
   const { t } = useTranslation();
   const k = (key: string, o?: Record<string, unknown>) => t(`student_billing.fees.${key}`, o);
   const p = (key: string) => t(`app.pa_fees_${key}`);
-  const { money } = usePortalCurrency();
+  const { money, balance } = usePortalCurrency();
   const { childId } = useChild();
   const fees = useApi(childId ? ['parent', 'payment-history', childId] : null, ([, , id]) => parent.getPaymentHistory(id as string));
   const elements = useApi(childId ? ['parent', 'billing-elements', childId] : null, ([, , id]) => parent.getChildBillingElements(id as string));
@@ -124,7 +124,7 @@ function SelectedChild() {
                 <Amounts>
                   <Amount label={k('col_amount')} value={money(f.final_amount)} />
                   <Amount label={k('col_paid')} value={money(f.amount_paid)} tone="text-success" />
-                  <Amount label={k('col_balance')} value={money(f.balance)} tone="font-semibold text-destructive" />
+                  <Amount label={k('col_balance')} value={balance(f.balance)} tone={f.balance < 0 ? 'font-semibold text-success' : 'font-semibold text-destructive'} />
                 </Amounts>
               </RowItem>
             ))}
@@ -159,7 +159,7 @@ function AllChildren() {
   const { t } = useTranslation();
   const k = (key: string, o?: Record<string, unknown>) => t(`student_billing.fees.${key}`, o);
   const p = (key: string, o?: Record<string, unknown>) => t(`app.pa_fees_${key}`, o);
-  const { money } = usePortalCurrency();
+  const { money, balance } = usePortalCurrency();
   const res = useApi(['parent', 'all-children-fees'], () => adminParents.myChildrenFees());
 
   if (res.isLoading) return <LoadingList rows={6} />;
@@ -201,7 +201,7 @@ function AllChildren() {
                       <Amounts>
                         <Amount label={k('col_amount')} value={money(f.final_amount || 0)} />
                         <Amount label={k('col_paid')} value={money(f.amount_paid || 0)} tone="text-success" />
-                        <Amount label={k('col_balance')} value={money(f.balance || 0)} tone="font-semibold text-destructive" />
+                        <Amount label={k('col_balance')} value={balance(f.balance || 0)} tone={f.balance < 0 ? 'font-semibold text-success' : 'font-semibold text-destructive'} />
                       </Amounts>
                     </RowItem>
                   ))

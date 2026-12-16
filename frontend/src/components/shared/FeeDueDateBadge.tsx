@@ -1,6 +1,7 @@
 'use client'
 
 import { differenceInCalendarDays, parseISO } from 'date-fns'
+import { useTranslations } from 'next-intl'
 
 interface FeeDueDateBadgeProps {
   dueDate: string | null | undefined
@@ -18,6 +19,7 @@ interface FeeDueDateBadgeProps {
  * Returns null for paid fees.
  */
 export function FeeDueDateBadge({ dueDate, status }: FeeDueDateBadgeProps) {
+  const t = useTranslations('fees.dueBadge')
   if (status === 'paid' || !dueDate) return null
 
   const today = new Date()
@@ -32,7 +34,7 @@ export function FeeDueDateBadge({ dueDate, status }: FeeDueDateBadgeProps) {
     return (
       <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-xs font-semibold bg-green-100 dark:bg-green-900/30 text-green-700 dark:text-green-400 border border-green-200 dark:border-green-900/50">
         <span className="w-1.5 h-1.5 rounded-full bg-green-500 inline-block" />
-        Days Remaining: {diff}
+        {t('remaining', { count: diff })}
       </span>
     )
   }
@@ -41,7 +43,7 @@ export function FeeDueDateBadge({ dueDate, status }: FeeDueDateBadgeProps) {
     return (
       <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-xs font-semibold bg-yellow-100 dark:bg-yellow-900/30 text-yellow-700 dark:text-yellow-400 border border-yellow-200 dark:border-yellow-900/50 animate-pulse">
         <span className="w-1.5 h-1.5 rounded-full bg-yellow-500 inline-block" />
-        Due Today
+        {t('today')}
       </span>
     )
   }
@@ -49,7 +51,7 @@ export function FeeDueDateBadge({ dueDate, status }: FeeDueDateBadgeProps) {
   return (
     <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-xs font-semibold bg-red-100 dark:bg-red-900/30 text-red-700 dark:text-red-400 border border-red-200 dark:border-red-900/50">
       <span className="w-1.5 h-1.5 rounded-full bg-red-500 inline-block" />
-      {Math.abs(diff)} Days Overdue
+      {t('overdue', { count: Math.abs(diff) })}
     </span>
   )
 }

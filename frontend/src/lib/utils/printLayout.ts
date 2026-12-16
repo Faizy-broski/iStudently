@@ -236,7 +236,7 @@ export function buildAutoHeaderHtml(school: PrintSchool, accentColor = DEFAULT_A
       `<div dir="auto" style="font-size:22px;font-weight:800;color:${accentColor};line-height:1.2;">${escapeHtml(school.name || "")}</div>` +
       infoLines.join("") +
     `</div>` +
-    `<div dir="auto" style="text-align:right;flex-shrink:0;">` +
+    `<div dir="auto" style="text-align:end;flex-shrink:0;">` +
       `<div style="font-size:10px;text-transform:uppercase;color:${accentColor};font-weight:700;opacity:0.75;">${escapeHtml(reportLabel)}</div>` +
     `</div>` +
   `</div>`
@@ -374,6 +374,48 @@ export interface OpenPrintOptions {
    * though it renders correctly in the live in-app canvas.
    */
   extraHeadHtml?: string
+  /** Document direction (`<html dir>`). Defaults to "ltr". */
+  dir?: "ltr" | "rtl"
+  /** Document language (`<html lang>`). Defaults to "en". */
+  lang?: string
+  /** Toolbar / status texts in the page language. Defaults to English. */
+  labels?: PrintLabels
+}
+
+/** Texts shown by the preview toolbar and the PDF generator, so callers can pass translations. */
+export interface PrintLabels {
+  print?: string
+  close?: string
+  generating?: string
+  allowPopups?: string
+  pleaseWait?: string
+  failed?: string
+  downloaded?: string
+}
+
+const DEFAULT_LABELS: Required<PrintLabels> = {
+  print: "Print / Save as PDF",
+  close: "Close",
+  generating: "Generating PDF…",
+  allowPopups: "Please allow popups to print documents.",
+  pleaseWait: "Please wait while your document is being prepared",
+  failed: "Failed to generate PDF:",
+  downloaded: "The PDF has been downloaded.",
+}
+
+function resolveLabels(labels?: PrintLabels): Required<PrintLabels> {
+  const out = { ...DEFAULT_LABELS }
+  for (const k of Object.keys(out) as (keyof PrintLabels)[]) {
+    const v = labels?.[k]
+    if (v) out[k] = v
+  }
+  return out
+}
+
+function htmlOpenTag(dir?: string, lang?: string): string {
+  const d = dir === "rtl" ? "rtl" : "ltr"
+  const l = escapeHtml(lang || "en")
+  return `<html lang="${l}" dir="${d}">`
 }
 
 /**
@@ -412,19 +454,20 @@ export function openPrintPreview(options: OpenPrintOptions): void {
   const {
     title, bodyHtml, bodyStyles, school,
     pdfSettings, accentColor = DEFAULT_ACCENT, pluginActive = true,
-    reportLabel = "Student Report", extraHeadHtml = "",
+    reportLabel = "Student Report", extraHeadHtml = "", dir, lang,
   } = options
+  const L = resolveLabels(options.labels)
 
   const printWindow = window.open("", "_blank")
   if (!printWindow) {
-    alert("Please allow popups to print documents.")
+    alert(L.allowPopups)
     return
   }
 
   // ── Plugin not active → clean, unbranded document ──────────────────────
   if (!pluginActive) {
     printWindow.document.write(`<!DOCTYPE html>
-<html>
+${htmlOpenTag(dir, lang)}
 <head>
   <meta charset="utf-8" />
   <title>${escapeHtml(title)}</title>
@@ -439,7 +482,7 @@ export function openPrintPreview(options: OpenPrintOptions): void {
   </style>
 </head>
 <body>
-${PREVIEW_TOOLBAR_HTML(title)}
+${PREVIEW_TOOLBAR_HTML(title, L)}
 ${bodyHtml}
 </body>
 </html>`)
@@ -468,7 +511,7 @@ ${bodyHtml}
     : buildAutoFooterHtml(school, accentColor)
 
   printWindow.document.write(`<!DOCTYPE html>
-<html>
+${htmlOpenTag(dir, lang)}
 <head>
   <meta charset="utf-8" />
   <title>${escapeHtml(title)}</title>
@@ -484,7 +527,7 @@ ${bodyHtml}
 </head>
 <body>
 <div class="pdf-header">${headerHtml}</div>
-${PREVIEW_TOOLBAR_HTML(title)}
+${PREVIEW_TOOLBAR_HTML(title, L)}
 ${bodyHtml}
 <div class="pdf-footer">${footerHtml}</div>
 </body>
@@ -524,20 +567,21 @@ const PREVIEW_TOOLBAR_STYLES = `
 }
 `
 
-function PREVIEW_TOOLBAR_HTML(title: string): string {
+function PREVIEW_TOOLBAR_HTML(title: string, L: Required<PrintLabels> = DEFAULT_LABELS): string {
   const safeTitle = escapeHtml(title)
   return `<div class="print-toolbar">
   <span class="toolbar-title">${safeTitle}</span>
-  <button class="btn-print" onclick="window.print()">Print / Save as PDF</button>
-  <button class="btn-close" onclick="window.close()">Close</button>
+  <button class="btn-print" onclick="window.print()">${escapeHtml(L.print)}</button>
+  <button class="btn-close" onclick="window.close()">${escapeHtml(L.close)}</button>
 </div>`
 }
 
 /**
  * Opens a new browser tab that shows a loading screen, then captures each
  * student page individually (header + page content + footer) and composes them
- * into a multi-page PDF using jsPDF. The tab navigates to the resulting blob
- * URL so the browser renders it in its built-in PDF viewer.
+ * into a multi-page PDF using jsPDF, then downloads the file (anchor with
+ * `download`, named after `filename` or the title) and leaves a short
+ * "downloaded" note with a Close button in the tab.
  *
  * Per-element capture strategy:
  *  1. Capture `.pdf-header` once → reuse on every page.
@@ -548,20 +592,23 @@ function PREVIEW_TOOLBAR_HTML(title: string): string {
  */
 export async function openPdfDownload(
   options: OpenPrintOptions,
-  _filename?: string,
+  filename?: string,
 ): Promise<void> {
   const {
     title, bodyHtml, bodyStyles, school,
     pdfSettings, accentColor = DEFAULT_ACCENT, pluginActive = true,
-    landscape = false, reportLabel = "Student Report", extraHeadHtml = "",
+    landscape = false, reportLabel = "Student Report", extraHeadHtml = "", dir, lang,
   } = options
+  const L = resolveLabels(options.labels)
+  const baseName = (filename || title || "document").replace(/[\\/:*?"<>|]+/g, "-").trim() || "document"
+  const downloadName = /\.pdf$/i.test(baseName) ? baseName : `${baseName}.pdf`
 
   // A4 portrait: 794px wide @96dpi (210mm).  A4 landscape: 1123px wide (297mm).
   const captureWidth = landscape ? 1123 : 794
 
   const printWindow = window.open("", "_blank")
   if (!printWindow) {
-    alert("Please allow popups to print documents.")
+    alert(L.allowPopups)
     return
   }
 
@@ -594,8 +641,8 @@ export async function openPdfDownload(
   const loadingOverlay = `
 <div id="_pdf_overlay" style="position:fixed;inset:0;z-index:99999;background:#1e3a5f;display:flex;flex-direction:column;align-items:center;justify-content:center;color:#fff;font-family:'Segoe UI',Arial,sans-serif;gap:16px;">
   <svg width="40" height="40" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" style="animation:spin 1s linear infinite;"><path d="M21 12a9 9 0 1 1-6.219-8.56"/></svg>
-  <div style="font-size:17px;font-weight:600;">Generating PDF&hellip;</div>
-  <div style="font-size:13px;opacity:0.65;">Please wait while your document is being prepared</div>
+  <div style="font-size:17px;font-weight:600;">${escapeHtml(L.generating)}</div>
+  <div style="font-size:13px;opacity:0.65;">${escapeHtml(L.pleaseWait)}</div>
   <style>@keyframes spin{to{transform:rotate(360deg)}}</style>
 </div>`
 
@@ -686,11 +733,23 @@ window.addEventListener('DOMContentLoaded', function() {
       });
 
       var blob = pdf.output('blob');
-      window.location.href = URL.createObjectURL(blob);
+      var url  = URL.createObjectURL(blob);
+      var a    = document.createElement('a');
+      a.href = url;
+      a.download = ${JSON.stringify(downloadName).replace(/</g, "\\u003c")};
+      document.body.appendChild(a);
+      a.click();
+      a.remove();
+      setTimeout(function() { URL.revokeObjectURL(url); }, 60000);
+      overlay.innerHTML =
+        '<div style="font-size:16px;font-weight:600;text-align:center;padding:24px;">'
+        + ${JSON.stringify(escapeHtml(L.downloaded)).replace(/</g, "\\u003c")} + '</div>'
+        + '<button onclick="window.close()" style="padding:8px 20px;border:none;border-radius:6px;font-weight:600;cursor:pointer;">'
+        + ${JSON.stringify(escapeHtml(L.close)).replace(/</g, "\\u003c")} + '</button>';
     }).catch(function(err) {
       overlay.innerHTML =
         '<div style="color:#fca5a5;font-size:15px;text-align:center;padding:24px;">'
-        + 'Failed to generate PDF:<br>' + err.message + '</div>';
+        + ${JSON.stringify(escapeHtml(L.failed)).replace(/</g, "\\u003c")} + '<br>' + err.message + '</div>';
     });
   }, 800);
   });
@@ -699,7 +758,7 @@ window.addEventListener('DOMContentLoaded', function() {
 
   // ── Write document ────────────────────────────────────────────────────────
   printWindow.document.write(`<!DOCTYPE html>
-<html>
+${htmlOpenTag(dir, lang)}
 <head>
   <meta charset="utf-8" />
   <title>${escapeHtml(title)}</title>

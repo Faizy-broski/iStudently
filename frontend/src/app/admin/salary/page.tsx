@@ -14,7 +14,8 @@ import { Skeleton } from '@/components/ui/skeleton'
 import { IconCash, IconCheck, IconClock, IconSettings, IconUsers, IconArrowUp, IconRefresh, IconLoader2 } from '@tabler/icons-react'
 import { toast } from 'sonner'
 import Link from 'next/link'
-import { useTranslations } from 'next-intl'
+import { useLocale, useTranslations } from 'next-intl'
+import { useJobTitleLabel } from '@/lib/job-titles'
 import { useSchoolSettings } from '@/hooks/useSchoolSettings'
 import { PayslipPreviewDialog } from '@/components/admin/PayslipDocument'
 
@@ -49,6 +50,8 @@ export default function SalaryPage() {
     })
     const { data: pendingAdvances, mutate: mutateAdvances } = usePendingAdvances(scopeId, campusId)
     const { formatCurrency } = useSchoolSettings()
+    const locale = useLocale()
+    const jobTitleLabel = useJobTitleLabel()
 
     const handleRefresh = async () => {
         setRefreshing(true)
@@ -127,7 +130,7 @@ export default function SalaryPage() {
                     </Button>
                     <Button variant="outline" asChild>
                         <Link href="/admin/salary/settings">
-                            <IconSettings className="mr-2 h-4 w-4" />
+                            <IconSettings className="me-2 h-4 w-4" />
                             {t('actions.settings')}
                         </Link>
                     </Button>
@@ -178,7 +181,7 @@ export default function SalaryPage() {
                         ) : (
                             <div className="text-2xl font-bold">{formatCurrency(stats?.total_payroll || 0)}</div>
                         )}
-                        <p className="text-xs text-muted-foreground">{formatMonthYear(month, year)}</p>
+                        <p className="text-xs text-muted-foreground">{formatMonthYear(month, year, locale)}</p>
                     </CardContent>
                 </Card>
 
@@ -230,7 +233,7 @@ export default function SalaryPage() {
             <Card>
                 <CardHeader>
                     <CardTitle>{t('table.title')}</CardTitle>
-                    <CardDescription>{t('table.description', { monthYear: formatMonthYear(month, year) })}</CardDescription>
+                    <CardDescription>{t('table.description', { monthYear: formatMonthYear(month, year, locale) })}</CardDescription>
                 </CardHeader>
                 <CardContent className="space-y-4">
                     <div className="flex gap-4">
@@ -266,14 +269,14 @@ export default function SalaryPage() {
                                         <TableHead>{t('table.deductions')}</TableHead>
                                         <TableHead>{t('table.net_salary')}</TableHead>
                                         <TableHead>{tCommon('status')}</TableHead>
-                                        <TableHead className="text-right">{tCommon('actions')}</TableHead>
+                                        <TableHead className="text-end">{tCommon('actions')}</TableHead>
                                     </TableRow>
                                 </TableHeader>
                                 <TableBody>
                                     {salaryData?.data?.length === 0 ? (
                                         <TableRow>
                                             <TableCell colSpan={9} className="text-center py-8 text-muted-foreground">
-                                                {t('table.empty', { monthYear: formatMonthYear(month, year) })}
+                                                {t('table.empty', { monthYear: formatMonthYear(month, year, locale) })}
                                             </TableCell>
                                         </TableRow>
                                     ) : (
@@ -283,7 +286,7 @@ export default function SalaryPage() {
                                                     {(record.staff as any)?.profile?.first_name} {(record.staff as any)?.profile?.last_name}
                                                 </TableCell>
                                                 <TableCell>{(record.staff as any)?.employee_number || tCommon('na')}</TableCell>
-                                                <TableCell>{(record.staff as any)?.title || tCommon('na')}</TableCell>
+                                                <TableCell>{jobTitleLabel((record.staff as any)?.title) || tCommon('na')}</TableCell>
                                                 <TableCell>{formatCurrency(record.base_salary)}</TableCell>
                                                 <TableCell className="text-green-600">
                                                     +{formatCurrency(record.total_allowances + record.attendance_bonus)}
@@ -293,7 +296,7 @@ export default function SalaryPage() {
                                                 </TableCell>
                                                 <TableCell className="font-bold">{formatCurrency(record.net_salary)}</TableCell>
                                                 <TableCell>{getStatusBadge(record.status)}</TableCell>
-                                                <TableCell className="text-right">
+                                                <TableCell className="text-end">
                                                     <Button
                                                         variant="ghost"
                                                         size="sm"

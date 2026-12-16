@@ -19,7 +19,8 @@ import useSWR from 'swr'
 import { format, parse } from 'date-fns'
 import { getAllStaff, Staff } from '@/lib/api/staff'
 import { getSchoolSettings, PAYMENT_METHOD_OPTIONS, type PaymentMethodOption } from '@/lib/api/school-settings'
-import { useTranslations } from 'next-intl'
+import { useLocale, useTranslations } from 'next-intl'
+import { jgDate } from '@/lib/jahbadh-dates'
 
 const MONTHS = [
     { value: '01', monthKey: '0' },
@@ -65,6 +66,7 @@ interface StaffPaymentRow {
 export default function StaffPaymentsPage() {
     const t = useTranslations('admin.accounting.staff_payments')
     const tCommon = useTranslations('common')
+    const locale = useLocale()
     const { selectedCampus, loading: campusLoading } = useCampus() || {}
     const { currentAcademicYear } = useAcademic()
     const campusId = selectedCampus?.id
@@ -275,16 +277,15 @@ export default function StaffPaymentsPage() {
         }
     }
 
-    const getMonthName = (month: number) => new Date(2000, month - 1).toLocaleString('default', { month: 'long' })
 
     const getStatusBadge = (status: string) => {
         switch (status) {
             case 'pending':
-                return <Badge variant="outline" className="bg-yellow-50 text-yellow-700 border-yellow-200"><IconClock className="h-3 w-3 mr-1" />{tCommon('pending')}</Badge>
+                return <Badge variant="outline" className="bg-yellow-50 text-yellow-700 border-yellow-200"><IconClock className="h-3 w-3 me-1" />{tCommon('pending')}</Badge>
             case 'approved':
-                return <Badge variant="outline" className="bg-blue-50 text-blue-700 border-blue-200"><IconCheck className="h-3 w-3 mr-1" />{tCommon('approved')}</Badge>
+                return <Badge variant="outline" className="bg-blue-50 text-blue-700 border-blue-200"><IconCheck className="h-3 w-3 me-1" />{tCommon('approved')}</Badge>
             case 'paid':
-                return <Badge variant="outline" className="bg-green-50 text-green-700 border-green-200"><IconCircleCheck className="h-3 w-3 mr-1" />{tCommon('paid')}</Badge>
+                return <Badge variant="outline" className="bg-green-50 text-green-700 border-green-200"><IconCircleCheck className="h-3 w-3 me-1" />{tCommon('paid')}</Badge>
             default:
                 return <Badge variant="outline">{status}</Badge>
         }
@@ -307,7 +308,14 @@ export default function StaffPaymentsPage() {
         .filter(r => r.status === 'paid')
         .reduce((sum, r) => sum + Number(r.net_salary || 0), 0)
 
-    const legacySalary = (selectedStaff as StaffWithExtras)?.salary || 0
+    // Basic salary comes from the staff member's salary structure (the staff list carries no
+    // salary, so the summary showed 0, issue 27).
+    const { data: salaryStructure } = useSWR(
+        selectedStaff && (campusId || schoolId) ? ['salary-structure', selectedStaff.id, campusId || schoolId] : null,
+        () => salaryApi.getSalaryStructureByStaff(selectedStaff!.id, (campusId || schoolId)!),
+        { revalidateOnFocus: false }
+    )
+    const legacySalary = Number(salaryStructure?.base_salary ?? (selectedStaff as StaffWithExtras)?.salary ?? 0)
     const balance = legacySalary - totalPayments
 
     if (campusLoading) {
@@ -418,13 +426,13 @@ export default function StaffPaymentsPage() {
                         <h1 className="text-3xl font-bold tracking-tight">{t('title')}</h1>
                         <p className="text-muted-foreground">
                             {selectedStaff.profile?.first_name} {selectedStaff.profile?.last_name}
-                            {selectedStaff.title && <span className="ml-2 text-sm">({selectedStaff.title})</span>}
+                            {selectedStaff.title && <span className="ms-2 text-sm">({selectedStaff.title})</span>}
                         </p>
                     </div>
                 </div>
                 {activeTab === 'payments' && (
                     <Button onClick={handleSave} disabled={saving} className="bg-[#3d8fb5] hover:bg-[#357ea0]">
-                        {saving ? <IconLoader className="h-4 w-4 mr-2 animate-spin" /> : <IconDeviceFloppy className="h-4 w-4 mr-2" />}
+                        {saving ? <IconLoader className="h-4 w-4 me-2 animate-spin" /> : <IconDeviceFloppy className="h-4 w-4 me-2" />}
                         {tCommon('save')}
                     </Button>
                 )}
@@ -455,21 +463,21 @@ export default function StaffPaymentsPage() {
                                             <TableHead>{t('salary_col_deductions')}</TableHead>
                                             <TableHead>{t('salary_col_net')}</TableHead>
                                             <TableHead>{tCommon('status')}</TableHead>
-                                            <TableHead className="text-right">{tCommon('actions')}</TableHead>
+                                            <TableHead className="text-end">{tCommon('actions')}</TableHead>
                                         </TableRow>
                                     </TableHeader>
                                     <TableBody>
                                         {salaryRecords.map((record) => (
                                             <TableRow key={record.id}>
                                                 <TableCell className="font-medium">
-                                                    {getMonthName(record.month)} {record.year}
+                                                    {salaryApi.formatMonthYear(record.month, record.year, locale)}
                                                 </TableCell>
                                                 <TableCell>{record.base_salary}</TableCell>
                                                 <TableCell className="text-green-600">+{record.total_allowances + record.attendance_bonus}</TableCell>
                                                 <TableCell className="text-red-600">-{record.total_deductions + record.advance_deduction}</TableCell>
                                                 <TableCell className="font-semibold">{record.net_salary}</TableCell>
                                                 <TableCell>{getStatusBadge(record.status)}</TableCell>
-                                                <TableCell className="text-right">
+                                                <TableCell className="text-end">
                                                     {record.status === 'pending' && (
                                                         <Button
                                                             size="sm"
@@ -480,7 +488,7 @@ export default function StaffPaymentsPage() {
                                                             {markingPaidId === record.id ? (
                                                                 <IconLoader className="h-4 w-4 animate-spin" />
                                                             ) : (
-                                                                <><IconCheck className="h-4 w-4 mr-1" />{t('approve')}</>
+                                                                <><IconCheck className="h-4 w-4 me-1" />{t('approve')}</>
                                                             )}
                                                         </Button>
                                                     )}
@@ -494,13 +502,13 @@ export default function StaffPaymentsPage() {
                                                             {markingPaidId === record.id ? (
                                                                 <IconLoader className="h-4 w-4 animate-spin" />
                                                             ) : (
-                                                                <><IconCircleCheck className="h-4 w-4 mr-1" />{t('mark_paid')}</>
+                                                                <><IconCircleCheck className="h-4 w-4 me-1" />{t('mark_paid')}</>
                                                             )}
                                                         </Button>
                                                     )}
                                                     {record.status === 'paid' && record.payment_date && (
                                                         <span className="text-sm text-muted-foreground">
-                                                            {t('paid_on', { date: format(new Date(record.payment_date), 'MMM d, yyyy') })}
+                                                            {t('paid_on', { date: jgDate(record.payment_date) })}
                                                         </span>
                                                     )}
                                                 </TableCell>
@@ -584,7 +592,7 @@ export default function StaffPaymentsPage() {
                                                                 onChange={(e) => handleRowChange(index, 'amount', e.target.value)}
                                                                 placeholder="0.00"
                                                                 className="w-32"
-                                                                step="0.01"
+                                                                step="0.001"
                                                             />
                                                         </TableCell>
                                                         <TableCell>
@@ -671,7 +679,7 @@ export default function StaffPaymentsPage() {
                                     </Table>
                                     <div className="flex justify-center mt-4">
                                         <Button onClick={handleSave} disabled={saving} className="bg-[#3d8fb5] hover:bg-[#357ea0]">
-                                            {saving ? <IconLoader className="h-4 w-4 mr-2 animate-spin" /> : null}
+                                            {saving ? <IconLoader className="h-4 w-4 me-2 animate-spin" /> : null}
                                             {tCommon('save')}
                                         </Button>
                                     </div>

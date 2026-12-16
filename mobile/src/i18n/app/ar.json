@@ -4769,5 +4769,17 @@
   "pay_col_email": "البريد الإلكتروني",
   "pay_col_phone": "الهاتف",
   "pay_col_bank": "البنك",
-  "pay_col_payments": "المدفوعات"
+  "pay_col_payments": "المدفوعات",
+  "fpay_credit_amount": "{amount} رصيد دائن",
+  "fpay_credit": "رصيد دائن",
+  "fpay_total_credit": "أرصدة دائنة",
+  "fpay_overpay_title": "المبلغ أكبر من المستحق",
+  "fpay_overpay_body": "المستحق على الطالب {outstanding}. تسجيل الزيادة كرصيد دائن؟",
+  "fpay_overpay_confirm": "تسجيل كرصيد دائن",
+  "fpay_amount_change_title": "تغيير مبلغ الدفعة؟",
+  "fpay_amount_change_body": "من {from} إلى {to}. يُسجَّل التغيير في سجل تدقيق المدفوعات.",
+  "fpay_reason": "سبب التغيير (اختياري)",
+  "fpay_invalid_amount": "أدخل مبلغًا أكبر من صفر.",
+  "fpay_duplicate_receipt": "رقم الإيصال اليدوي {number} مستخدم من قبل.",
+  "fpay_discount_over": "لا يمكن أن يتجاوز الخصم الرصيد المستحق ({outstanding})."
 }

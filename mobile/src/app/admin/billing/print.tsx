@@ -62,7 +62,7 @@ export default function PrintFeeDocuments() {
   const pay = (k: string, o?: Record<string, unknown>) => t(`fees.payments.${k}`, o);
   const { scopeId } = useCampus();
   const key = scopeId ?? 'none';
-  const { money } = useCurrency();
+  const { money, balance } = useCurrency();
   const print = usePrintContext();
   const grades = useApi(scopeId ? ['admin', 'grades', key] : null, ([, , sid]) => adminAcademics.grades(sid as string));
   const allSections = useApi(scopeId ? ['admin', 'sections', key, 'all'] : null, ([, , sid]) => adminAcademics.sections(sid as string));
@@ -151,7 +151,7 @@ export default function PrintFeeDocuments() {
       ${[...items, ...extras].map(([k, v]) => `<tr><td>${escapeHtml(k)}</td><td class="num">${escapeHtml(money(v))}</td></tr>`).join('')}
       <tr class="b"><td>${escapeHtml(inv('totalAmount'))}</td><td class="num">${escapeHtml(money(f.final_amount))}</td></tr>
       <tr><td>${escapeHtml(inv('amountPaid'))}</td><td class="num">${escapeHtml(money(f.amount_paid))}</td></tr>
-      <tr class="b red"><td>${escapeHtml(inv('balanceDue'))}</td><td class="num">${escapeHtml(money(f.balance))}</td></tr></table>
+      <tr class="b red"><td>${escapeHtml(inv('balanceDue'))}</td><td class="num">${escapeHtml(balance(f.balance))}</td></tr></table>
       <div class="ft" style="text-align:center"><p>${escapeHtml(inv('pleasePayBy'))}</p><p>${escapeHtml(inv('generatedOn'))}: ${escapeHtml(today)}</p></div></div>`;
   }
 
@@ -165,7 +165,7 @@ export default function PrintFeeDocuments() {
     `<div class="doc">${header(rec('receiptTitle'))}
       <table class="grid"><tr><td><p><b>${escapeHtml(rec('student'))}:</b> ${escapeHtml(nameOf(gr.student.profiles))}</p><p><b>ID:</b> ${escapeHtml(gr.student.student_number || '-')}</p><p><b>${escapeHtml(rec('th_gradeLevel'))}:</b> ${escapeHtml(gr.student.grade_levels?.name || '-')}</p></td></tr></table>
       ${paymentsTable(gr.payments)}
-      <table class="box"><tr><td><div class="l">${escapeHtml(rec('totalPaid'))}</div><div class="a">${escapeHtml(money(gr.totalPaid))}</div></td><td><div class="l">${escapeHtml(rec('remainingBalance'))}</div><div class="a${gr.balance > 0 ? ' due' : ''}">${escapeHtml(money(gr.balance))}</div></td></tr></table>${footer}</div>`;
+      <table class="box"><tr><td><div class="l">${escapeHtml(rec('totalPaid'))}</div><div class="a">${escapeHtml(money(gr.totalPaid))}</div></td><td><div class="l">${escapeHtml(rec('remainingBalance'))}</div><div class="a${gr.balance > 0 ? ' due' : ''}">${escapeHtml(balance(gr.balance))}</div></td></tr></table>${footer}</div>`;
 
   function receiptPages() {
     const chosen = receipts.filter((p) => selected.has(p.id));
@@ -203,7 +203,7 @@ export default function PrintFeeDocuments() {
         ${members
           .map(
             (m) =>
-              `<div class="mb"><h3><span>${escapeHtml(`${nameOf(m.student.profiles)} (${m.student.student_number || '-'}) — ${m.student.grade_levels?.name || '-'}`)}</span><span class="${m.balance > 0 ? 'red' : ''}">${escapeHtml(rec('remainingBalance'))}: ${escapeHtml(money(m.balance))}</span></h3>${m.payments.length ? paymentsTable(m.payments) : `<p style="font-style:italic;color:${colors.printMuted};font-size:13px">${escapeHtml(rec('noPayments'))}</p>`}</div>`,
+              `<div class="mb"><h3><span>${escapeHtml(`${nameOf(m.student.profiles)} (${m.student.student_number || '-'}) — ${m.student.grade_levels?.name || '-'}`)}</span><span class="${m.balance > 0 ? 'red' : ''}">${escapeHtml(rec('remainingBalance'))}: ${escapeHtml(balance(m.balance))}</span></h3>${m.payments.length ? paymentsTable(m.payments) : `<p style="font-style:italic;color:${colors.printMuted};font-size:13px">${escapeHtml(rec('noPayments'))}</p>`}</div>`,
           )
           .join('')}
         <table class="box"><tr><td><div class="l">${escapeHtml(rec('familyTotalBalance'))}</div><div class="a${total > 0 ? ' due' : ''}">${escapeHtml(money(total))}</div></td></tr></table>${footer}</div>`;
@@ -334,7 +334,7 @@ export default function PrintFeeDocuments() {
                   {[f.students?.student_number, f.students?.grade_levels?.name, f.fee_month, f.due_date ? formatDate(f.due_date) : null].filter(Boolean).join(' · ')}
                 </Text>
               </View>
-              <Text className={f.balance > 0 ? 'font-semibold text-destructive ' : 'font-semibold'}>{money(f.balance)}</Text>
+              <Text className={f.balance > 0 ? 'font-semibold text-destructive ' : 'font-semibold'}>{balance(f.balance)}</Text>
             </Pressable>
           )}
         />

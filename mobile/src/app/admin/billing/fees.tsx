@@ -37,7 +37,7 @@ export default function StudentFees() {
   const f = (k: string, o?: Record<string, unknown>) => t(`admin.fees.page.${k}`, o);
   const c = (k: string, o?: Record<string, unknown>) => t(`common.${k}`, o);
   const { scopeId } = useCampus();
-  const { money } = useCurrency();
+  const { money, balance: balanceText } = useCurrency();
   const key = scopeId ?? 'none';
   const [gradeIds, setGradeIds] = useState<string[]>([]);
   const [sectionIds, setSectionIds] = useState<string[]>([]);
@@ -101,7 +101,7 @@ export default function StudentFees() {
         </Pressable>
         <View className="flex-row flex-wrap items-center gap-x-3 gap-y-1">
           <Text className="text-success text-xs font-semibold">{`${c('paid')}: ${money(fee.amount_paid)}`}</Text>
-          <Text className={cn('text-xs font-semibold', balance > 0 ? 'text-destructive' : balance < 0 ? 'text-success' : 'text-muted-foreground')}>{`${c('balance')}: ${money(balance)}`}</Text>
+          <Text className={cn('text-xs font-semibold', balance > 0 ? 'text-destructive' : balance < 0 ? 'text-success' : 'text-muted-foreground')}>{`${c('balance')}: ${balanceText(balance)}`}</Text>
           <DueDateBadge dueDate={fee.due_date} status={fee.status} />
         </View>
         <View className="flex-row flex-wrap gap-1.5">
@@ -141,6 +141,7 @@ export default function StudentFees() {
             <Text className="text-white text-xs">{`${f('stats.collected')}: ${s ? money(s.total_collected) : '…'}`}</Text>
             <Text className="text-white text-xs opacity-80">{`${f('stats.pending')}: ${s ? money(s.total_pending) : '…'}`}</Text>
             <Text className="text-brand-accent text-xs font-semibold">{`${f('stats.overdue')}: ${s ? money(s.total_overdue) : '…'}`}</Text>
+            {s && (s.total_credit ?? 0) > 0 ? <Text className="text-white text-xs">{`${t('app.fpay_total_credit')}: ${money(s.total_credit)}`}</Text> : null}
           </View>
           <View className="flex-row gap-2 pt-1">
             <Pressable onPress={() => router.push('/admin/billing/settings')} className="flex-1 flex-row items-center justify-center gap-2 rounded-full bg-white/15 py-2.5" accessibilityRole="button">

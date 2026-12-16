@@ -739,6 +739,56 @@ export async function sendReportCards(options: {
 
 // ─── Send Balances ────────────────────────────────────────────────────────────
 
+// The {{fees_list}} table follows the school (finance test report): there is no school language
+// setting, so Arabic headers when the school currency is an Arab-world one (LYD by default, as the
+// settings API does), and the currency's decimals (3 for LYD; 100.555 showed as 100.56).
+const ARABIC_CURRENCIES = new Set(['LYD', 'SAR', 'AED', 'KWD', 'BHD', 'OMR', 'QAR', 'JOD', 'TND', 'IQD', 'EGP', 'DZD', 'MAD', 'SYP', 'YER', 'SDG', 'LBP'])
+const THREE_DECIMAL_CURRENCIES = new Set(['LYD', 'KWD', 'BHD', 'OMR', 'JOD', 'TND', 'IQD'])
+
+const FEES_TABLE_TEXT = {
+  en: { fee: 'Fee', amount: 'Amount', paid: 'Paid', balance: 'Balance', dueDate: 'Due Date', none: 'No fees found.' },
+  ar: { fee: 'الرسوم', amount: 'المبلغ', paid: 'المدفوع', balance: 'الرصيد', dueDate: 'تاريخ الاستحقاق', none: 'لا توجد رسوم.' },
+} as const
+
+export interface FeesTableFormat { lang: 'en' | 'ar'; decimals: number }
+
+/** Language and decimals of a school's fee emails, from its (campus, then school) default currency. */
+export async function feesTableFormat(schoolId: string): Promise<FeesTableFormat> {
+  let currency = 'LYD'
+  try {
+    const { data: school } = await supabase.from('schools').select('id, parent_school_id').eq('id', schoolId).maybeSingle()
+    const parentSchoolId = school?.parent_school_id ?? schoolId
+    const campusId = school?.parent_school_id ? schoolId : null
+    const { data: rows } = await supabase
+      .from('school_settings')
+      .select('campus_id, default_currency')
+      .eq('school_id', parentSchoolId)
+    const campusRow = campusId ? (rows || []).find((r: any) => r.campus_id === campusId && r.default_currency) : null
+    const schoolRow = (rows || []).find((r: any) => r.campus_id == null && r.default_currency)
+    const raw = (campusRow || schoolRow)?.default_currency
+    if (raw) currency = String(raw).split(' ')[0].toUpperCase()
+  } catch {
+    // Settings unreadable: keep the LYD default.
+  }
+  return { lang: ARABIC_CURRENCIES.has(currency) ? 'ar' : 'en', decimals: THREE_DECIMAL_CURRENCIES.has(currency) ? 3 : 2 }
+}
+
+const ddmmyyyy = (v: string | null | undefined) => {
+  const m = /^(\d{4})-(\d{2})-(\d{2})/.exec(String(v ?? ''))
+  return m ? `${m[3]}/${m[2]}/${m[1]}` : '—'
+}
+
+/** The {{fees_list}} table of one student. */
+export function buildFeesListHtml(fees: any[], fmt: FeesTableFormat): string {
+  const t = FEES_TABLE_TEXT[fmt.lang]
+  const dir = fmt.lang === 'ar' ? 'rtl' : 'ltr'
+  if (!fees.length) return `<p dir="${dir}"><em>${t.none}</em></p>`
+  const num = (v: unknown) => (parseFloat(String(v)) || 0).toFixed(fmt.decimals)
+  return `<table border="1" cellpadding="5" cellspacing="0" dir="${dir}" style="border-collapse:collapse;font-size:14px;"><thead style="background:#f3f4f6;"><tr><th>${t.fee}</th><th>${t.amount}</th><th>${t.paid}</th><th>${t.balance}</th><th>${t.dueDate}</th></tr></thead><tbody>` +
+    fees.map(f => `<tr><td>${(f.fee_structures as any)?.fee_categories?.name || t.fee}</td><td>${num(f.final_amount)}</td><td>${num(f.amount_paid)}</td><td>${num(f.balance)}</td><td>${ddmmyyyy(f.due_date)}</td></tr>`).join('') +
+    `</tbody></table>`
+}
+
 export async function sendBalances(options: {
   subject: string
   body: string
@@ -751,6 +801,7 @@ export async function sendBalances(options: {
   const { subject, body, recipientIds, schoolId, sentByProfileId, testEmail, academicYear } = options
 
   const { transporter, fromAddress } = await getSchoolMailer(schoolId)
+  const tableFormat = await feesTableFormat(schoolId)
 
   const { data: students, error: sErr } = await supabase
     .from('students')
@@ -800,11 +851,7 @@ export async function sendBalances(options: {
         const to = testEmail || profile.email
         const fees = feesMap.get(student.id) || []
         const totalBalance = fees.reduce((sum, f) => sum + (parseFloat(f.balance) || 0), 0)
-        const feesListHtml = fees.length
-          ? `<table border="1" cellpadding="5" cellspacing="0" style="border-collapse:collapse;font-size:14px;"><thead style="background:#f3f4f6;"><tr><th>Fee</th><th>Amount</th><th>Paid</th><th>Balance</th><th>Due Date</th></tr></thead><tbody>` +
-            fees.map(f => `<tr><td>${(f.fee_structures as any)?.fee_categories?.name || 'Fee'}</td><td>${parseFloat(f.final_amount).toFixed(2)}</td><td>${parseFloat(f.amount_paid).toFixed(2)}</td><td>${parseFloat(f.balance).toFixed(2)}</td><td>${f.due_date || '—'}</td></tr>`).join('') +
-            `</tbody></table>`
-          : '<p><em>No fees found.</em></p>'
+        const feesListHtml = buildFeesListHtml(fees, tableFormat)
         const subs = {
           full_name: `${profile.first_name ?? ''} ${profile.last_name ?? ''}`.trim(),
           first_name: profile.first_name ?? '',
@@ -812,7 +859,7 @@ export async function sendBalances(options: {
           email: profile.email ?? '',
           grade: student.grade_level ?? '',
           student_id: student.student_number ?? '',
-          balance: totalBalance.toFixed(2),
+          balance: totalBalance.toFixed(tableFormat.decimals),
           fees_list: feesListHtml,
         }
         await sendEmail({ to, subject: applySubstitutions(subject, subs), html: applySubstitutions(body, subs), text: stripHtml(applySubstitutions(body, subs)), transporter, fromAddress })
@@ -1234,6 +1281,7 @@ export async function sendBalancesToParents(options: {
   const { subject, body, recipientIds, schoolId, sentByProfileId, testEmail, academicYear } = options
 
   const { transporter, fromAddress } = await getSchoolMailer(schoolId)
+  const tableFormat = await feesTableFormat(schoolId)
 
   const { data: students, error: sErr } = await supabase
     .from('students')
@@ -1264,11 +1312,7 @@ export async function sendBalancesToParents(options: {
     const parents = parentMap.get(student.id) || []
     const fees = feesMap.get(student.id) || []
     const totalBalance = fees.reduce((sum, f) => sum + (parseFloat(f.balance) || 0), 0)
-    const feesListHtml = fees.length
-      ? `<table border="1" cellpadding="5" cellspacing="0" style="border-collapse:collapse;font-size:14px;"><thead style="background:#f3f4f6;"><tr><th>Fee</th><th>Amount</th><th>Paid</th><th>Balance</th><th>Due Date</th></tr></thead><tbody>` +
-        fees.map(f => `<tr><td>${(f.fee_structures as any)?.fee_categories?.name || 'Fee'}</td><td>${parseFloat(f.final_amount).toFixed(2)}</td><td>${parseFloat(f.amount_paid).toFixed(2)}</td><td>${parseFloat(f.balance).toFixed(2)}</td><td>${f.due_date || '—'}</td></tr>`).join('') +
-        `</tbody></table>`
-      : '<p><em>No fees found.</em></p>'
+    const feesListHtml = buildFeesListHtml(fees, tableFormat)
     const studentName = `${profile?.first_name ?? ''} ${profile?.last_name ?? ''}`.trim()
 
     for (const parent of parents) {
@@ -1283,7 +1327,7 @@ export async function sendBalancesToParents(options: {
           last_name: profile?.last_name ?? '',
           student_id: student.student_number ?? '',
           grade: student.grade_level ?? '',
-          balance: totalBalance.toFixed(2),
+          balance: totalBalance.toFixed(tableFormat.decimals),
           fees_list: feesListHtml,
         }
         await sendEmail({ to, subject: applySubstitutions(subject, subs), html: applySubstitutions(body, subs), text: stripHtml(applySubstitutions(body, subs)), transporter, fromAddress })

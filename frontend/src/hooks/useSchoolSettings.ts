@@ -5,6 +5,7 @@ import { getSchoolSettings, CURRENCY_OPTIONS, type SchoolSettings } from '@/lib/
 import { useCampus } from '@/context/CampusContext';
 import { useAuth } from '@/context/AuthContext';
 import { useMemo } from 'react';
+import { amountStep, currencyDecimals, formatMoney } from '@/lib/money';
 
 /**
  * Hook to fetch and provide school-wide or campus-specific settings.
@@ -22,28 +23,30 @@ export function useSchoolSettings() {
 
   const settings = data?.success ? data.data : null;
 
+  const currencyCode = settings?.default_currency?.split(' ')[0]?.toUpperCase() ?? null;
   const currencySymbol = useMemo(() => {
-    const code = settings?.default_currency?.split(' ')[0];
-    if (!code) return '$';
-    const match = CURRENCY_OPTIONS.find(opt => opt.value === code.toUpperCase());
-    return match?.symbol || code;
-  }, [settings?.default_currency]);
+    // No dollar sign while settings load (it flashed "$" on LYD schools).
+    if (!currencyCode) return '';
+    const match = CURRENCY_OPTIONS.find(opt => opt.value === currencyCode);
+    return match?.symbol || currencyCode;
+  }, [currencyCode]);
 
   /**
-   * Helper to format a number with the campus-specific currency.
+   * Formats an amount in the campus currency with that currency's decimals (3 for LYD).
    */
   const formatCurrency = (amount: number | string) => {
     const num = typeof amount === 'string' ? parseFloat(amount) : amount;
     if (isNaN(num)) return amount;
-    
-    // We can use the currency ISO code if available, or just the symbol
-    // For now, let's use the symbol + localized number
-    return `${currencySymbol} ${num.toLocaleString()}`;
+    return formatMoney(num, currencySymbol, currencyCode);
   };
 
   return {
     settings,
     currencySymbol,
+    currencyCode,
+    /** Decimals of the campus currency (3 for LYD) and the matching input step. */
+    moneyDecimals: currencyDecimals(currencyCode),
+    amountStep: amountStep(currencyCode),
     formatCurrency,
     isLoading,
     error,

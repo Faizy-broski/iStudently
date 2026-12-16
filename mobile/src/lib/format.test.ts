@@ -3,7 +3,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 const i18n = vi.hoisted(() => ({ language: 'en' }))
 vi.mock('@/i18n', () => ({ default: i18n }))
 
-import { ageFrom, daysUntil, formatDate, formatMoney, formatNumber, formatRelative, setDatePattern } from './format'
+import { ageFrom, currencyDecimals, daysUntil, formatAmount, formatDate, formatMoney, formatNumber, formatRelative, roundMoney, sanitizeAmountInput, setDatePattern } from './format'
 
 beforeEach(() => {
   i18n.language = 'en'
@@ -11,12 +11,31 @@ beforeEach(() => {
 })
 
 describe('format', () => {
-  it('formatMoney puts the currency code after the number, max 2 decimals', () => {
+  it('formatMoney puts the currency code after the number, 3 decimals for LYD and similar, else 2', () => {
     expect(formatMoney(1250.5, 'LYD')).toBe('1,250.5 LYD')
-    expect(formatMoney(0.005, 'LYD')).toBe('0.01 LYD')
+    expect(formatMoney(0.005, 'LYD')).toBe('0.005 LYD')
+    expect(formatMoney(100.555, 'LYD')).toBe('100.555 LYD')
+    expect(formatMoney(1.2345, 'KWD')).toBe('1.235 KWD')
     expect(formatMoney(1.239, 'USD')).toBe('1.24 USD')
+    expect(formatMoney(0.005, 'USD')).toBe('0.01 USD')
     expect(formatMoney(0, 'LYD')).toBe('0 LYD')
     expect(formatNumber(1234567)).toBe('1,234,567')
+  })
+  it('currencyDecimals, roundMoney and formatAmount follow the currency', () => {
+    for (const c of ['LYD', 'KWD', 'BHD', 'OMR', 'JOD', 'TND', 'IQD', 'lyd', 'LYD - Libyan Dinar']) expect(currencyDecimals(c)).toBe(3)
+    for (const c of ['USD', 'EUR', '', null, undefined]) expect(currencyDecimals(c)).toBe(2)
+    expect(roundMoney(100.5555, 'LYD')).toBe(100.556)
+    expect(roundMoney(1.005, 'USD')).toBe(1.01)
+    expect(roundMoney(-2.0005, 'LYD')).toBe(-2.001)
+    expect(formatAmount(1234.5678, 'LYD')).toBe('1,234.568')
+    expect(formatAmount(1234.5678, 'USD')).toBe('1,234.57')
+  })
+  it('sanitizeAmountInput keeps digits, one dot and the currency decimals', () => {
+    expect(sanitizeAmountInput('100.5555', 'LYD')).toBe('100.555')
+    expect(sanitizeAmountInput('100.5555', 'USD')).toBe('100.55')
+    expect(sanitizeAmountInput('1a2.3.4', 'LYD')).toBe('12.34')
+    expect(sanitizeAmountInput('-50', 'LYD')).toBe('50')
+    expect(sanitizeAmountInput('12.', 'LYD')).toBe('12.')
   })
   it('daysUntil counts whole calendar days', () => {
     const now = new Date(2026, 5, 10, 23, 59)

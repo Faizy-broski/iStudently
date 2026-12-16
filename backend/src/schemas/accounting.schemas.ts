@@ -80,7 +80,8 @@ export const updateTeacherRatesSchema = z.object({
 
 const payeeFields = {
   ...scopeIds,
-  email: optStr(200),
+  // A real address or empty ("not-an-email" was accepted, issue 32).
+  email: z.union([z.literal(''), z.null(), z.string().trim().max(200).email()]).optional(),
   phone: optStr(50),
   address: optStr(500),
   bank: optStr(150),

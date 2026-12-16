@@ -531,7 +531,12 @@ export async function getTeachersWithPolicyInfo(schoolId: string, campusId?: str
 }
 
 // Helper to format month/year
-export function formatMonthYear(month: number, year: number): string {
+/**
+ * «ديسمبر 2026» / "December 2026" in the page language (it was always English), Latin digits.
+ * `locale` is the next-intl locale ('ar' | 'en'); without it the page language is read.
+ */
+export function formatMonthYear(month: number, year: number, locale?: string): string {
     const date = new Date(year, month - 1)
-    return date.toLocaleDateString('en-US', { month: 'long', year: 'numeric' })
+    const lang = locale ?? (typeof document !== 'undefined' ? document.documentElement.lang : 'en')
+    return date.toLocaleDateString(lang === 'ar' || lang?.startsWith('ar-') ? 'ar-LY' : 'en-GB', { month: 'long', year: 'numeric', numberingSystem: 'latn' })
 }

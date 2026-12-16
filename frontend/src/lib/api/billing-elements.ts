@@ -394,8 +394,9 @@ export async function getCategoryBreakdown(filters?: {
 // STUDENTS (for mass assign)
 // ============================================================================
 
-export async function getStudentsForAssign(gradeId?: string, sectionId?: string): Promise<StudentForAssign[]> {
+export async function getStudentsForAssign(gradeId?: string, sectionId?: string, campusId?: string): Promise<StudentForAssign[]> {
   const params = new URLSearchParams()
+  if (campusId) params.append('campus_id', campusId)
   if (gradeId) params.append('grade_id', gradeId)
   if (sectionId) params.append('section_id', sectionId)
   const query = params.toString() ? `?${params.toString()}` : ''

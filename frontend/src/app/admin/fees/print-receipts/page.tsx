@@ -2,9 +2,7 @@
 
 import { useState, useRef, useCallback, useEffect } from 'react'
 import { useCampus } from '@/context/CampusContext'
-import { useSchoolSettings } from '@/context/SchoolSettingsContext'
 import { useSchoolSettings as useSchoolSettingsHook } from '@/hooks/useSchoolSettings'
-import { getPdfHeaderFooter, type PdfHeaderFooterSettings } from '@/lib/api/school-settings'
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
@@ -15,10 +13,12 @@ import { MultiSelectPopover } from '@/components/shared/MultiSelectPopover'
 import { IconLoader, IconSearch, IconReceipt, IconFilter, IconRefresh, IconDownload } from '@tabler/icons-react'
 import useSWR from 'swr'
 import { createClient } from '@/lib/supabase/client'
-import { openPrintPreview } from '@/lib/utils/printLayout'
+import { openPdfDownload } from '@/lib/utils/printLayout'
 import { useTranslations } from 'next-intl'
-import { usePreferredDateFormat } from '@/hooks/usePreferredDateFormat'
-import { formatDateWithPreference } from '@/lib/utils/dateFormat'
+import { toast } from 'sonner'
+import { JgDateInput } from '@/components/jahbadh/DateInput'
+import { jgDate } from '@/lib/jahbadh-dates'
+import { useFeeLabels } from '@/lib/fee-labels'
 
 const API_BASE = process.env.NEXT_PUBLIC_API_URL || 'http://localhost:5000'
 
@@ -135,9 +135,10 @@ async function fetchStudentsWithPayments(schoolId: string, gradeIds?: string[], 
     const res = await fetch(`${API_BASE}/fees/payments/all-with-students?${params}`, {
         headers: { 'Authorization': `Bearer ${session?.access_token}` }
     })
-    const json = await res.json()
-    if (!json.success) return []
-    return json.data as StudentWithPayments[]
+    const json = await res.json().catch(() => null)
+    // A failed request must not look like "No payments found" (finance test report).
+    if (!res.ok || !json?.success) throw new Error(json?.error || json?.message || `HTTP ${res.status}`)
+    return (json.data || []) as StudentWithPayments[]
 }
 
 export default function PrintReceiptsPage() {
@@ -145,19 +146,12 @@ export default function PrintReceiptsPage() {
     const tf = useTranslations('fees.balances')
     const tp = useTranslations('fees.payments')
     const { selectedCampus, loading: campusLoading } = useCampus() || {}
-    const { isPluginActive } = useSchoolSettings()
-    const preferredDateFormat = usePreferredDateFormat()
+    const tc = useTranslations('common')
+    const tfees = useTranslations('fees')
+    const { methodLabel, printOptions } = useFeeLabels()
     const { formatCurrency } = useSchoolSettingsHook()
     const schoolId = selectedCampus?.id
 
-    const [pdfSettings, setPdfSettings] = useState<PdfHeaderFooterSettings | null>(null)
-    useEffect(() => {
-        if (schoolId && isPluginActive('pdf_header_footer')) {
-            getPdfHeaderFooter(schoolId).then(r => { if (r.success && r.data) setPdfSettings(r.data) })
-        } else {
-            setPdfSettings(null)
-        }
-    }, [schoolId, isPluginActive])
 
     const [gradeIds, setGradeIds] = useState<string[]>([])
     const [sectionIds, setSectionIds] = useState<string[]>([])
@@ -200,10 +194,13 @@ export default function PrintReceiptsPage() {
     }, [gradeIds.join(',')])
 
     // Fetch students with payments
-    const { data: studentsWithPayments, isLoading } = useSWR<StudentWithPayments[]>(
+    const { data: studentsWithPayments, isLoading, error: paymentsError } = useSWR<StudentWithPayments[]>(
         schoolId ? ['students-payments-receipts', schoolId, gradeIds.join(','), sectionIds.join(',')] : null,
         () => fetchStudentsWithPayments(schoolId!, gradeIds, sectionIds)
     )
+    useEffect(() => {
+        if (paymentsError) toast.error(paymentsError.message || tfees('operationFailed'))
+    }, [paymentsError, tfees])
 
     // Flatten payments with student info for table display
     const allPayments = studentsWithPayments?.flatMap(student => 
@@ -250,9 +247,9 @@ export default function PrintReceiptsPage() {
     }
 
     // Format date
-    const formatDate = (dateStr: string) => {
-        return formatDateWithPreference(dateStr, preferredDateFormat)
-    }
+    const formatDate = (dateStr: string) => jgDate(dateStr)
+    const gradeWithSection = (student: StudentWithPayments) =>
+        [student.grade_levels?.name, student.sections?.name].filter(Boolean).join(' / ') || '-'
 
     // Format student name
     const formatStudentName = (student: StudentWithPayments) => {
@@ -369,7 +366,7 @@ export default function PrintReceiptsPage() {
             .header h1 { font-size: 22px; font-weight: 800; margin-bottom: 4px; }
             .header .receipt-label { font-size: 11px; letter-spacing: 2px; text-transform: uppercase; color: #888; margin-top: 4px; }
             .info-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; margin-bottom: 24px; }
-            .info-grid .right { text-align: right; }
+            .info-grid .right { text-align: end; }
             .amount-box { background: #f0f0f0; border: 1px solid #ddd; padding: 16px 24px; text-align: center; margin-bottom: 24px; display: flex; justify-content: space-around; }
             .amount-box .stat .label { color: #666; font-size: 13px; margin-bottom: 6px; }
             .amount-box .stat .amount { font-size: 26px; font-weight: bold; }
@@ -377,10 +374,10 @@ export default function PrintReceiptsPage() {
             .amount-box .stat.balance .amount { color: #dc2626; }
             .amount-box .stat.balance.zero .amount { color: #16a34a; }
             table { width: 100%; border-collapse: collapse; margin-bottom: 24px; }
-            th, td { border: 1px solid #333; padding: 8px; text-align: left; }
+            th, td { border: 1px solid #333; padding: 8px; text-align: start; }
             th { background: #f0f0f0; }
             .payments-table th { width: auto; font-size: 12px; text-transform: uppercase; }
-            .payments-table td.amount-col { text-align: right; font-weight: 600; }
+            .payments-table td.amount-col { text-align: end; font-weight: 600; }
             .payments-table tfoot td { font-weight: bold; background: #fafafa; }
             .info-table th { width: 40%; }
             .member-block { border: 1px solid #ccc; padding: 16px; margin-bottom: 16px; }
@@ -408,26 +405,28 @@ export default function PrintReceiptsPage() {
             logo_url: selectedCampus?.logo_url,
         }
 
-        openPrintPreview({
+        // «تنزيل PDF» downloads the file (it opened a print preview before).
+        void openPdfDownload({
             title: t('title'),
             bodyHtml,
             bodyStyles,
             school,
             // Receipt branding is embedded in each card header — no outer PDF header needed
             pluginActive: false,
-        })
-    }, [pdfSettings, selectedCampus, isPluginActive])
+            ...printOptions,
+        }, `${t('title')} ${new Date().toISOString().slice(0, 10)}`)
+    }, [selectedCampus, t, printOptions])
 
     const renderReceiptHeader = (isFamily: boolean) => (
         <div className="header">
-            <p className="receipt-date">{formatDateWithPreference(new Date(), preferredDateFormat)}</p>
+            <p className="receipt-date">{jgDate(new Date())}</p>
             <div className="logo-wrap">
                 {selectedCampus?.logo_url
                     ? <img src={selectedCampus.logo_url} alt="" />
                     : <div className="logo-initial">{(selectedCampus?.name || 'S').charAt(0).toUpperCase()}</div>
                 }
             </div>
-            <h1>{selectedCampus?.name || 'School Name'}</h1>
+            <h1>{selectedCampus?.name || ''}</h1>
             <p className="receipt-label">{isFamily ? t('familyReceiptLabel') : t('receiptTitle')}</p>
         </div>
     )
@@ -435,7 +434,7 @@ export default function PrintReceiptsPage() {
     const renderReceiptFooter = () => (
         <div className="footer">
             <div className="date">
-                <p>{t('generatedOn')}: {formatDateWithPreference(new Date(), preferredDateFormat)}</p>
+                <p>{t('generatedOn')}: {jgDate(new Date())}</p>
             </div>
             <div className="signature">
                 <div className="signature-line">
@@ -463,7 +462,7 @@ export default function PrintReceiptsPage() {
                         <td>{formatDate(p.payment_date)}</td>
                         <td>{p.receipt_number || `RCP-${p.id.substring(0, 8).toUpperCase()}`}</td>
                         <td>{p.manual_receipt_number || '-'}</td>
-                        <td>{p.payment_method || t('cash')}</td>
+                        <td>{methodLabel(p.payment_method || 'cash')}</td>
                         <td>{p.comment || '-'}</td>
                         <td className="amount-col">{formatCurrency(p.amount)}</td>
                     </tr>
@@ -484,8 +483,8 @@ export default function PrintReceiptsPage() {
             <div className="info-grid">
                 <div>
                     <p><strong>{t('student')}:</strong> {formatStudentName(group.student)}</p>
-                    <p><strong>ID:</strong> {group.student.student_number || '-'}</p>
-                    <p><strong>{t('th_gradeLevel')}:</strong> {group.student.grade_levels?.name || '-'}</p>
+                    <p><strong>{tfees('printInvoices.studentId')}:</strong> {group.student.student_number || '-'}</p>
+                    <p><strong>{t('th_gradeLevel')}:</strong> {gradeWithSection(group.student)}</p>
                 </div>
             </div>
             {renderPaymentsTable(group.payments)}
@@ -542,7 +541,7 @@ export default function PrintReceiptsPage() {
                         {t('filterPayments')}
                     </CardTitle>
                     <Button variant="ghost" size="sm" onClick={handleResetFilters}>
-                        <IconRefresh className="h-4 w-4 mr-1" />
+                        <IconRefresh className="h-4 w-4 me-1" />
                         {t('reset')}
                     </Button>
                 </CardHeader>
@@ -580,9 +579,9 @@ export default function PrintReceiptsPage() {
                                     placeholder={t('searchPlaceholder')}
                                     value={searchQuery}
                                     onChange={(e) => setSearchQuery(e.target.value)}
-                                    className="pr-8"
+                                    className="pe-8"
                                 />
-                                <IconSearch className="absolute right-2 top-1/2 -translate-y-1/2 h-4 w-4 text-muted-foreground" />
+                                <IconSearch className="absolute end-2 top-1/2 -translate-y-1/2 h-4 w-4 text-muted-foreground" />
                             </div>
                         </div>
                         <div className="flex items-end">
@@ -591,7 +590,7 @@ export default function PrintReceiptsPage() {
                                 disabled={selectedPayments.size === 0}
                                 className="bg-[#3d8fb5] hover:bg-[#357a9e] w-full"
                             >
-                                <IconDownload className="h-4 w-4 mr-2" />
+                                <IconDownload className="h-4 w-4 me-2" />
                                 {t('downloadPdf', { count: selectedPayments.size })}
                             </Button>
                         </div>
@@ -600,19 +599,11 @@ export default function PrintReceiptsPage() {
                     <div className="grid grid-cols-1 md:grid-cols-4 gap-4">
                         <div className="space-y-2">
                             <Label>{t('paymentDateFrom')}</Label>
-                            <Input
-                                type="date"
-                                value={dateFrom}
-                                onChange={(e) => setDateFrom(e.target.value)}
-                            />
+                            <JgDateInput value={dateFrom} onChange={setDateFrom} />
                         </div>
                         <div className="space-y-2">
                             <Label>{t('paymentDateTo')}</Label>
-                            <Input
-                                type="date"
-                                value={dateTo}
-                                onChange={(e) => setDateTo(e.target.value)}
-                            />
+                            <JgDateInput value={dateTo} onChange={setDateTo} />
                         </div>
                         <div className="space-y-2">
                             <Label>{t('minAmount')}</Label>
@@ -627,7 +618,7 @@ export default function PrintReceiptsPage() {
                             <Label>{t('maxAmount')}</Label>
                             <Input
                                 type="number"
-                                placeholder="Any"
+                                placeholder={tc('any')}
                                 value={maxAmount}
                                 onChange={(e) => setMaxAmount(e.target.value)}
                             />
@@ -654,6 +645,8 @@ export default function PrintReceiptsPage() {
                         <div className="flex items-center justify-center py-8">
                             <IconLoader className="h-6 w-6 animate-spin text-muted-foreground" />
                         </div>
+                    ) : paymentsError ? (
+                        <p className="text-destructive text-center py-8">{paymentsError.message || tfees('operationFailed')}</p>
                     ) : filteredPayments.length === 0 ? (
                         <p className="text-muted-foreground text-center py-8">{t('noPayments')}</p>
                     ) : (
@@ -667,12 +660,12 @@ export default function PrintReceiptsPage() {
                                         />
                                     </TableHead>
                                     <TableHead className="text-[#3d8fb5] dark:text-[#93c5fd]">{t('student') || 'STUDENT'}</TableHead>
-                                    <TableHead className="text-[#3d8fb5] dark:text-[#93c5fd]">ID</TableHead>
+                                    <TableHead className="text-[#3d8fb5] dark:text-[#93c5fd]">{tfees('printInvoices.studentId')}</TableHead>
                                     <TableHead className="text-[#3d8fb5] dark:text-[#93c5fd]">{t('th_gradeLevel') || 'GRADE'}</TableHead>
                                     <TableHead className="text-[#3d8fb5] dark:text-[#93c5fd]">{t('th_paymentDate')}</TableHead>
                                     <TableHead className="text-[#3d8fb5] dark:text-[#93c5fd]">{t('th_receipt')}</TableHead>
                                     <TableHead className="text-[#3d8fb5] dark:text-[#93c5fd]">{t('th_mrn')}</TableHead>
-                                    <TableHead className="text-[#3d8fb5] dark:text-[#93c5fd] text-right">{t('amountPaid')}</TableHead>
+                                    <TableHead className="text-[#3d8fb5] dark:text-[#93c5fd] text-end">{t('amountPaid')}</TableHead>
                                     <TableHead className="text-[#3d8fb5] dark:text-[#93c5fd]">{t('th_method')}</TableHead>
                                     <TableHead className="text-[#3d8fb5] dark:text-[#93c5fd]">{t('th_comment')}</TableHead>
                                 </TableRow>
@@ -693,14 +686,14 @@ export default function PrintReceiptsPage() {
                                             {formatStudentName(payment.student)}
                                         </TableCell>
                                         <TableCell>{payment.student.student_number || '-'}</TableCell>
-                                        <TableCell>{payment.student.grade_levels?.name || '-'}</TableCell>
+                                        <TableCell>{gradeWithSection(payment.student)}</TableCell>
                                         <TableCell>{formatDate(payment.payment_date)}</TableCell>
                                         <TableCell>{payment.receipt_number || '-'}</TableCell>
                                         <TableCell>{payment.manual_receipt_number || '-'}</TableCell>
                                         <TableCell className="text-end font-medium text-green-600">
                                             {formatCurrency(payment.amount)}
                                         </TableCell>
-                                        <TableCell>{payment.payment_method || t('cash') || 'Cash'}</TableCell>
+                                        <TableCell>{methodLabel(payment.payment_method || 'cash')}</TableCell>
                                         <TableCell className="max-w-50 truncate">{payment.comment || '-'}</TableCell>
                                     </TableRow>
                                 ))}
@@ -725,7 +718,7 @@ export default function PrintReceiptsPage() {
                                         <div key={member.student.id} className="member-block">
                                             <h3>
                                                 <span>
-                                                    {formatStudentName(member.student)} ({member.student.student_number || '-'}) — {member.student.grade_levels?.name || '-'}
+                                                    {formatStudentName(member.student)} ({member.student.student_number || '-'}) — {gradeWithSection(member.student)}
                                                 </span>
                                                 <span className={`member-balance ${member.balance > 0 ? '' : 'zero'}`}>
                                                     {t('remainingBalance')}: {formatCurrency(member.balance)}

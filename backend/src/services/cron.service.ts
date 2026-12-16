@@ -10,7 +10,7 @@ import { sweepAllExpiredQuizzes } from "./quiz.service";
 import { GrievanceService } from "./grievance.service";
 
 // TODO: no per-school timezone column exists yet; all schools share this cron timezone until schools/school_settings gains one
-const DEFAULT_CRON_TIMEZONE = "Asia/Karachi";
+const DEFAULT_CRON_TIMEZONE = "Africa/Tripoli"; // the schools are in Libya (was Asia/Karachi)
 
 /**
  * AUTOMATED CRON SERVICE
@@ -485,7 +485,8 @@ class CronService {
         );
 
         if (structuresWithoutSalary.length > 0) {
-          await salaryService.generateBulkSalaries(school.id, month, year);
+          // Only the missing staff: existing (possibly paid) records are left as they are.
+          await salaryService.generateBulkSalaries(school.id, month, year, undefined, new Set(structuresWithoutSalary.map((s: any) => s.staff_id)));
         }
       }
     } catch (error: any) {

@@ -110,16 +110,24 @@ async function fetchStudentsForPayments(schoolId: string, gradeIds?: string[], s
     const supabase = createClient()
     const { data: { session } } = await supabase.auth.getSession()
 
-    const params = new URLSearchParams({ school_id: schoolId, limit: '500' })
-    if (gradeIds && gradeIds.length > 0) params.set('grade_level_id', gradeIds.join(','))
-    if (sectionIds && sectionIds.length > 0) params.set('section_id', sectionIds.join(','))
+    // Every page is read: the list stopped at 500 students (finance test report).
+    const all: Student[] = []
+    for (let page = 1; page <= 200; page++) {
+        const params = new URLSearchParams({ school_id: schoolId, limit: '500', page: String(page) })
+        if (gradeIds && gradeIds.length > 0) params.set('grade_level_id', gradeIds.join(','))
+        if (sectionIds && sectionIds.length > 0) params.set('section_id', sectionIds.join(','))
 
-    const res = await fetch(`${API_BASE}/fees/payments/students?${params}`, {
-        headers: { 'Authorization': `Bearer ${session?.access_token}` }
-    })
-    const json = await res.json()
-    if (!json.success) throw new Error(json.error)
-    return json.data
+        const res = await fetch(`${API_BASE}/fees/payments/students?${params}`, {
+            headers: { 'Authorization': `Bearer ${session?.access_token}` }
+        })
+        const json = await res.json()
+        if (!json.success) throw new Error(json.error)
+        const rows: Student[] = json.data || []
+        all.push(...rows)
+        const totalPages = Number(json.pagination?.totalPages) || 1
+        if (page >= totalPages || rows.length === 0) break
+    }
+    return all
 }
 
 type ViewMode = 'original' | 'expanded' | 'family'

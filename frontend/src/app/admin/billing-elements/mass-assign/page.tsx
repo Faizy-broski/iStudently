@@ -4,6 +4,7 @@ import { useEffect, useState, useCallback } from "react"
 import { Button } from "@/components/ui/button"
 import { Input } from "@/components/ui/input"
 import { useAuth } from "@/context/AuthContext"
+import { useCampus } from "@/context/CampusContext"
 import { toast } from "sonner"
 import { Loader2, Search, Download } from "lucide-react"
 import {
@@ -20,6 +21,8 @@ export default function MassAssignElementsPage() {
   const t = useTranslations("admin.billing_elements.mass_assign")
   const tCommon = useTranslations("common")
   const { profile } = useAuth()
+  // Students, grades and sections are read for the selected campus (finance test report, issue 6).
+  const campusId = useCampus()?.selectedCampus?.id
 
   // Element & Fee form
   const [allElements, setAllElements] = useState<BillingElement[]>([])
@@ -46,12 +49,8 @@ export default function MassAssignElementsPage() {
 
   const fetchInitialData = useCallback(async () => {
     try {
-      const [elementsData, gradesRes] = await Promise.all([
-        getElements(),
-        getGradeLevels()
-      ])
+      const elementsData = await getElements()
       setAllElements(elementsData)
-      if (gradesRes.success && gradesRes.data) setGrades(gradesRes.data)
     } catch (error: unknown) {
       toast.error(error instanceof Error ? error.message : t("toast.load_data_failed"))
     } finally {
@@ -62,6 +61,20 @@ export default function MassAssignElementsPage() {
   useEffect(() => {
     if (profile?.school_id) fetchInitialData()
   }, [profile?.school_id, fetchInitialData])
+
+  // Grades of the selected campus; a campus change clears the grade/section filters.
+  useEffect(() => {
+    if (!profile?.school_id) return
+    let cancelled = false
+    setGrades([])
+    setSections([])
+    setSelectedGrade("")
+    setSelectedSection("")
+    getGradeLevels(campusId)
+      .then((res) => { if (!cancelled && res.success && res.data) setGrades(res.data) })
+      .catch(() => {})
+    return () => { cancelled = true }
+  }, [profile?.school_id, campusId])
 
   // When element is selected, populate title and amount
   const handleElementChange = (elementId: string) => {
@@ -85,7 +98,7 @@ export default function MassAssignElementsPage() {
     setSections([])
     if (gradeId) {
       try {
-        const res = await getSections(gradeId)
+        const res = await getSections(gradeId, campusId)
         if (res.success && res.data) setSections(res.data)
       } catch {}
     }
@@ -101,7 +114,7 @@ export default function MassAssignElementsPage() {
   const fetchStudents = async (gradeId?: string, sectionId?: string) => {
     setLoadingStudents(true)
     try {
-      const data = await getStudentsForAssign(gradeId, sectionId)
+      const data = await getStudentsForAssign(gradeId, sectionId, campusId)
       setStudents(data)
       setSelectedStudents(new Set())
     } catch (error: unknown) {
@@ -115,7 +128,8 @@ export default function MassAssignElementsPage() {
     if (profile?.school_id) {
       fetchStudents()
     }
-  }, [profile?.school_id])
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- refetch on school/campus change only
+  }, [profile?.school_id, campusId])
 
   const toggleStudent = (id: string) => {
     const next = new Set(selectedStudents)
@@ -229,7 +243,7 @@ export default function MassAssignElementsPage() {
             <div>
               <Input
                 type="number"
-                step="0.01"
+                step="0.001"
                 value={formAmount || ""}
                 onChange={(e) => setFormAmount(parseFloat(e.target.value) || 0)}
                 placeholder="0.00"
@@ -331,7 +345,8 @@ export default function MassAssignElementsPage() {
                 </th>
                 <th className="px-3 py-2 text-left text-xs font-semibold text-[#022172] uppercase">{tCommon("student")}</th>
                 <th className="px-3 py-2 text-left text-xs font-semibold text-[#022172] uppercase">{t("admission_no")}</th>
-                <th className="px-3 py-2 text-left text-xs font-semibold text-[#022172] uppercase">{t("grade_level")}</th>
+                <th className="px-3 py-2 text-start text-xs font-semibold text-[#022172] uppercase">{t("grade_level")}</th>
+                <th className="px-3 py-2 text-start text-xs font-semibold text-[#022172] uppercase">{t("section")}</th>
               </tr>
             </thead>
             <tbody>
@@ -351,12 +366,13 @@ export default function MassAssignElementsPage() {
                   </td>
                   <td className="px-3 py-2 font-medium text-[#008B8B]">{s.name}</td>
                   <td className="px-3 py-2">{s.admission_number || tCommon("na")}</td>
-                  <td className="px-3 py-2">{s.grade_level}</td>
+                  <td className="px-3 py-2">{s.grade_level || tCommon("na")}</td>
+                  <td className="px-3 py-2">{s.section_name || tCommon("na")}</td>
                 </tr>
               ))}
               {filtered.length === 0 && (
                 <tr>
-                  <td colSpan={4} className="px-3 py-8 text-center text-gray-400">
+                  <td colSpan={5} className="px-3 py-8 text-center text-gray-400">
                     {t("no_students")}
                   </td>
                 </tr>

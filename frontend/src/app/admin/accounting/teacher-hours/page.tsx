@@ -4,6 +4,8 @@ import { useState, useMemo } from 'react'
 import { useCampus } from '@/context/CampusContext'
 import { Card, CardContent } from '@/components/ui/card'
 import { Input } from '@/components/ui/input'
+import { Switch } from '@/components/ui/switch'
+import { Label } from '@/components/ui/label'
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table'
 import { IconLoader, IconSearch, IconClock } from '@tabler/icons-react'
 import useSWR from 'swr'
@@ -19,11 +21,13 @@ export default function TeacherHoursPage() {
     const campusId = selectedCampus?.id
 
     const [searchQuery, setSearchQuery] = useState('')
+    // The server lists every teacher (hourly-paid first); this keeps only the hourly-paid ones.
+    const [hourlyOnly, setHourlyOnly] = useState(false)
 
     // Fetch teachers list
     const { data: teachersResponse, isLoading } = useSWR(
-        campusId ? ['teacher-hours-list', campusId] : null,
-        () => accountingApi.getTeachersWithHours(campusId!),
+        campusId ? ['teacher-hours-list', campusId, hourlyOnly] : null,
+        () => accountingApi.getTeachersWithHours(campusId!, hourlyOnly),
         { revalidateOnFocus: false }
     )
 
@@ -76,17 +80,23 @@ export default function TeacherHoursPage() {
             <Card>
                 <CardContent className="pt-6">
                     <div className="flex items-center justify-between">
-                        <p className="text-sm text-muted-foreground">
-                            {t('found_count', { count: filteredTeachers.length })}
-                        </p>
+                        <div className="flex items-center gap-4 flex-wrap">
+                            <p className="text-sm text-muted-foreground">
+                                {t('found_count', { count: filteredTeachers.length })}
+                            </p>
+                            <div className="flex items-center gap-2">
+                                <Switch id="teacher-hours-hourly-only" checked={hourlyOnly} onCheckedChange={setHourlyOnly} />
+                                <Label htmlFor="teacher-hours-hourly-only" className="text-sm cursor-pointer">{t('hourly_only')}</Label>
+                            </div>
+                        </div>
                         <div className="relative">
                             <Input
                                 placeholder={tCommon('search')}
                                 value={searchQuery}
                                 onChange={(e) => setSearchQuery(e.target.value)}
-                                className="w-64 pr-8"
+                                className="w-64 pe-8"
                             />
-                            <IconSearch className="absolute right-2 top-1/2 -translate-y-1/2 h-4 w-4 text-muted-foreground" />
+                            <IconSearch className="absolute end-2 top-1/2 -translate-y-1/2 h-4 w-4 text-muted-foreground" />
                         </div>
                     </div>
                 </CardContent>
@@ -100,12 +110,12 @@ export default function TeacherHoursPage() {
                             <IconLoader className="h-6 w-6 animate-spin text-muted-foreground" />
                         </div>
                     ) : filteredTeachers.length === 0 ? (
-                        <p className="text-muted-foreground text-center py-8">{t('empty')}</p>
+                        <p className="text-muted-foreground text-center py-8">{hourlyOnly ? t('empty') : t('empty_all')}</p>
                     ) : (
                         <Table>
                             <TableHeader>
                                 <TableRow>
-                                    <TableHead className="text-[#3d8fb5]">{tCommon('student')}</TableHead>
+                                    <TableHead className="text-[#3d8fb5]">{t('col_teacher')}</TableHead>
                                     <TableHead className="text-[#3d8fb5]">{t('studently_id')}</TableHead>
                                 </TableRow>
                             </TableHeader>

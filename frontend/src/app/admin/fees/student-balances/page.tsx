@@ -16,8 +16,9 @@ import { createClient } from '@/lib/supabase/client'
 import { useTranslations } from 'next-intl'
 import { sortItems, useTableSort } from '@/hooks/useTableSort'
 import { useSchoolSettings } from '@/hooks/useSchoolSettings'
+import { feeBalance } from '@/lib/money'
 
-type StudentBalanceSortKey = 'student_name' | 'student_number' | 'grade_level' | 'ethnicity' | 'gender' | 'address' | 'city' | 'state' | 'zip_code' | 'balance'
+type StudentBalanceSortKey = 'student_name' | 'student_number' | 'grade_level' | 'ethnicity' | 'gender' | 'address' | 'city' | 'state' | 'zip_code' | 'total_fees' | 'amount_paid' | 'balance'
 
 const API_BASE = process.env.NEXT_PUBLIC_API_URL || 'http://localhost:5000'
 
@@ -61,19 +62,40 @@ interface FamilyGroup {
     totalBalance: number
 }
 
-// Fetch expanded student data with parent links
+// Fetch expanded student data with parent links (every page: it stopped at 500 students).
 async function fetchStudentsWithParents(schoolId: string) {
     const supabase = createClient()
     const { data: { session } } = await supabase.auth.getSession()
-    
-    const params = new URLSearchParams({ school_id: schoolId, limit: '500' })
-    
-    const res = await fetch(`${API_BASE}/fees/payments/students?${params}`, {
-        headers: { 'Authorization': `Bearer ${session?.access_token}` }
-    })
-    const json = await res.json()
-    if (!json.success) return []
-    return json.data
+
+    const all: unknown[] = []
+    for (let page = 1; page <= 200; page++) {
+        const params = new URLSearchParams({ school_id: schoolId, limit: '500', page: String(page) })
+        const res = await fetch(`${API_BASE}/fees/payments/students?${params}`, {
+            headers: { 'Authorization': `Bearer ${session?.access_token}` }
+        })
+        const json = await res.json()
+        if (!json.success) break
+        const rows: unknown[] = json.data || []
+        all.push(...rows)
+        if (page >= (Number(json.pagination?.totalPages) || 1) || rows.length === 0) break
+    }
+    return all
+}
+
+// Every fee row, page by page (the server returns at most 1,000 rows per request).
+async function fetchAllStudentFees(schoolId: string, academicYear?: string) {
+    const all: feesApi.StudentFee[] = []
+    for (let page = 1; page <= 500; page++) {
+        const res = await feesApi.getStudentFees(schoolId, {
+            limit: 1000,
+            page,
+            ...(academicYear ? { academicYear } : {}),
+        })
+        const rows = res.data || []
+        all.push(...rows)
+        if (page >= (Number(res.pagination?.totalPages) || 1) || rows.length === 0) break
+    }
+    return { data: all }
 }
 
 type ViewMode = 'original' | 'expanded' | 'family'
@@ -83,7 +105,8 @@ export default function StudentBalancesPage() {
     const tp = useTranslations('fees.payments') // for view modes and common terms
     const { selectedCampus, loading: campusLoading } = useCampus() || {}
     const { currentAcademicYear } = useAcademic()
-    const { currencySymbol } = useSchoolSettings()
+    const tFee = useTranslations('admin.fees.page')
+    const { formatCurrency: formatMoney, moneyDecimals } = useSchoolSettings()
     const schoolId = selectedCampus?.id
 
     const [searchQuery, setSearchQuery] = useState('')
@@ -93,10 +116,7 @@ export default function StudentBalancesPage() {
     // Fetch student fees — filter by current academic year unless cumulative is checked
     const { data: feesResponse, isLoading: feesLoading } = useSWR(
         schoolId ? ['student-fees-balances', schoolId, cumulativeBalance, currentAcademicYear?.name] : null,
-        () => feesApi.getStudentFees(schoolId!, {
-            limit: 5000,
-            ...(!cumulativeBalance && currentAcademicYear?.name ? { academicYear: currentAcademicYear.name } : {})
-        }),
+        () => fetchAllStudentFees(schoolId!, !cumulativeBalance ? currentAcademicYear?.name : undefined),
         { revalidateOnFocus: false }
     )
 
@@ -128,7 +148,7 @@ export default function StudentBalancesPage() {
             if (existing) {
                 existing.total_fees += Number(fee.final_amount || 0)
                 existing.amount_paid += Number(fee.amount_paid || 0)
-                existing.balance = existing.total_fees - existing.amount_paid
+                existing.balance = feeBalance(existing.total_fees, existing.amount_paid, moneyDecimals)
             } else {
                 // Get student info from the fee record
                 const studentInfo = fee.students as { student_number: string; grade_level?: string; grade_levels?: { name?: string }; profiles: { first_name: string; last_name: string } } | undefined
@@ -161,7 +181,7 @@ export default function StudentBalancesPage() {
                     grade_level: studentInfo?.grade_levels?.name || studentInfo?.grade_level || '-',
                     total_fees: Number(fee.final_amount || 0),
                     amount_paid: Number(fee.amount_paid || 0),
-                    balance: Number(fee.final_amount || 0) - Number(fee.amount_paid || 0),
+                    balance: feeBalance(fee.final_amount, fee.amount_paid, moneyDecimals),
                     ethnicity: customFields.ethnicity,
                     gender: customFields.gender,
                     address,
@@ -182,7 +202,7 @@ export default function StudentBalancesPage() {
                        sb.student_number.toLowerCase().includes(query)
             })
             .sort((a, b) => a.student_name.localeCompare(b.student_name))
-    }, [feesResponse, searchQuery, studentDataMap])
+    }, [feesResponse, searchQuery, studentDataMap, moneyDecimals, t])
 
     // Group students by family (shared parent_id)
     const familyGroups = useMemo(() => {
@@ -233,10 +253,10 @@ export default function StudentBalancesPage() {
         })
         
         return Array.from(familyMap.values()).sort((a, b) => a.familyName.localeCompare(b.familyName))
-    }, [studentBalances])
+    }, [studentBalances, t])
 
     const getStudentSortValue = (sb: StudentBalance, key: StudentBalanceSortKey): string | number => {
-        if (key === 'balance') return sb.balance
+        if (key === 'balance' || key === 'total_fees' || key === 'amount_paid') return sb[key]
         return (sb[key] || '').toString().toLowerCase()
     }
     const { sorted: sortedStudentBalances, sortKey: studentSortKey, sortDir: studentSortDir, toggleSort: toggleStudentSort } =
@@ -250,11 +270,13 @@ export default function StudentBalancesPage() {
         [familyGroups, studentSortKey, studentSortDir]
     )
 
-    const formatCurrency = (amount: number) => {
-        return `${currencySymbol}${new Intl.NumberFormat('en-US', {
-            minimumFractionDigits: 2,
-            maximumFractionDigits: 2
-        }).format(amount)}`
+    // Amounts use the campus currency's decimals (3 for LYD).
+    const formatCurrency = (amount: number) => String(formatMoney(amount))
+    // A negative balance means the student paid more than owed: show it as credit.
+    const formatBalance = (amount: number) => {
+        const f = 10 ** moneyDecimals
+        const rounded = Math.round(amount * f) / f
+        return rounded < 0 ? `${formatCurrency(-rounded)} (${tFee('credit')})` : formatCurrency(rounded)
     }
 
     // Get balance color based on payment status
@@ -268,24 +290,28 @@ export default function StudentBalancesPage() {
     const totalBalance = useMemo(() => {
         return studentBalances.reduce((sum, sb) => sum + sb.balance, 0)
     }, [studentBalances])
+    const totalFeesSum = useMemo(() => studentBalances.reduce((sum, sb) => sum + sb.total_fees, 0), [studentBalances])
+    const totalPaidSum = useMemo(() => studentBalances.reduce((sum, sb) => sum + sb.amount_paid, 0), [studentBalances])
 
     // Handle export
     const handleExport = () => {
         if (!studentBalances.length) return
         
         const headers = viewMode === 'expanded' 
-            ? [t('th_student'), t('th_studentId'), t('gradeLevel'), t('th_ethnicity'), t('th_gender'), t('th_address'), t('th_city'), t('th_state'), t('th_zip'), t('th_balance')]
-            : [t('th_student'), t('th_studentId'), t('gradeLevel'), t('th_balance')]
+            ? [t('th_student'), t('th_studentId'), t('gradeLevel'), t('th_ethnicity'), t('th_gender'), t('th_address'), t('th_city'), t('th_state'), t('th_zip'), t('th_totalFees'), t('th_paid'), t('th_balance')]
+            : [t('th_student'), t('th_studentId'), t('gradeLevel'), t('th_totalFees'), t('th_paid'), t('th_balance')]
         
         const rows = sortedStudentBalances.map(sb => {
             const baseRow = [sb.student_name, sb.student_number, sb.grade_level]
             if (viewMode === 'expanded') {
-                return [...baseRow, sb.ethnicity || '', sb.gender || '', sb.address || '', sb.city || '', sb.state || '', sb.zip_code || '', formatCurrency(sb.balance)]
+                return [...baseRow, sb.ethnicity || '', sb.gender || '', sb.address || '', sb.city || '', sb.state || '', sb.zip_code || '', formatCurrency(sb.total_fees), formatCurrency(sb.amount_paid), formatBalance(sb.balance)]
             }
-            return [...baseRow, formatCurrency(sb.balance)]
+            return [...baseRow, formatCurrency(sb.total_fees), formatCurrency(sb.amount_paid), formatBalance(sb.balance)]
         })
         
-        const csvContent = [headers.join(','), ...rows.map(r => r.join(','))].join('\n')
+        // Amounts carry thousands separators: quote every cell.
+        const cell = (v: string) => `"${String(v).replace(/"/g, '""')}"`
+        const csvContent = [headers.map(cell).join(','), ...rows.map(r => r.map(cell).join(','))].join('\n')
 
         // UTF-8 BOM — without it, Excel opens this CSV using the system ANSI
         // codepage instead of UTF-8, garbling any Arabic/non-Latin value.
@@ -382,7 +408,7 @@ export default function StudentBalancesPage() {
                                 size="sm" 
                                 className="p-1 h-auto"
                                 onClick={handleExport}
-                                title="تصدير إلى CSV"
+                                title={t('exportCSV')}
                             >
                                 <IconDownload className="h-5 w-5 text-gray-700" />
                             </Button>
@@ -392,9 +418,9 @@ export default function StudentBalancesPage() {
                                 placeholder={tp('searchStudent')}
                                 value={searchQuery}
                                 onChange={(e) => setSearchQuery(e.target.value)}
-                                className="w-64 pr-8"
+                                className="w-64 pe-8"
                             />
-                            <IconSearch className="absolute right-2 top-1/2 -translate-y-1/2 h-4 w-4 text-muted-foreground" />
+                            <IconSearch className="absolute end-2 top-1/2 -translate-y-1/2 h-4 w-4 text-muted-foreground" />
                         </div>
                     </div>
                 </CardContent>
@@ -420,7 +446,7 @@ export default function StudentBalancesPage() {
                                             <span className="font-semibold">{t('familyPrefix', { name: family.familyName })}</span>
                                             <span className="text-sm opacity-80">({family.students.length} {tp('student')})</span>
                                         </div>
-                                        <span className="font-semibold">{tp('balance')}: {formatCurrency(family.totalBalance)}</span>
+                                        <span className="font-semibold">{tp('balance')}: {formatBalance(family.totalBalance)}</span>
                                     </div>
                                     <Table>
                                         <TableHeader>
@@ -429,6 +455,8 @@ export default function StudentBalancesPage() {
                                                 <SortableTableHead className="text-[#3d8fb5]" label={t('th_studentId')} sortKey="student_number" activeKey={studentSortKey} direction={studentSortDir} onSort={key => toggleStudentSort(key, 'asc')} />
                                                 <SortableTableHead className="text-[#3d8fb5]" label={tp('gradeLevel')} sortKey="grade_level" activeKey={studentSortKey} direction={studentSortDir} onSort={key => toggleStudentSort(key, 'asc')} />
                                                 <TableHead className="text-[#3d8fb5]">{t('th_relationship')}</TableHead>
+                                                <SortableTableHead className="text-[#3d8fb5]" label={t('th_totalFees')} sortKey="total_fees" activeKey={studentSortKey} direction={studentSortDir} onSort={key => toggleStudentSort(key, 'desc')} align="right" />
+                                                <SortableTableHead className="text-[#3d8fb5]" label={t('th_paid')} sortKey="amount_paid" activeKey={studentSortKey} direction={studentSortDir} onSort={key => toggleStudentSort(key, 'desc')} align="right" />
                                                 <SortableTableHead className="text-[#3d8fb5]" label={t('th_balance')} sortKey="balance" activeKey={studentSortKey} direction={studentSortDir} onSort={key => toggleStudentSort(key, 'desc')} align="right" />
                                             </TableRow>
                                         </TableHeader>
@@ -441,8 +469,10 @@ export default function StudentBalancesPage() {
                                                     <TableCell className="capitalize">
                                                         {sb.parent_student_links?.[0]?.relationship || '-'}
                                                     </TableCell>
+                                                    <TableCell className="text-end">{formatCurrency(sb.total_fees)}</TableCell>
+                                                    <TableCell className="text-end">{formatCurrency(sb.amount_paid)}</TableCell>
                                                     <TableCell className={`text-end ${getBalanceColor(sb)}`}>
-                                                        {formatCurrency(sb.balance)}
+                                                        {formatBalance(sb.balance)}
                                                     </TableCell>
                                                 </TableRow>
                                             ))}
@@ -453,7 +483,7 @@ export default function StudentBalancesPage() {
                             {/* Grand Total Row */}
                             <div className="bg-muted/50 px-4 py-3 rounded-lg flex justify-between items-center font-semibold">
                                 <span>{t('grandTotal', { count: studentBalances.length })}</span>
-                                <span>{formatCurrency(totalBalance)}</span>
+                                <span>{t('th_balance')}: {formatBalance(totalBalance)}</span>
                             </div>
                         </div>
                     ) : (
@@ -474,6 +504,8 @@ export default function StudentBalancesPage() {
                                              <SortableTableHead className="text-[#3d8fb5]" label={t('th_zip')} sortKey="zip_code" activeKey={studentSortKey} direction={studentSortDir} onSort={key => toggleStudentSort(key, 'asc')} />
                                          </>
                                      )}
+                                     <SortableTableHead className="text-[#3d8fb5]" label={t('th_totalFees')} sortKey="total_fees" activeKey={studentSortKey} direction={studentSortDir} onSort={key => toggleStudentSort(key, 'desc')} align="right" />
+                                     <SortableTableHead className="text-[#3d8fb5]" label={t('th_paid')} sortKey="amount_paid" activeKey={studentSortKey} direction={studentSortDir} onSort={key => toggleStudentSort(key, 'desc')} align="right" />
                                      <SortableTableHead className="text-[#3d8fb5]" label={t('th_balance')} sortKey="balance" activeKey={studentSortKey} direction={studentSortDir} onSort={key => toggleStudentSort(key, 'desc')} align="right" />
                                  </TableRow>
                              </TableHeader>
@@ -493,16 +525,21 @@ export default function StudentBalancesPage() {
                                                 <TableCell>{sb.zip_code || '-'}</TableCell>
                                             </>
                                         )}
+                                        <TableCell className="text-end">{formatCurrency(sb.total_fees)}</TableCell>
+                                        <TableCell className="text-end">{formatCurrency(sb.amount_paid)}</TableCell>
                                         <TableCell className={`text-end ${getBalanceColor(sb)}`}>
-                                            {formatCurrency(sb.balance)}
+                                            {formatBalance(sb.balance)}
                                         </TableCell>
                                     </TableRow>
                                 ))}
                                 {/* Total Row */}
                                 <TableRow className="font-semibold bg-muted/50">
-                                    <TableCell colSpan={viewMode === 'expanded' ? 9 : 3}>{tp('totalFees')}</TableCell>
+                                    {/* Sums per column; the last one is the balance (it was labelled «total fees»). */}
+                                    <TableCell colSpan={viewMode === 'expanded' ? 9 : 3}>{t('totalsRow')}</TableCell>
+                                    <TableCell className="text-end">{formatCurrency(totalFeesSum)}</TableCell>
+                                    <TableCell className="text-end">{formatCurrency(totalPaidSum)}</TableCell>
                                     <TableCell className="text-end">
-                                        {formatCurrency(totalBalance)}
+                                        {formatBalance(totalBalance)}
                                     </TableCell>
                                 </TableRow>
                             </TableBody>

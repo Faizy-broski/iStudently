@@ -81,8 +81,8 @@ export class StudentDashboardService {
     const today = new Date()
     const dayOfWeek = today.getDay() // 0 = Sunday, 1 = Monday, etc.
     
-    // Map to database format (Monday = 1, Sunday = 7)
-    const dbDayOfWeek = dayOfWeek === 0 ? 7 : dayOfWeek
+    // Timetable days are 0 = Monday … 6 = Sunday (as the timetable page and attendance store them).
+    const dbDayOfWeek = (dayOfWeek + 6) % 7
     console.log('📅 Day of week:', dbDayOfWeek)
 
     const { data: timetable, error } = await supabase

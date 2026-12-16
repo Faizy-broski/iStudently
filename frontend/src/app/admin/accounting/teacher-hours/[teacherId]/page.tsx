@@ -315,7 +315,7 @@ export default function TeacherHoursDetailPage() {
                                             <TableCell className="text-right">
                                                 <Input
                                                     type="number"
-                                                    step="0.01"
+                                                    step="0.001"
                                                     min="0"
                                                     value={rates[entry.timetable_entry_id] ?? entry.hourly_rate}
                                                     onChange={(e) => handleRateChange(entry.timetable_entry_id, e.target.value)}

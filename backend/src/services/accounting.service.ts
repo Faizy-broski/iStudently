@@ -1,5 +1,25 @@
 import { createClient } from '@supabase/supabase-js'
 import { retryingFetch } from '../config/supabase'
+import { roundMoney } from '../utils/money'
+
+/** Every row of a paged read (PostgREST stops at 1,000 rows); errors are raised. */
+async function readPages<T>(page: (from: number, to: number) => PromiseLike<{ data: T[] | null; error: any }>): Promise<T[]> {
+    const out: T[] = []
+    for (let from = 0; ; from += 1000) {
+        const { data, error } = await page(from, from + 999)
+        if (error) throw error
+        out.push(...(data || []))
+        if (!data || data.length < 1000) return out
+    }
+}
+
+/** Start of a calendar day in Libya (UTC+2, no daylight saving) as an ISO timestamp. */
+export const dayStartTripoli = (day: string) => `${day.slice(0, 10)}T00:00:00+02:00`
+export const nextDay = (day: string) => {
+    const d = new Date(`${day.slice(0, 10)}T12:00:00Z`)
+    d.setUTCDate(d.getUTCDate() + 1)
+    return d.toISOString().slice(0, 10)
+}
 
 // Initialize Supabase client with service role to bypass RLS
 const supabaseUrl = process.env.SUPABASE_URL!
@@ -606,120 +626,83 @@ class AccountingService {
     // TOTALS / REPORTS
     // ==========================================
 
+    /**
+     * Totals of a campus and academic year, optionally between two calendar days (finance test
+     * report, issue 5). Computed here rather than by the old RPC, which compared payment
+     * timestamps with "≤ day" and so left out everything paid (and refunded) on the last day:
+     * - student payments are net (refunds are negative rows) and matched by Libya calendar day;
+     * - payee (supplier) payments count as expenses (they were left out, issue 26).
+     */
     async getTotals(
         campusId: string,
         academicYear: string,
         startDate?: string,
         endDate?: string
     ): Promise<AccountingTotals> {
-        const { data, error } = await supabase
-            .rpc('get_accounting_totals_with_fees', {
-                p_campus_id: campusId,
-                p_academic_year: academicYear,
-                p_start_date: startDate || null,
-                p_end_date: endDate || null
-            })
-
-        if (error) {
-            // PGRST202 = Supabase "function not found" — expected until the RPC migration
-            // is applied. Any other error (permissions, bad params, etc.) is unexpected
-            // and should be surfaced, not silently swallowed by the fallback.
-            if (error.code !== 'PGRST202' && !/function .* does not exist/i.test(error.message || '')) {
-                console.error('Unexpected error calling get_accounting_totals_with_fees:', error)
-            }
-            return this.calculateTotalsManually(campusId, academicYear, startDate, endDate)
+        const sum = (rows: { amount: unknown }[]) => roundMoney(rows.reduce((t, r) => t + Number(r.amount || 0), 0))
+        const between = <Q extends { gte: any; lte: any }>(q: Q, col: string): Q => {
+            let out: any = q
+            if (startDate) out = out.gte(col, startDate)
+            if (endDate) out = out.lte(col, endDate)
+            return out
         }
-
-        return data?.[0] || {
-            total_incomes: 0,
-            total_student_payments: 0,
-            total_expenses: 0,
-            total_staff_payments: 0,
-            balance: 0,
-            general_balance: 0
-        }
-    }
-
-    private async calculateTotalsManually(
-        campusId: string,
-        academicYear: string,
-        startDate?: string,
-        endDate?: string
-    ): Promise<AccountingTotals> {
-        // Get incomes
-        let incomesQuery = supabase
-            .from('accounting_incomes')
-            .select('amount')
-            .eq('campus_id', campusId)
-            .eq('academic_year', academicYear)
-
-        if (startDate) incomesQuery = incomesQuery.gte('income_date', startDate)
-        if (endDate) incomesQuery = incomesQuery.lte('income_date', endDate)
-
-        const { data: incomes } = await incomesQuery
-        const totalIncomes = (incomes || []).reduce((sum, i) => sum + Number(i.amount), 0)
-
-        // Get expenses (general)
-        let expensesQuery = supabase
-            .from('accounting_payments')
-            .select('amount')
-            .eq('campus_id', campusId)
-            .eq('academic_year', academicYear)
-            .is('staff_id', null)
-
-        if (startDate) expensesQuery = expensesQuery.gte('payment_date', startDate)
-        if (endDate) expensesQuery = expensesQuery.lte('payment_date', endDate)
-
-        const { data: expenses } = await expensesQuery
-        const totalExpenses = (expenses || []).reduce((sum, e) => sum + Number(e.amount), 0)
-
-        // Get staff payments
-        let staffQuery = supabase
-            .from('accounting_payments')
-            .select('amount')
-            .eq('campus_id', campusId)
-            .eq('academic_year', academicYear)
-            .not('staff_id', 'is', null)
-
-        if (startDate) staffQuery = staffQuery.gte('payment_date', startDate)
-        if (endDate) staffQuery = staffQuery.lte('payment_date', endDate)
-
-        const { data: staffPayments } = await staffQuery
-        const totalStaffPayments = (staffPayments || []).reduce((sum, s) => sum + Number(s.amount), 0)
-
-        // Student fee payments: resolve this campus's student_fees for the academic year,
-        // then sum the fee_payments referencing them (fee_payments.school_id can drift from
-        // its parent student_fees row historically, so join via student_fee_id like
-        // fees.service.ts does rather than filtering fee_payments by school_id directly).
-        let totalStudentPayments = 0
-        const { data: studentFees } = await supabase
-            .from('student_fees')
-            .select('id')
-            .eq('school_id', campusId)
-            .eq('academic_year', academicYear)
-
-        const feeIds = (studentFees || []).map((f: any) => f.id)
-        if (feeIds.length > 0) {
-            let paymentsQuery = supabase
-                .from('fee_payments')
-                .select('amount')
-                .in('student_fee_id', feeIds)
-
-            if (startDate) paymentsQuery = paymentsQuery.gte('payment_date', startDate)
-            if (endDate) paymentsQuery = paymentsQuery.lte('payment_date', endDate)
-
-            const { data: feePayments } = await paymentsQuery
-            totalStudentPayments = (feePayments || []).reduce((sum: number, p: any) => sum + Number(p.amount), 0)
-        }
+        const [incomes, expenses, staffPayments, studentPayments, payeePayments] = await Promise.all([
+            readPages<any>((from, to) => between(supabase.from('accounting_incomes').select('id, amount').eq('campus_id', campusId).eq('academic_year', academicYear), 'income_date').order('id').range(from, to)),
+            readPages<any>((from, to) => between(supabase.from('accounting_payments').select('id, amount').eq('campus_id', campusId).eq('academic_year', academicYear).is('staff_id', null), 'payment_date').order('id').range(from, to)),
+            readPages<any>((from, to) => between(supabase.from('accounting_payments').select('id, amount').eq('campus_id', campusId).eq('academic_year', academicYear).not('staff_id', 'is', null), 'payment_date').order('id').range(from, to)),
+            this.studentPayments(campusId, academicYear, startDate, endDate),
+            this.payeePaymentsFor(campusId, academicYear, startDate, endDate),
+        ])
+        const totalIncomes = sum(incomes)
+        const totalExpenses = roundMoney(sum(expenses) + sum(payeePayments))
+        const totalStaffPayments = sum(staffPayments)
+        const totalStudentPayments = sum(studentPayments)
 
         return {
             total_incomes: totalIncomes,
             total_student_payments: totalStudentPayments,
             total_expenses: totalExpenses,
             total_staff_payments: totalStaffPayments,
-            balance: totalIncomes + totalStudentPayments - totalExpenses,
-            general_balance: totalIncomes + totalStudentPayments - (totalExpenses + totalStaffPayments)
+            balance: roundMoney(totalIncomes + totalStudentPayments - totalExpenses),
+            general_balance: roundMoney(totalIncomes + totalStudentPayments - (totalExpenses + totalStaffPayments)),
         }
+    }
+
+    /**
+     * Student fee payments of a campus and academic year (refunds as negative rows), with the
+     * student's name, between two Libya calendar days. Joined through the parent fee
+     * (fee_payments.school_id can drift from it historically).
+     */
+    async studentPayments(campusId: string, academicYear: string, startDate?: string, endDate?: string): Promise<any[]> {
+        return readPages<any>((from, to) => {
+            let q = supabase
+                .from('fee_payments')
+                .select(`
+                    id, amount, payment_date, payment_method, receipt_number, manual_receipt_number, refund_of, comment,
+                    student_fees!inner(school_id, academic_year, students(student_number, profiles(first_name, last_name)))
+                `)
+                .eq('student_fees.school_id', campusId)
+                .eq('student_fees.academic_year', academicYear)
+            if (startDate) q = q.gte('payment_date', dayStartTripoli(startDate))
+            if (endDate) q = q.lt('payment_date', dayStartTripoli(nextDay(endDate)))
+            return q.order('payment_date').order('id').range(from, to)
+        })
+    }
+
+    /** Payee (supplier) payments of the campus in the academic year (or with no year, by date). */
+    async payeePaymentsFor(campusId: string, academicYear: string, startDate?: string, endDate?: string): Promise<any[]> {
+        const { data: years } = await supabase.from('academic_years').select('id').eq('name', academicYear)
+        const yearIds = (years || []).map((y: any) => y.id)
+        return readPages<any>((from, to) => {
+            let q = supabase
+                .from('payee_payments')
+                .select('id, amount, payment_date, description, reference_number, payment_method, payee_id, academic_year_id, payees(name)')
+                .eq('school_id', campusId)
+            q = yearIds.length ? q.or(`academic_year_id.in.(${yearIds.join(',')}),academic_year_id.is.null`) : q.is('academic_year_id', null)
+            if (startDate) q = q.gte('payment_date', startDate)
+            if (endDate) q = q.lte('payment_date', endDate)
+            return q.order('payment_date').order('id').range(from, to)
+        })
     }
 
     /**
@@ -752,7 +735,8 @@ class AccountingService {
         const [{ data: incomeRows }, { data: expenseRows }] = await Promise.all([incomesQuery, expensesQuery])
 
         const rollUp = (rows: any[] | null) => {
-            const byCategory = new Map<string, { category_id: string | null; category_name: string; total: number }>()
+            // No category → null: the web shows a translated "Uncategorized" (it showed the English literal).
+            const byCategory = new Map<string, { category_id: string | null; category_name: string | null; total: number }>()
             for (const row of rows || []) {
                 const categoryId = row.category?.id ?? null
                 const key = categoryId || 'uncategorized'
@@ -762,12 +746,12 @@ class AccountingService {
                 } else {
                     byCategory.set(key, {
                         category_id: categoryId,
-                        category_name: row.category?.name || 'Uncategorized',
+                        category_name: row.category?.name || null,
                         total: Number(row.amount)
                     })
                 }
             }
-            return Array.from(byCategory.values()).map(c => ({ ...c, total: Math.round((c.total + Number.EPSILON) * 100) / 100 }))
+            return Array.from(byCategory.values()).map(c => ({ ...c, total: roundMoney(c.total) }))
         }
 
         return {
@@ -779,15 +763,25 @@ class AccountingService {
     async getDailyTransactions(
         campusId: string,
         academicYear: string,
-        date: string
-    ): Promise<{ incomes: AccountingIncome[]; expenses: AccountingPayment[]; staffPayments: AccountingPayment[] }> {
-        const [incomes, expenses, staffPayments] = await Promise.all([
-            this.getIncomes(campusId, academicYear, date, date),
-            this.getExpenses(campusId, academicYear, date, date),
-            this.getStaffPayments(campusId, academicYear, date, date)
+        startDate: string | undefined,
+        endDate: string | undefined
+    ): Promise<{ incomes: AccountingIncome[]; expenses: AccountingPayment[]; staffPayments: AccountingPayment[]; studentPayments: any[]; payeePayments: any[] }> {
+        // Student payments and payee payments of the day are listed too (they were missing, so
+        // the day's cash could not be reconciled, issues 5 and 26).
+        const [incomes, expenses, staffPayments, studentRows, payeePayments] = await Promise.all([
+            this.getIncomes(campusId, academicYear, startDate, endDate),
+            this.getExpenses(campusId, academicYear, startDate, endDate),
+            this.getStaffPayments(campusId, academicYear, startDate, endDate),
+            this.studentPayments(campusId, academicYear, startDate, endDate),
+            this.payeePaymentsFor(campusId, academicYear, startDate, endDate),
         ])
+        const studentPayments = studentRows.map(({ student_fees: sf, ...p }: any) => {
+            const st = Array.isArray(sf?.students) ? sf.students[0] : sf?.students
+            const pr = Array.isArray(st?.profiles) ? st.profiles[0] : st?.profiles
+            return { ...p, student_number: st?.student_number ?? null, student_name: [pr?.first_name, pr?.last_name].filter(Boolean).join(' ') }
+        })
 
-        return { incomes, expenses, staffPayments }
+        return { incomes, expenses, staffPayments, studentPayments, payeePayments }
     }
 
     async getStaffBalances(
@@ -968,11 +962,12 @@ class AccountingService {
     // TEACHER HOURS
     // ==========================================
 
-    async getTeachersWithHours(campusId: string): Promise<any[]> {
-        // Get only teachers with hourly payment type
-        console.log('🔍 Getting hourly teachers for campus:', campusId)
-        
-        const { data, error } = await supabase
+    /**
+     * Teachers of the campus for the hours page: every active teacher, hourly-paid first (only the
+     * 5 hourly-paid ones were listed, issue 12). `hourlyOnly` keeps the previous list.
+     */
+    async getTeachersWithHours(campusId: string, hourlyOnly = false): Promise<any[]> {
+        let query = supabase
             .from('staff')
             .select(`
                 id,
@@ -982,17 +977,16 @@ class AccountingService {
             `)
             .eq('school_id', campusId)
             .eq('role', 'teacher')
-            .eq('payment_type', 'hourly')
             .eq('is_active', true)
             .order('employee_number', { ascending: true })
+        if (hourlyOnly) query = query.eq('payment_type', 'hourly')
 
+        const { data, error } = await query
         if (error) {
             console.error('Error getting teachers list:', error)
             throw error
         }
-        
-        console.log('📋 Found hourly teachers:', data?.length || 0, data)
-        return data || []
+        return [...(data || [])].sort((a: any, b: any) => Number(b.payment_type === 'hourly') - Number(a.payment_type === 'hourly'))
     }
 
     async getTeacherHoursDetail(
@@ -1041,8 +1035,9 @@ class AccountingService {
             dayCountMap[dow] = (dayCountMap[dow] || 0) + 1
         }
 
-        // Map day_of_week from timetable (1=Monday...7=Sunday) to JS day (0=Sunday...6=Saturday)
-        const dayMapping: Record<number, number> = { 1: 1, 2: 2, 3: 3, 4: 4, 5: 5, 6: 6, 7: 0 }
+        // The timetable numbers days 0 = Monday … 6 = Sunday (admin timetable page, attendance);
+        // JS getDay() is 0 = Sunday. The old map assumed 1 = Monday and shifted every day by one.
+        const dayMapping: Record<number, number> = { 0: 1, 1: 2, 2: 3, 3: 4, 4: 5, 5: 6, 6: 0 }
 
         return (entries || []).map(entry => {
             const period = entry.period as any
