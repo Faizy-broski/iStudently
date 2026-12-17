@@ -333,10 +333,10 @@ export default function StudentPaymentsPage({ params }: { params: Promise<{ stud
     const cancelEdit = () => setEditingPaymentId(null)
 
     /** A refused money rule from the server, in the page's language. */
-    const feeErrorText = (json: { error?: string; code?: string; details?: { outstanding?: number; manual_receipt_number?: string } }) => {
+    const feeErrorText = (json: { error?: string; code?: string; details?: { outstanding?: number; amount?: number; manual_receipt_number?: string } }) => {
         const d = json.details || {}
         switch (json.code) {
-            case 'overpayment': return t('overpaymentRefused', { outstanding: String(formatCurrency(d.outstanding ?? 0)) })
+            case 'overpayment': return t('overpaymentRefused', { outstanding: String(formatCurrency(d.outstanding ?? 0)), extra: String(formatCurrency(Math.max(0, (d.amount ?? 0) - (d.outstanding ?? 0)))) })
             case 'duplicate_manual_receipt': return t('duplicateManualReceipt', { number: String(d.manual_receipt_number ?? '') })
             case 'invalid_amount': return t('amountMustBePositive')
             default: return json.error || t('saveFailed')
@@ -377,7 +377,10 @@ export default function StudentPaymentsPage({ params }: { params: Promise<{ stud
             }).then((r) => r.json())
             let json = await send(false)
             if (!json.success && json.code === 'overpayment' &&
-                await jcConfirm(t('overpaymentConfirm', { outstanding: String(formatCurrency(json.details?.outstanding ?? 0)) }))) {
+                await jcConfirm(t('overpaymentConfirm', {
+                    outstanding: String(formatCurrency(json.details?.outstanding ?? 0)),
+                    extra: String(formatCurrency(Math.max(0, (json.details?.amount ?? 0) - (json.details?.outstanding ?? 0)))),
+                }))) {
                 json = await send(true)
             }
             if (!json.success) throw new Error(feeErrorText(json))
@@ -410,7 +413,8 @@ export default function StudentPaymentsPage({ params }: { params: Promise<{ stud
         const total = validPayments.reduce((sum, p) => sum + parseFloat(p.amount), 0)
         let allowCredit = false
         if (validPayments.some(p => !p.is_lunch_payment) && total > summary.balance + 0.0005) {
-            if (!(await jcConfirm(t('overpaymentConfirm', { outstanding: String(formatCurrency(Math.max(0, summary.balance))) })))) return
+            const owed = Math.max(0, summary.balance)
+            if (!(await jcConfirm(t('overpaymentConfirm', { outstanding: String(formatCurrency(owed)), extra: String(formatCurrency(total - owed)) })))) return
             allowCredit = true
         }
 

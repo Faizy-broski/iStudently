@@ -17,6 +17,7 @@ import { useTranslations } from 'next-intl'
 import { sortItems, useTableSort } from '@/hooks/useTableSort'
 import { useSchoolSettings } from '@/hooks/useSchoolSettings'
 import { feeBalance } from '@/lib/money'
+import { GradeSectionFilter, type GradeSectionValue } from '@/components/admin/fees/GradeSectionFilter'
 
 type StudentBalanceSortKey = 'student_name' | 'student_number' | 'grade_level' | 'ethnicity' | 'gender' | 'address' | 'city' | 'state' | 'zip_code' | 'total_fees' | 'amount_paid' | 'balance'
 
@@ -112,6 +113,9 @@ export default function StudentBalancesPage() {
     const [searchQuery, setSearchQuery] = useState('')
     const [viewMode, setViewMode] = useState<ViewMode>('original')
     const [cumulativeBalance, setCumulativeBalance] = useState(false)
+    // Grade / section filter (client request): matched on the student's current grade and section.
+    const [classFilter, setClassFilter] = useState<GradeSectionValue>({ gradeIds: [], sectionIds: [] })
+    const filtering = classFilter.gradeIds.length > 0 || classFilter.sectionIds.length > 0
 
     // Fetch student fees — filter by current academic year unless cumulative is checked
     const { data: feesResponse, isLoading: feesLoading } = useSWR(
@@ -196,13 +200,22 @@ export default function StudentBalancesPage() {
         // Convert to array and filter by search
         return Array.from(balanceMap.values())
             .filter(sb => {
+                if (!filtering) return true
+                const s = studentDataMap.get(sb.student_id)
+                const gradeId: string | undefined = s?.grade_levels?.id ?? s?.grade_level_id
+                const sectionId: string | undefined = s?.sections?.id ?? s?.section_id
+                if (classFilter.gradeIds.length > 0 && !(gradeId && classFilter.gradeIds.includes(gradeId))) return false
+                if (classFilter.sectionIds.length > 0 && !(sectionId && classFilter.sectionIds.includes(sectionId))) return false
+                return true
+            })
+            .filter(sb => {
                 if (!searchQuery) return true
                 const query = searchQuery.toLowerCase()
                 return sb.student_name.toLowerCase().includes(query) ||
                        sb.student_number.toLowerCase().includes(query)
             })
             .sort((a, b) => a.student_name.localeCompare(b.student_name))
-    }, [feesResponse, searchQuery, studentDataMap, moneyDecimals, t])
+    }, [feesResponse, searchQuery, studentDataMap, moneyDecimals, t, filtering, classFilter])
 
     // Group students by family (shared parent_id)
     const familyGroups = useMemo(() => {
@@ -344,7 +357,8 @@ export default function StudentBalancesPage() {
         )
     }
 
-    const isLoading = feesLoading
+    // The grade/section of each student comes from the students list: wait for it when filtering.
+    const isLoading = feesLoading || (filtering && !studentsData)
 
     return (
         <div className="container mx-auto py-6 space-y-6">
@@ -367,6 +381,8 @@ export default function StudentBalancesPage() {
                     {t('cumulativeBalance')}
                 </label>
             </div>
+
+            <GradeSectionFilter campusId={schoolId} value={classFilter} onChange={setClassFilter} />
 
             {/* View Toggle */}
             <div className="flex gap-2 text-sm">

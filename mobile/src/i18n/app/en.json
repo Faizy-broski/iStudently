@@ -4762,7 +4762,7 @@
   "fpay_credit": "Credit",
   "fpay_total_credit": "Credit balances",
   "fpay_overpay_title": "Amount above what is owed",
-  "fpay_overpay_body": "The student owes {outstanding}. Record the extra as credit?",
+  "fpay_overpay_body": "This amount is {extra} more than the outstanding balance ({outstanding}). Do you want to record the extra amount as a credit for the parent?",
   "fpay_overpay_confirm": "Record as credit",
   "fpay_amount_change_title": "Change the payment amount?",
   "fpay_amount_change_body": "From {from} to {to}. The change is written to the payment audit log.",

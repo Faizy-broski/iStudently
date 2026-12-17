@@ -21,30 +21,27 @@ import {
   Printer
 } from 'lucide-react'
 
-import { format, parseISO } from 'date-fns'
 import { FeeDueDateBadge } from '@/components/shared/FeeDueDateBadge'
 import { useSchoolSettings } from '@/hooks/useSchoolSettings'
+import { useTranslations } from 'next-intl'
+import { useFeeLabels } from '@/lib/fee-labels'
+import { jgDate } from '@/lib/jahbadh-dates'
+import { openPrintPreview } from '@/lib/utils/printLayout'
 
-const MONTHS = [
-  { value: 0, label: 'All Months' },
-  { value: 1, label: 'January' },
-  { value: 2, label: 'February' },
-  { value: 3, label: 'March' },
-  { value: 4, label: 'April' },
-  { value: 5, label: 'May' },
-  { value: 6, label: 'June' },
-  { value: 7, label: 'July' },
-  { value: 8, label: 'August' },
-  { value: 9, label: 'September' },
-  { value: 10, label: 'October' },
-  { value: 11, label: 'November' },
-  { value: 12, label: 'December' }
-]
+// Finance test report (Dec 2026): this page and its challan were written in English with "$" only.
+// Everything now comes from `fees.parentFees`, amounts use the campus currency (3 decimals for LYD),
+// and the challan prints through the shared print window in the page language and direction.
+
+const escapeHtml = (v: unknown) =>
+  String(v ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c] ?? c))
 
 export default function ParentFeesPage() {
   const currentDate = new Date()
   const [selectedMonth, setSelectedMonth] = useState(0) // 0 = All months
   const [selectedYear, setSelectedYear] = useState(currentDate.getFullYear())
+  const t = useTranslations('fees.parentFees')
+  const tf = useTranslations('fees')
+  const { statusLabel, methodLabel, printOptions, locale } = useFeeLabels()
 
   const { selectedStudent, students, isLoading: studentsLoading } = useParentDashboard()
   const { fees, isLoading: feesLoading, error } = usePaymentHistory()
@@ -52,10 +49,19 @@ export default function ParentFeesPage() {
   const student = students.find(s => s.id === selectedStudent)
   const isLoading = studentsLoading || feesLoading
 
-  const { currencySymbol } = useSchoolSettings()
-  const formatCurrency = (amount: number) => {
-    return `${currencySymbol}${amount.toLocaleString()}`
-  }
+  const { formatCurrency: formatMoney } = useSchoolSettings()
+  const formatCurrency = (amount: number) => String(formatMoney(Number(amount) || 0))
+  // A negative balance is money paid above the fee: shown as credit, never as 0.
+  const balanceText = (balance: number) =>
+    Number(balance) < 0 ? `${tf('credit')}: ${formatCurrency(-Number(balance))}` : formatCurrency(balance)
+
+  const months = useMemo(() => [
+    { value: 0, label: t('allMonths') },
+    ...Array.from({ length: 12 }, (_, i) => ({
+      value: i + 1,
+      label: new Date(2000, i, 1).toLocaleString(locale === 'ar' ? 'ar-LY' : locale, { month: 'long' }),
+    })),
+  ], [t, locale])
 
   // Categorize fees
   const categorizedFees = useMemo(() => {
@@ -64,7 +70,7 @@ export default function ParentFeesPage() {
     }
 
     const now = new Date()
-    
+
     // Filter by month if selected
     let filtered = fees
     if (selectedMonth > 0) {
@@ -74,13 +80,13 @@ export default function ParentFeesPage() {
       })
     }
 
-    const paid = filtered.filter((f: any) => 
+    const paid = filtered.filter((f: any) =>
       f.status === 'paid' || f.balance <= 0
     )
-    const pending = filtered.filter((f: any) => 
+    const pending = filtered.filter((f: any) =>
       f.status !== 'paid' && f.balance > 0 && (!f.due_date || new Date(f.due_date) >= now)
     )
-    const overdue = filtered.filter((f: any) => 
+    const overdue = filtered.filter((f: any) =>
       f.status !== 'paid' && f.balance > 0 && f.due_date && new Date(f.due_date) < now
     )
 
@@ -93,9 +99,9 @@ export default function ParentFeesPage() {
     const pendingAmount = categorizedFees.pending.reduce((sum: number, f: any) => sum + (f.balance || 0), 0)
     const overdueAmount = categorizedFees.overdue.reduce((sum: number, f: any) => sum + (f.balance || 0), 0)
 
-    return { 
-      paidAmount, 
-      pendingAmount, 
+    return {
+      paidAmount,
+      pendingAmount,
       overdueAmount,
       paidCount: categorizedFees.paid.length,
       pendingCount: categorizedFees.pending.length,
@@ -103,130 +109,90 @@ export default function ParentFeesPage() {
     }
   }, [categorizedFees])
 
-  // Download challan as PDF
+  const feeState = (fee: any): 'paid' | 'overdue' | 'pending' =>
+    fee.status === 'paid' || fee.balance <= 0 ? 'paid' : fee.due_date && new Date(fee.due_date) < new Date() ? 'overdue' : 'pending'
+
+  // Challan: printed in the page language and direction, with the campus header.
   const downloadChallan = (fee: any) => {
-    const challanContent = `
-      <!DOCTYPE html>
-      <html>
-      <head>
-        <title>Fee Challan - ${fee.fee_name}</title>
-        <style>
-          body { font-family: Arial, sans-serif; padding: 40px; max-width: 800px; margin: 0 auto; }
-          .header { text-align: center; border-bottom: 2px solid #333; padding-bottom: 20px; margin-bottom: 30px; }
-          .header h1 { margin: 0; color: #333; }
-          .header p { margin: 5px 0; color: #666; }
-          .details { display: grid; grid-template-columns: 1fr 1fr; gap: 20px; margin-bottom: 30px; }
-          .detail-box { padding: 15px; background: #f5f5f5; border-radius: 8px; }
-          .detail-box label { font-size: 12px; color: #666; display: block; }
-          .detail-box span { font-size: 16px; font-weight: bold; color: #333; }
-          .amount-section { background: #e8f5e9; padding: 20px; border-radius: 8px; margin-bottom: 30px; }
-          .amount-row { display: flex; justify-content: space-between; padding: 10px 0; border-bottom: 1px solid #c8e6c9; }
-          .amount-row:last-child { border-bottom: none; font-size: 18px; font-weight: bold; }
-          .status { display: inline-block; padding: 5px 15px; border-radius: 20px; font-weight: bold; }
-          .status.paid { background: #c8e6c9; color: #2e7d32; }
-          .status.pending { background: #fff3e0; color: #ef6c00; }
-          .status.overdue { background: #ffebee; color: #c62828; }
-          .footer { margin-top: 40px; text-align: center; font-size: 12px; color: #666; }
-          .print-btn { display: block; margin: 20px auto; padding: 10px 30px; background: #1976d2; color: white; border: none; border-radius: 5px; cursor: pointer; font-size: 16px; }
-          @media print { .print-btn { display: none; } }
-        </style>
-      </head>
-      <body>
+    const e = escapeHtml
+    const state = feeState(fee)
+    const studentName = `${student?.first_name || ''} ${student?.last_name || ''}`.trim()
+    const box = (label: string, value: string) => `<div class="detail-box"><label>${e(label)}</label><span dir="auto">${value}</span></div>`
+    const row = (label: string, value: string) => `<div class="amount-row"><span>${e(label)}</span><span>${e(value)}</span></div>`
+    const payments: any[] = Array.isArray(fee.payments) ? fee.payments : []
+
+    const bodyHtml = `
+      <div class="challan">
         <div class="header">
-          <h1>FEE CHALLAN</h1>
-          <p>Academic Year: ${fee.academic_year || currentDate.getFullYear()}</p>
-          <p>Generated on: ${format(new Date(), 'MMMM d, yyyy')}</p>
+          <h1>${e(tf('challan.title'))}</h1>
+          <p>${e(tf('challan.academicYear', { year: String(fee.academic_year ?? '') }))}</p>
+          <p>${e(tf('challan.generatedOn', { date: jgDate(new Date()) }))}</p>
         </div>
-        
         <div class="details">
-          <div class="detail-box">
-            <label>Student Name</label>
-            <span>${student?.first_name || ''} ${student?.last_name || ''}</span>
-          </div>
-          <div class="detail-box">
-            <label>Student ID</label>
-            <span>${student?.student_number || 'N/A'}</span>
-          </div>
-          <div class="detail-box">
-            <label>Class/Section</label>
-            <span>${student?.grade_level || ''} - ${student?.section || ''}</span>
-          </div>
-          <div class="detail-box">
-            <label>Fee Type</label>
-            <span>${fee.fee_name || fee.category || 'Fee'}</span>
-          </div>
-          <div class="detail-box">
-            <label>Due Date</label>
-            <span>${fee.due_date ? format(parseISO(fee.due_date), 'MMMM d, yyyy') : 'N/A'}</span>
-          </div>
-          <div class="detail-box">
-            <label>Status</label>
-            <span class="status ${fee.status === 'paid' || fee.balance <= 0 ? 'paid' : fee.due_date && new Date(fee.due_date) < new Date() ? 'overdue' : 'pending'}">
-              ${fee.status === 'paid' || fee.balance <= 0 ? 'PAID' : fee.due_date && new Date(fee.due_date) < new Date() ? 'OVERDUE' : 'PENDING'}
-            </span>
-          </div>
+          ${box(t('studentName'), e(studentName || '—'))}
+          ${box(t('studentNumber'), e(student?.student_number || '—'))}
+          ${box(t('classSection'), e([student?.grade_level, student?.section].filter(Boolean).join(' - ') || '—'))}
+          ${box(t('feeType'), e(fee.fee_name || fee.category || t('fee')))}
+          ${box(t('dueDate'), e(fee.due_date ? jgDate(fee.due_date) : '—'))}
+          ${box(t('status'), `<span class="status ${state}">${e(statusLabel(state))}</span>`)}
         </div>
-
         <div class="amount-section">
-          <div class="amount-row">
-            <span>Base Amount</span>
-            <span>${formatCurrency(fee.base_amount || fee.final_amount || 0)}</span>
-          </div>
-          ${fee.final_amount !== fee.base_amount ? `
-          <div class="amount-row">
-            <span>Final Amount</span>
-            <span>${formatCurrency(fee.final_amount || 0)}</span>
-          </div>
-          ` : ''}
-          <div class="amount-row">
-            <span>Amount Paid</span>
-            <span>${formatCurrency(fee.amount_paid || 0)}</span>
-          </div>
-          <div class="amount-row">
-            <span>Balance Due</span>
-            <span>${formatCurrency(fee.balance || 0)}</span>
-          </div>
+          ${row(tf('baseAmount'), formatCurrency(fee.base_amount || fee.final_amount || 0))}
+          ${Number(fee.final_amount) !== Number(fee.base_amount) ? row(t('finalAmount'), formatCurrency(fee.final_amount || 0)) : ''}
+          ${row(t('amountPaid'), formatCurrency(fee.amount_paid || 0))}
+          ${row(tf('balanceDue'), balanceText(fee.balance || 0))}
         </div>
-
-        ${fee.payments && fee.payments.length > 0 ? `
-        <h3>Payment History</h3>
-        <table style="width: 100%; border-collapse: collapse; margin-bottom: 30px;">
-          <thead>
-            <tr style="background: #f5f5f5;">
-              <th style="padding: 10px; border: 1px solid #ddd; text-align: left;">Date</th>
-              <th style="padding: 10px; border: 1px solid #ddd; text-align: left;">Amount</th>
-              <th style="padding: 10px; border: 1px solid #ddd; text-align: left;">Method</th>
-              <th style="padding: 10px; border: 1px solid #ddd; text-align: left;">Reference</th>
-            </tr>
-          </thead>
+        ${payments.length > 0 ? `
+        <h3>${e(t('paymentHistory'))}</h3>
+        <table>
+          <thead><tr><th>${e(t('date'))}</th><th>${e(tf('challan.amount'))}</th><th>${e(t('method'))}</th><th>${e(t('reference'))}</th></tr></thead>
           <tbody>
-            ${fee.payments.map((p: any) => `
-              <tr>
-                <td style="padding: 10px; border: 1px solid #ddd;">${p.payment_date ? format(parseISO(p.payment_date), 'MMM d, yyyy') : 'N/A'}</td>
-                <td style="padding: 10px; border: 1px solid #ddd;">${formatCurrency(p.amount || 0)}</td>
-                <td style="padding: 10px; border: 1px solid #ddd;">${p.payment_method || 'N/A'}</td>
-                <td style="padding: 10px; border: 1px solid #ddd;">${p.payment_reference || '-'}</td>
-              </tr>
-            `).join('')}
+            ${payments.map((p: any) => `<tr>
+              <td>${e(p.payment_date ? jgDate(p.payment_date) : '—')}</td>
+              <td>${e(formatCurrency(p.amount || 0))}</td>
+              <td>${e(methodLabel(p.payment_method) || '—')}</td>
+              <td dir="auto">${e(p.payment_reference || '-')}</td>
+            </tr>`).join('')}
           </tbody>
-        </table>
-        ` : ''}
-
+        </table>` : ''}
         <div class="footer">
-          <p>This is a computer-generated challan.</p>
-          <p>For any queries, please contact the school accounts department.</p>
+          <p>${e(t('footerComputer'))}</p>
+          <p>${e(t('footerContact'))}</p>
         </div>
+      </div>`
 
-        <button class="print-btn" onclick="window.print()">Print Challan</button>
-      </body>
-      </html>
+    const bodyStyles = `
+      .challan { max-width: 800px; margin: 0 auto; }
+      .header { text-align: center; border-bottom: 2px solid #333; padding-bottom: 16px; margin-bottom: 24px; }
+      .header h1 { margin: 0; color: #333; }
+      .header p { margin: 5px 0; color: #666; }
+      .details { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; margin-bottom: 24px; }
+      .detail-box { padding: 12px; background: #f5f5f5; border-radius: 8px; }
+      .detail-box label { font-size: 12px; color: #666; display: block; }
+      .detail-box span { font-size: 15px; font-weight: bold; color: #333; }
+      .amount-section { background: #e8f5e9; padding: 16px; border-radius: 8px; margin-bottom: 24px; }
+      .amount-row { display: flex; justify-content: space-between; padding: 8px 0; border-bottom: 1px solid #c8e6c9; }
+      .amount-row:last-child { border-bottom: none; font-size: 17px; font-weight: bold; }
+      .status { display: inline-block; padding: 4px 12px; border-radius: 20px; font-weight: bold; }
+      .status.paid { background: #c8e6c9; color: #2e7d32; }
+      .status.pending { background: #fff3e0; color: #ef6c00; }
+      .status.overdue { background: #ffebee; color: #c62828; }
+      table { width: 100%; border-collapse: collapse; margin-bottom: 24px; }
+      th, td { padding: 8px; border: 1px solid #ddd; text-align: start; }
+      th { background: #f5f5f5; }
+      .footer { margin-top: 32px; text-align: center; font-size: 12px; color: #666; }
     `
 
-    const printWindow = window.open('', '_blank')
-    if (printWindow) {
-      printWindow.document.write(challanContent)
-      printWindow.document.close()
-    }
+    openPrintPreview({
+      title: `${tf('challan.title')} - ${fee.fee_name || fee.category || ''}`,
+      bodyHtml,
+      bodyStyles,
+      school: { name: student?.campus_name || '' },
+      reportLabel: tf('challan.title'),
+      dir: printOptions.dir,
+      lang: printOptions.lang,
+      labels: { ...printOptions.labels, print: tf('challan.print') },
+    })
   }
 
   const renderFeeRow = (fee: any, showStatus = true) => {
@@ -252,42 +218,42 @@ export default function ParentFeesPage() {
           </div>
           <div className="flex-1 min-w-0">
             <div className="flex items-center gap-2 flex-wrap">
-              <h4 className="font-semibold truncate">{fee.fee_name || fee.category || 'Fee'}</h4>
+              <h4 className="font-semibold truncate">{fee.fee_name || fee.category || t('fee')}</h4>
               {showStatus && (
                 <Badge
                   variant={isPaid ? 'default' : isOverdue ? 'destructive' : 'secondary'}
                   className={isPaid ? 'bg-green-500' : ''}
                 >
-                  {isPaid ? 'Paid' : isOverdue ? 'Overdue' : 'Pending'}
+                  {statusLabel(isPaid ? 'paid' : isOverdue ? 'overdue' : 'pending')}
                 </Badge>
               )}
               <FeeDueDateBadge dueDate={fee.due_date} status={fee.status} />
             </div>
             <div className="flex items-center gap-4 mt-1 text-xs text-muted-foreground">
-              <span>Amount: {formatCurrency(fee.final_amount || 0)}</span>
+              <span>{t('amountLabel')}: {formatCurrency(fee.final_amount || 0)}</span>
               {fee.due_date && (
                 <span className="flex items-center gap-1">
                   <Calendar className="h-3 w-3" />
-                  Due: {format(parseISO(fee.due_date), 'MMM d, yyyy')}
+                  {t('dueLabel')}: {jgDate(fee.due_date)}
                 </span>
               )}
             </div>
             {fee.amount_paid > 0 && !isPaid && (
               <p className="text-xs text-green-600 mt-1">
-                Paid: {formatCurrency(fee.amount_paid)} • Balance: {formatCurrency(fee.balance)}
+                {t('paidLabel')}: {formatCurrency(fee.amount_paid)} • {t('balanceLabel')}: {balanceText(fee.balance)}
               </p>
             )}
           </div>
         </div>
         <div className="flex items-center gap-3">
-          <div className="text-right">
+          <div className="text-end">
             <p className={`text-lg font-bold ${
               isPaid ? 'text-green-600' : isOverdue ? 'text-red-600' : 'text-yellow-600'
             }`}>
-              {formatCurrency(isPaid ? fee.final_amount : fee.balance)}
+              {Number(fee.balance) < 0 ? balanceText(fee.balance) : formatCurrency(isPaid ? fee.final_amount : fee.balance)}
             </p>
             <p className="text-xs text-muted-foreground">
-              {isPaid ? 'Total Paid' : 'Balance'}
+              {isPaid ? t('totalPaid') : t('balanceLabel')}
             </p>
           </div>
           <Button 
@@ -297,7 +263,7 @@ export default function ParentFeesPage() {
             className="flex items-center gap-1"
           >
             <Download className="h-4 w-4" />
-            Challan
+            {t('challanButton')}
           </Button>
         </div>
       </div>
@@ -319,7 +285,7 @@ export default function ParentFeesPage() {
           <CardContent className="p-6 flex items-center gap-4">
             <AlertCircle className="h-8 w-8 text-red-600" />
             <div>
-              <h3 className="font-semibold text-red-900 dark:text-red-200">Error loading fees</h3>
+              <h3 className="font-semibold text-red-900 dark:text-red-200">{t('loadError')}</h3>
               <p className="text-red-700 dark:text-red-300">{error?.message}</p>
             </div>
           </CardContent>
@@ -335,10 +301,10 @@ export default function ParentFeesPage() {
         <div>
           <h1 className="text-3xl font-bold flex items-center gap-2">
             <CreditCard className="h-8 w-8" />
-            Fees
+            {t('title')}
           </h1>
           <p className="text-muted-foreground mt-1">
-            {student ? `${student.first_name} ${student.last_name}'s fee status` : 'View fee status and payment history'}
+            {student ? t('subtitleStudent', { name: `${student.first_name} ${student.last_name}`.trim() }) : t('subtitle')}
           </p>
         </div>
 
@@ -352,7 +318,7 @@ export default function ParentFeesPage() {
               <CheckCircle className="h-6 w-6 text-green-600" />
             </div>
             <p className="text-2xl font-bold text-green-600">{formatCurrency(stats.paidAmount)}</p>
-            <p className="text-sm text-muted-foreground">Total Paid ({stats.paidCount})</p>
+            <p className="text-sm text-muted-foreground">{t('totalPaid')} ({stats.paidCount})</p>
           </CardContent>
         </Card>
 
@@ -362,7 +328,7 @@ export default function ParentFeesPage() {
               <Clock className="h-6 w-6 text-yellow-600" />
             </div>
             <p className="text-2xl font-bold text-yellow-600">{formatCurrency(stats.pendingAmount)}</p>
-            <p className="text-sm text-muted-foreground">Pending ({stats.pendingCount})</p>
+            <p className="text-sm text-muted-foreground">{statusLabel('pending')} ({stats.pendingCount})</p>
           </CardContent>
         </Card>
 
@@ -372,7 +338,7 @@ export default function ParentFeesPage() {
               <AlertCircle className="h-6 w-6 text-red-600" />
             </div>
             <p className="text-2xl font-bold text-red-600">{formatCurrency(stats.overdueAmount)}</p>
-            <p className="text-sm text-muted-foreground">Overdue ({stats.overdueCount})</p>
+            <p className="text-sm text-muted-foreground">{statusLabel('overdue')} ({stats.overdueCount})</p>
           </CardContent>
         </Card>
       </div>
@@ -381,7 +347,7 @@ export default function ParentFeesPage() {
       <Card>
         <CardHeader>
           <div className="flex items-center justify-between">
-            <CardTitle>Fee Details & Payment History</CardTitle>
+            <CardTitle>{t('detailsTitle')}</CardTitle>
             <div className="flex items-center gap-2">
               <Filter className="h-4 w-4 text-muted-foreground" />
               <Select 
@@ -396,7 +362,7 @@ export default function ParentFeesPage() {
                   <SelectValue />
                 </SelectTrigger>
                 <SelectContent>
-                  {MONTHS.map(month => (
+                  {months.map(month => (
                     <SelectItem key={month.value} value={`${month.value}-${selectedYear}`}>
                       {month.label} {month.value > 0 ? selectedYear : ''}
                     </SelectItem>
@@ -411,15 +377,15 @@ export default function ParentFeesPage() {
             <TabsList className="grid w-full grid-cols-3 mb-6">
               <TabsTrigger value="paid" className="flex items-center gap-2">
                 <CheckCircle className="h-4 w-4" />
-                Paid ({stats.paidCount})
+                {statusLabel('paid')} ({stats.paidCount})
               </TabsTrigger>
               <TabsTrigger value="pending" className="flex items-center gap-2">
                 <Clock className="h-4 w-4" />
-                Pending ({stats.pendingCount})
+                {statusLabel('pending')} ({stats.pendingCount})
               </TabsTrigger>
               <TabsTrigger value="overdue" className="flex items-center gap-2">
                 <AlertCircle className="h-4 w-4" />
-                Overdue ({stats.overdueCount})
+                {statusLabel('overdue')} ({stats.overdueCount})
               </TabsTrigger>
             </TabsList>
 
@@ -433,8 +399,8 @@ export default function ParentFeesPage() {
               ) : (
                 <div className="text-center py-12 text-muted-foreground">
                   <Receipt className="h-16 w-16 mx-auto mb-4 opacity-30" />
-                  <p className="text-lg">No paid fees</p>
-                  <p className="text-sm">Paid fees will appear here</p>
+                  <p className="text-lg">{t('noPaid')}</p>
+                  <p className="text-sm">{t('noPaidHint')}</p>
                 </div>
               )}
             </TabsContent>
@@ -449,8 +415,8 @@ export default function ParentFeesPage() {
               ) : (
                 <div className="text-center py-12 text-muted-foreground">
                   <CheckCircle className="h-16 w-16 mx-auto mb-4 text-green-500 opacity-50" />
-                  <p className="text-lg text-green-600">No pending fees!</p>
-                  <p className="text-sm">All fees are up to date</p>
+                  <p className="text-lg text-green-600">{t('noPending')}</p>
+                  <p className="text-sm">{t('noPendingHint')}</p>
                 </div>
               )}
             </TabsContent>
@@ -465,8 +431,8 @@ export default function ParentFeesPage() {
               ) : (
                 <div className="text-center py-12 text-muted-foreground">
                   <CheckCircle className="h-16 w-16 mx-auto mb-4 text-green-500 opacity-50" />
-                  <p className="text-lg text-green-600">No overdue fees!</p>
-                  <p className="text-sm">Great job staying on track with payments</p>
+                  <p className="text-lg text-green-600">{t('noOverdue')}</p>
+                  <p className="text-sm">{t('noOverdueHint')}</p>
                 </div>
               )}
             </TabsContent>
@@ -479,13 +445,13 @@ export default function ParentFeesPage() {
         <CardContent className="p-6">
           <h3 className="font-bold text-blue-900 dark:text-blue-200 mb-3 flex items-center gap-2">
             <AlertCircle className="h-5 w-5" />
-            Payment Information
+            {t('infoTitle')}
           </h3>
           <ul className="text-blue-800 dark:text-blue-300 text-sm space-y-2 list-disc list-inside">
-            <li>Pay fees before the due date to avoid late charges</li>
-            <li>Download and print the challan for offline payment</li>
-            <li>Contact the accounts department for payment queries</li>
-            <li>Keep payment receipts for your records</li>
+            <li>{t('info1')}</li>
+            <li>{t('info2')}</li>
+            <li>{t('info3')}</li>
+            <li>{t('info4')}</li>
           </ul>
         </CardContent>
       </Card>

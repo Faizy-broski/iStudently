@@ -19,6 +19,7 @@ import { useAcademic } from '@/context/AcademicContext'
 import { useTranslations } from 'next-intl'
 import { guessAcademicYear } from '@/lib/utils/academic-year'
 import { Combobox, ComboboxOption } from '@/components/ui/combobox'
+import { GradeSectionFilter, type GradeSectionValue } from '@/components/admin/fees/GradeSectionFilter'
 import { getStudentFeeById } from '@/lib/api/fees'
 import { useDebouncedValue } from '@/hooks/useDebouncedValue'
 import { useSchoolSettings } from '@/hooks/useSchoolSettings'
@@ -161,6 +162,10 @@ export default function GenerateFeesPage() {
     // One request per pause in typing, not per key (300 ms).
     const debouncedStudentSearch = useDebouncedValue(studentSearch, 300)
     const [selectedStudent, setSelectedStudent] = useState<Student | null>(null)
+    // Grade / section filter for the student picker (client request): with one set, the picker lists
+    // that class without typing; typing still narrows it.
+    const [studentClass, setStudentClass] = useState<GradeSectionValue>({ gradeIds: [], sectionIds: [] })
+    const classFiltered = studentClass.gradeIds.length > 0 || studentClass.sectionIds.length > 0
     const [dueDate, setDueDate] = useState('')
 
     // Academic year used to match against fee structures. Fee structures are
@@ -292,11 +297,17 @@ export default function GenerateFeesPage() {
     // Search students
     const [studentsMap, setStudentsMap] = useState<Record<string, Student>>({})
     const { data: searchResults, isLoading: searchLoading } = useSWR<Student[]>(
-        schoolId && debouncedStudentSearch.length >= 2 ? `students-search-${schoolId}-${debouncedStudentSearch}` : null,
+        schoolId && (classFiltered || debouncedStudentSearch.length >= 2)
+            ? ['students-search', schoolId, debouncedStudentSearch, studentClass.gradeIds.join(','), studentClass.sectionIds.join(',')]
+            : null,
         async () => {
             const { createClient } = await import('@/lib/supabase/client')
             const token = (await createClient().auth.getSession()).data.session?.access_token
-            const res = await fetch(`${API_BASE}/students?campus_id=${schoolId}&search=${encodeURIComponent(debouncedStudentSearch)}&limit=10`, {
+            const params = new URLSearchParams({ campus_id: schoolId!, limit: classFiltered ? '500' : '10' })
+            if (debouncedStudentSearch) params.set('search', debouncedStudentSearch)
+            if (studentClass.gradeIds.length > 0) params.set('grade_level', studentClass.gradeIds.join(','))
+            if (studentClass.sectionIds.length > 0) params.set('section_id', studentClass.sectionIds.join(','))
+            const res = await fetch(`${API_BASE}/students?${params}`, {
                 headers: { 'Authorization': `Bearer ${token}` }
             })
             const json = await res.json()
@@ -320,10 +331,10 @@ export default function GenerateFeesPage() {
                 student.profile?.father_name,
                 student.profile?.grandfather_name,
                 student.profile?.last_name,
-            ].filter(Boolean).join(' ') || 'Unknown',
-            subtitle: `ID: ${student.student_number} • ${student.grade_levels?.name || student.grade_level || 'No Grade'}`
+            ].filter(Boolean).join(' ') || student.student_number,
+            subtitle: `${t('istudentlyId')}: ${student.student_number} • ${student.grade_levels?.name || student.grade_level || t('takeAttendance_none')}`
         }))
-    }, [searchResults])
+    }, [searchResults, t])
 
     // Handle student selection from combobox
     const handleStudentSelect = (studentId: string) => {
@@ -949,6 +960,10 @@ export default function GenerateFeesPage() {
                             <CardDescription>{t('individualStudentDesc')}</CardDescription>
                         </CardHeader>
                         <CardContent className="space-y-6">
+                            {!selectedStudent && (
+                                <GradeSectionFilter campusId={schoolId} value={studentClass} onChange={setStudentClass} />
+                            )}
+
                             {/* Student Search */}
                             <div>
                                 <Label>{t('selectStudentRequired')}</Label>
@@ -983,7 +998,7 @@ export default function GenerateFeesPage() {
                                         onSearchChange={setStudentSearch}
                                         placeholder={t('typeToSearch')}
                                         searchPlaceholder={t('searching')}
-                                        emptyMessage={searchLoading || studentSearch !== debouncedStudentSearch ? t('searching') : studentSearch.length < 2 ? t('atLeastTwoChars') : t('noStudentsFound')}
+                                        emptyMessage={searchLoading || studentSearch !== debouncedStudentSearch ? t('searching') : !classFiltered && studentSearch.length < 2 ? t('atLeastTwoChars') : t('noStudentsFound')}
                                     />
                                 )}
                             </div>

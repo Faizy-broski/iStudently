@@ -12,6 +12,12 @@ export function feeErrorDetails(res: ApiResponse<unknown>): FeeErrorDetails {
   return d && typeof d === 'object' ? (d as FeeErrorDetails) : {};
 }
 
+/** «This amount is {extra} more than the outstanding balance ({outstanding})» (client wording). */
+function overpayVars(d: FeeErrorDetails, money: Money) {
+  const outstanding = d.outstanding ?? 0;
+  return { outstanding: money(outstanding), extra: money(Math.max(0, (d.amount ?? 0) - outstanding)) };
+}
+
 /** A translated message for a refused fee write; otherwise the server's text or `fallback`. */
 export function feeErrorText(res: ApiResponse<unknown>, t: TFunction, money: Money, fallback: string): string {
   const d = feeErrorDetails(res);
@@ -23,7 +29,7 @@ export function feeErrorText(res: ApiResponse<unknown>, t: TFunction, money: Mon
     case 'discount_over_outstanding':
       return t('app.fpay_discount_over', { outstanding: money(d.outstanding ?? 0) });
     case 'overpayment':
-      return t('app.fpay_overpay_body', { outstanding: money(d.outstanding ?? 0) });
+      return t('app.fpay_overpay_body', overpayVars(d, money));
     case 'NETWORK_ERROR':
     case 'TIMEOUT':
       return t('app.offline_body');
@@ -47,7 +53,7 @@ export async function withCreditConfirm<T>(
   if (res.success || res.code !== 'overpayment') return res;
   const ok = await confirm({
     title: t('app.fpay_overpay_title'),
-    body: t('app.fpay_overpay_body', { outstanding: money(feeErrorDetails(res).outstanding ?? 0) }),
+    body: t('app.fpay_overpay_body', overpayVars(feeErrorDetails(res), money)),
     confirmLabel: t('app.fpay_overpay_confirm'),
   });
   return ok ? send(true) : null;
